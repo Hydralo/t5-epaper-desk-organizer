@@ -25,8 +25,9 @@ static String page(const Settings &s, const String &networks, const String &erro
            "<form method=post action=/save>"
            "<label>Wi-Fi name (2.4 GHz)<input name=ssid list=n required autocapitalize=none autocorrect=off maxlength=32 value=\"" + escape(s.ssid) + "\"></label>"
            "<datalist id=n>" + networks + "</datalist>"
-           "<label>Wi-Fi password<input name=password type=password maxlength=63 placeholder=\"" +
+           "<label>Wi-Fi password<input name=password id=p type=password autocomplete=off maxlength=63 placeholder=\"" +
            (s.password.isEmpty() ? "" : "leave empty to keep the saved one") + "\"></label>"
+           "<label><input type=checkbox style='width:auto' onclick=\"p.type=this.checked?'text':'password'\"> show password</label>"
            "<label>Renderer address<input name=server type=url required autocapitalize=none autocorrect=off placeholder=\"http://192.168.1.10:8080\" value=\"" +
            escape(s.server) + "\"></label><button>Save</button></form>";
 }

@@ -51,7 +51,7 @@ bool Board::buttonDown() { return digitalRead(BUTTON) == LOW; }
 
 float Board::batteryVolts() {
     // The divider is powered together with the screen. GPIO14 is on ADC2,
-    // which Wi-Fi also uses, so call this before connecting.
+    // which Wi-Fi also uses: call this only while Wi-Fi is off.
     epd_poweron();
     delay(10);
     uint32_t mv = 0;

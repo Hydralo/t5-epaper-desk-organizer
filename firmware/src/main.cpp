@@ -23,27 +23,42 @@ static constexpr uint32_t MAX_SLEEP_S = 12 * 3600;
 // Survive deep sleep, but not a reset or a power cut.
 RTC_DATA_ATTR static uint32_t failures = 0;
 RTC_DATA_ATTR static bool lowBatteryShown = false;
+RTC_DATA_ATTR static float volts = 0;               // battery, measured before the last sleep
 RTC_DATA_ATTR static int32_t channel = 0;           // of the last network used,
 RTC_DATA_ATTR static uint8_t bssid[6];              // to skip the Wi-Fi scan
 
 static volatile uint8_t wifiReason = 0;             // why the router was not joined
 
+// Says what the board itself sees of the network, not just that it failed.
 static String wifiError(const Settings &s) {
-    switch (wifiReason) {
-        case WIFI_REASON_NO_AP_FOUND:
-            return "No 2.4 GHz network " + s.ssid;
-        case WIFI_REASON_AUTH_FAIL:
-        case WIFI_REASON_4WAY_HANDSHAKE_TIMEOUT:
-        case WIFI_REASON_HANDSHAKE_TIMEOUT:
-            return "Wrong password for " + s.ssid + "?";
-        default:
-            return "Cannot join " + s.ssid + " (" + String(wifiReason) + ")";
+    uint8_t reason = wifiReason;
+    WiFi.disconnect();
+    int found = WiFi.scanNetworks();
+    int best = -1;
+    for (int i = 0; i < found; i++) {
+        if (WiFi.SSID(i) == s.ssid && (best < 0 || WiFi.RSSI(i) > WiFi.RSSI(best))) best = i;
     }
+    String error;
+    if (best < 0) {
+        error = "No 2.4 GHz network " + s.ssid;
+    } else if (reason == WIFI_REASON_AUTH_FAIL || reason == WIFI_REASON_4WAY_HANDSHAKE_TIMEOUT ||
+               reason == WIFI_REASON_HANDSHAKE_TIMEOUT) {
+        error = "Wrong password for " + s.ssid + "?";
+    } else {
+        error = "Cannot join " + s.ssid;
+    }
+    // For a bug report: reason, signal, security (3 = WPA2, 4 = WPA/WPA2, 6 = WPA3, 7 = WPA2/WPA3).
+    error += " (" + String(reason);
+    if (best >= 0) error += ", " + String(WiFi.RSSI(best)) + " dBm, sec " + String(WiFi.encryptionType(best));
+    WiFi.scanDelete();
+    return error + ")";
 }
 
 static bool connectWifi(const Settings &s) {
     WiFi.persistent(false);
     WiFi.mode(WIFI_STA);
+    WiFi.setScanMethod(WIFI_ALL_CHANNEL_SCAN);      // the strongest access point, not the first one
+    wifiReason = 0;
     if (channel) WiFi.begin(s.ssid.c_str(), s.password.c_str(), channel, bssid);
     else WiFi.begin(s.ssid.c_str(), s.password.c_str());
 
@@ -79,7 +94,7 @@ static bool inflate(const uint8_t *in, size_t inSize, uint8_t *out) {
 }
 
 // Downloads a frame into `frame`. Returns an error to show, or "" if all is well.
-static String download(const Settings &s, float volts, uint8_t *frame, uint32_t &sleepS) {
+static String download(const Settings &s, uint8_t *frame, uint32_t &sleepS) {
     HTTPClient http;
     http.setConnectTimeout(5000);
     http.setTimeout(10000);
@@ -112,10 +127,10 @@ static String download(const Settings &s, float volts, uint8_t *frame, uint32_t 
     return error;
 }
 
-static String refresh(const Settings &s, float volts, uint32_t &sleepS) {
+static String refresh(const Settings &s, uint32_t &sleepS) {
     uint8_t *frame = Board::frame();
     if (!frame) return "Out of memory";
-    String error = connectWifi(s) ? download(s, volts, frame, sleepS) : wifiError(s);
+    String error = connectWifi(s) ? download(s, frame, sleepS) : wifiError(s);
     // The radio is the biggest consumer: off before the slow screen update.
     WiFi.disconnect(true);
     WiFi.mode(WIFI_OFF);
@@ -161,24 +176,33 @@ static void waitOrSetup(const Settings &s, uint32_t ms) {
 
 // After power-on, RESET or setup somebody is watching: say what is going on,
 // show errors at once and keep trying, so that fixing the server is enough.
-static uint32_t firstRun(const Settings &s, float volts) {
+static uint32_t firstRun(const Settings &s) {
     Board::message("Connecting", "Wi-Fi: " + s.ssid, "Server: " + s.server);
     String shown;
     for (uint32_t start = millis(); millis() - start < 5 * 60000;) {
         uint32_t sleepS = 10 * 60;
-        String error = refresh(s, volts, sleepS);
+        String error = refresh(s, sleepS);
         if (error.isEmpty()) {
             // Keep the USB port up for a minute, so that new firmware can be
             // uploaded without the BOOT button.
             waitOrSetup(s, 60000);
             return sleepS > 60 + MIN_SLEEP_S ? sleepS - 60 : MIN_SLEEP_S;
         }
-        if (error != shown) showError(s, error);
-        shown = error;
+        // The signal level in brackets changes each time: no reason to redraw.
+        String what = error.substring(0, error.indexOf(" ("));
+        if (what != shown) showError(s, error);
+        shown = what;
         waitOrSetup(s, 15000);
     }
     failures = 2;                                   // the error is on the screen already
     return 10 * 60;
+}
+
+// The battery pin shares its converter with the radio, so it is read only when
+// Wi-Fi is done; the server gets the value on the next visit.
+[[noreturn]] static void measureAndSleep(uint32_t seconds) {
+    volts = Board::batteryVolts();
+    Board::sleep(seconds);
 }
 
 void setup() {
@@ -194,8 +218,8 @@ void setup() {
     Settings settings = loadSettings();
     bool wantsSetup = !settings.complete() || (cause == ESP_SLEEP_WAKEUP_EXT1 && heldFor3s());
 
-    float volts = Board::batteryVolts();
     log_i("wake %d, battery %.2f V", (int)cause, volts);
+    if (Board::batteryEmpty(volts)) volts = Board::batteryVolts();      // it may be charged by now
     if (Board::batteryEmpty(volts)) {
         // Below this a LiPo cell wears out. Look again in an hour.
         if (!lowBatteryShown) Board::message("Battery is empty", "Connect a USB-C cable");
@@ -210,11 +234,11 @@ void setup() {
         Board::sleep(settings.complete() ? 60 : 0);
     }
 
-    if (coldStart) Board::sleep(firstRun(settings, volts));
+    if (coldStart) measureAndSleep(firstRun(settings));
 
     uint32_t sleepS = 10 * 60;
-    String error = refresh(settings, volts, sleepS);
-    Board::sleep(error.isEmpty() ? sleepS : afterFailure(settings, error));
+    String error = refresh(settings, sleepS);
+    measureAndSleep(error.isEmpty() ? sleepS : afterFailure(settings, error));
 }
 
 void loop() {}
