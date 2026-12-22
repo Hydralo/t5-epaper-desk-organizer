@@ -37,7 +37,7 @@ TEXT = {
         "short": "Mon Tue Wed Thu Fri Sat Sun".split(),
         "months": "January February March April May June July August September October November December".split(),
         "today": "Today", "tomorrow": "Tomorrow", "all_day": "all day",
-        "more": "+{} more", "printer": "Printer", "paused": "Paused", "failed": "Print failed",
+        "more": "+{} more", "printer": "Printer", "preparing": "Preparing", "paused": "Paused", "failed": "Print failed",
         "finished": "Print finished", "done_at": "done at {}", "layer": "layer {} of {}",
         "session": "Claude 5h", "week": "Week", "resets": "resets {}", "no_data": "No data", "since": "since {}",
         "waiting": "Claude is waiting for you", "battery": "Battery {}%", "night": "Back at {}",
@@ -47,7 +47,7 @@ TEXT = {
         "short": "пн вт ср чт пт сб вс".split(),
         "months": "января февраля марта апреля мая июня июля августа сентября октября ноября декабря".split(),
         "today": "Сегодня", "tomorrow": "Завтра", "all_day": "день",
-        "more": "ещё {}", "printer": "Принтер", "paused": "Пауза", "failed": "Ошибка печати",
+        "more": "ещё {}", "printer": "Принтер", "preparing": "Подготовка", "paused": "Пауза", "failed": "Ошибка печати",
         "finished": "Печать готова", "done_at": "готово в {}", "layer": "слой {} из {}",
         "session": "Claude 5ч", "week": "Неделя", "resets": "сброс {}", "no_data": "Нет данных", "since": "с {}",
         "waiting": "Claude ждёт тебя", "battery": "Батарея {}%", "night": "Вернусь в {}",
@@ -225,11 +225,13 @@ class Screen:
         x0, x1 = span
         p = self.s["printer"]
         w = self.text(x1, y, f"{p['percent']}%", 30, bold=True, right=True)
-        self.text(x0, y, p["job"], 28, bold=True, width=x1 - x0 - w - 16)
+        self.text(x0, y, p["job"] or self.t["printer"], 28, bold=True, width=x1 - x0 - w - 16)
         self.bar(x0, y + 14, x1, p["percent"])
         paused = p["status"] == "paused"
-        self.text(x0, y + 62, self.t["paused"] if paused else self.t["done_at"].format(self.when(p["done_at"])),
-                  24, bold=paused)
+        note = self.t["paused"] if paused else self.t["preparing"]
+        if not paused and p.get("done_at"):
+            note = self.t["done_at"].format(self.when(p["done_at"]))
+        self.text(x0, y + 62, note, 24, bold=paused)
         if p.get("layer"):
             self.text(x1, y + 62, self.t["layer"].format(p["layer"], p["layers"]), 24, fill=GRAY, right=True)
 

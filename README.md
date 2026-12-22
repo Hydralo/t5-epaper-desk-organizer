@@ -14,8 +14,9 @@ board wakes up, downloads the picture, shows it and goes back to sleep. The
 renderer also tells the board how long to sleep, so the refresh rate and the
 night pause are changed on the server, without flashing.
 
-Status: the renderer shows test data from `renderer/fixtures` with the real date
-and time. The Home Assistant source and the enclosure are not here yet.
+Status: the printer comes from Home Assistant. Calendar, mail and Claude are not
+connected yet, and the enclosure is not here. Without Home Assistant the
+renderer shows test data from `renderer/fixtures`.
 
 ## Try the renderer
 
@@ -48,7 +49,31 @@ Settings are in `renderer/config.json` and apply without a restart:
 | `rotate` | turn the picture 180° on the board |
 | `refresh_minutes` | how often the board wakes up |
 | `night` | pause, for example `["23:00", "07:00"]`; `null` for none |
-| `state` | test data file |
+| `state` | test data file, used without Home Assistant |
+
+## Home Assistant
+
+The printer comes from the
+[ha-bambulab](https://github.com/greghesp/ha-bambulab) integration. The renderer
+finds its sensors by itself; keep their default English entity IDs.
+
+1. In Home Assistant create a separate user without administrator rights, sign in
+   as that user and create a long-lived access token in the profile.
+2. Copy `.env.example` to `.env` and fill in `HA_URL`, `HA_TOKEN` and `TZ`, your
+   time zone.
+3. Restart the renderer.
+
+A printer that is off or idle takes no space. "Print finished" stays for 12
+hours. If Home Assistant does not answer, the screen says "No data".
+
+## Run in Docker
+
+```sh
+docker compose up -d --build
+docker compose logs -f
+```
+
+After a change in `.env` run `docker compose up -d` again.
 
 ## Firmware
 

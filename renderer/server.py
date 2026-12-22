@@ -10,6 +10,7 @@ import argparse
 import html
 import json
 import math
+import os
 import zlib
 from datetime import datetime, timedelta
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
@@ -18,6 +19,7 @@ from urllib.parse import parse_qs, quote, urlsplit
 
 from PIL import Image
 
+import homeassistant
 import render
 
 ROOT = Path(__file__).parent
@@ -38,7 +40,7 @@ nav a {{ color: inherit; margin-right: 14px }} nav a[aria-current] {{ font-weigh
 <h1>Desk organizer</h1>
 <p>{device}</p>
 <img src="/preview.png{query}" width="960" height="540" alt="Screen: {name}">
-<p>Test data from <b>{source}</b>.</p>
+<p>{source}</p>
 <nav>{links}</nav>
 </html>"""
 
@@ -120,11 +122,32 @@ def seconds_to_sleep(now, cfg):
     return math.ceil((wake - now).total_seconds()) + 1
 
 
-def live_state(cfg, now):
-    """What the board shows now: test data, but with the real date and time."""
+def load_env(path):
+    """KEY=VALUE lines for a start without Docker; real variables win."""
+    if path.exists():
+        for line in path.read_text("utf-8").splitlines():
+            key, sep, value = line.partition("=")
+            if sep and not line.lstrip().startswith("#"):
+                os.environ.setdefault(key.strip(), value.strip().strip("\"'"))
+
+
+def connected():
+    return bool(os.environ.get("HA_URL") and os.environ.get("HA_TOKEN"))
+
+
+def test_data(cfg, now):
+    """The chosen test file with its dates moved to today."""
     state = json.loads((ROOT / cfg["state"]).read_text("utf-8"))
     then = datetime.fromisoformat(state["now"])
-    state = moved(state, timedelta(days=(now.date() - then.date()).days))
+    return moved(state, timedelta(days=(now.date() - then.date()).days))
+
+
+def live_state(cfg, now):
+    """What the board shows now."""
+    if connected():
+        state = homeassistant.read(os.environ["HA_URL"], os.environ["HA_TOKEN"], now)
+    else:
+        state = test_data(cfg, now)
     # Rounded, as the board may wake a few seconds before the minute.
     shown = now + timedelta(seconds=30)
     state["now"] = shown.isoformat()
@@ -150,9 +173,11 @@ def page(chosen, cfg):
     links = '<a href="/"%s>on the board now</a>' % ("" if chosen else " aria-current=page") + "".join(
         f'<a href="/?state={quote(n)}"{" aria-current=page" if n == chosen else ""}>{html.escape(n)}</a>'
         for n in fixtures())
+    source = "Data from Home Assistant" if connected() and not chosen else \
+        f"Test data: {chosen or Path(cfg['state']).stem}"
     return PAGE.format(device=status, name=html.escape(chosen or "now"),
                        query=f"?state={quote(chosen)}" if chosen else "",
-                       source=html.escape(chosen or Path(cfg["state"]).stem), links=links).encode()
+                       source=html.escape(source), links=links).encode()
 
 
 def fixtures():
@@ -198,7 +223,8 @@ def main():
     ap.add_argument("--host", default="127.0.0.1", help="0.0.0.0 lets the board, and the whole network, connect")
     ap.add_argument("--port", type=int, default=8080)
     a = ap.parse_args()
-    print(f"http://{a.host}:{a.port}")
+    load_env(ROOT.parent / ".env")
+    print(f"http://{a.host}:{a.port}", "with Home Assistant" if connected() else "with test data", flush=True)
     try:
         ThreadingHTTPServer((a.host, a.port), Handler).serve_forever()
     except KeyboardInterrupt:
