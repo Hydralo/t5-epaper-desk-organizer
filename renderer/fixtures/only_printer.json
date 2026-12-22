@@ -1,0 +1,11 @@
+{
+  "now": "2026-12-22T14:20:00",
+  "printer": {
+    "status": "printing",
+    "job": "enclosure_front_v2",
+    "percent": 71,
+    "done_at": "2026-12-22T16:05:00",
+    "layer": 113,
+    "layers": 201
+  }
+}

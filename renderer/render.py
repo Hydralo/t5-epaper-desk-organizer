@@ -4,6 +4,10 @@
 
 The panel is 4.7" at about 235 dpi, so 24 px is only 2.6 mm: nothing here is
 drawn smaller than that.
+
+A block with nothing to show is left out and the rest take its place. A source
+that is connected but failing is listed in the state's "errors" and stays on the
+screen as "No data", so that a breakage does not look like a quiet day.
 """
 import argparse
 import json
@@ -32,20 +36,20 @@ TEXT = {
         "days": "Monday Tuesday Wednesday Thursday Friday Saturday Sunday".split(),
         "short": "Mon Tue Wed Thu Fri Sat Sun".split(),
         "months": "January February March April May June July August September October November December".split(),
-        "today": "Today", "tomorrow": "Tomorrow", "all_day": "all day", "free": "Nothing planned",
-        "more": "+{} more", "printer": "Printer", "idle": "Idle", "paused": "Paused", "failed": "Print failed",
+        "today": "Today", "tomorrow": "Tomorrow", "all_day": "all day",
+        "more": "+{} more", "printer": "Printer", "paused": "Paused", "failed": "Print failed",
         "finished": "Print finished", "done_at": "done at {}", "layer": "layer {} of {}",
-        "session": "Claude 5 h", "week": "Week", "resets": "resets {}", "no_data": "No data", "since": "since {}",
+        "session": "Claude 5h", "week": "Week", "resets": "resets {}", "no_data": "No data", "since": "since {}",
         "waiting": "Claude is waiting for you", "battery": "Battery {}%", "night": "Back at {}",
     },
     "ru": {
         "days": "Понедельник Вторник Среда Четверг Пятница Суббота Воскресенье".split(),
         "short": "пн вт ср чт пт сб вс".split(),
         "months": "января февраля марта апреля мая июня июля августа сентября октября ноября декабря".split(),
-        "today": "Сегодня", "tomorrow": "Завтра", "all_day": "день", "free": "Ничего не запланировано",
-        "more": "ещё {}", "printer": "Принтер", "idle": "Свободен", "paused": "Пауза", "failed": "Ошибка печати",
+        "today": "Сегодня", "tomorrow": "Завтра", "all_day": "день",
+        "more": "ещё {}", "printer": "Принтер", "paused": "Пауза", "failed": "Ошибка печати",
         "finished": "Печать готова", "done_at": "готово в {}", "layer": "слой {} из {}",
-        "session": "Claude 5 ч", "week": "Неделя", "resets": "сброс {}", "no_data": "Нет данных", "since": "с {}",
+        "session": "Claude 5ч", "week": "Неделя", "resets": "сброс {}", "no_data": "Нет данных", "since": "с {}",
         "waiting": "Claude ждёт тебя", "battery": "Батарея {}%", "night": "Вернусь в {}",
     },
 }
@@ -65,7 +69,7 @@ DIGITS = {
     "9": "01110 10001 10001 01111 00001 00001 01110",
     ":": "0 0 1 0 1 0 0",
 }
-CLOCK_XY, CLOCK_PITCH, CLOCK_DOT = (M, M), 18, 16
+CLOCK_COLUMNS = 25          # four digits, a colon and the gaps between them
 
 
 @lru_cache
@@ -98,6 +102,7 @@ class Screen:
         self.s = state
         self.t = TEXT[lang]
         self.now = datetime.fromisoformat(state["now"])
+        self.errors = state.get("errors", [])
         self.img = Image.new("L", (W, H), WHITE)
         self.d = ImageDraw.Draw(self.img)
 
@@ -134,58 +139,111 @@ class Screen:
 
     # --- blocks --------------------------------------------------------
 
-    def clock(self):
-        x, y = CLOCK_XY
+    def clock(self, pitch):
+        x, y, dot = M, M, pitch - pitch // 9
         for char in f"{self.now:%H:%M}":
             rows = DIGITS[char].split()
             for r, row in enumerate(rows):
                 for c, on in enumerate(row):
                     if on == "1":
-                        px, py = x + c * CLOCK_PITCH, y + r * CLOCK_PITCH
-                        self.d.rectangle((px, py, px + CLOCK_DOT - 1, py + CLOCK_DOT - 1), fill=BLACK)
-            x += (len(rows[0]) + 1) * CLOCK_PITCH
+                        px, py = x + c * pitch, y + r * pitch
+                        self.d.rectangle((px, py, px + dot - 1, py + dot - 1), fill=BLACK)
+            x += (len(rows[0]) + 1) * pitch
 
-    def date_and_mail(self, y):
-        right = LEFT[1]
-        unread = self.s.get("mail", {}).get("unread")
-        label = "–" if unread is None else str(unread) if unread < 100 else "99+"
-        if unread != 0:
-            right -= self.text(right, y, label, 30, bold=True, right=True) + 10
-            box = (right - 36, y - 24, right, y)
-            self.d.rectangle(box, outline=BLACK, width=3)
-            self.d.line((box[0] + 1, box[1] + 2, right - 18, y - 9, right - 1, box[1] + 2), fill=BLACK, width=3)
-            right = box[0] - 14
-        self.text(LEFT[0], y, self.date(self.now), 30, bold=True, width=right - LEFT[0])
+    def mail_lines(self, width, limit):
+        """Mailboxes with new mail as lines of (name, count), or [] if none.
 
-    def printer(self, y):
-        x0, x1 = LEFT
-        p = self.s.get("printer") or {"status": "no_data"}
-        status = p["status"]
-        if status in ("printing", "paused"):
-            pct = f"{p['percent']}%"
-            w = self.text(x1, y, pct, 30, bold=True, right=True)
-            self.text(x0, y, p["job"], 28, bold=True, width=x1 - x0 - w - 16)
-            self.bar(x0, y + 14, x1, p["percent"])
-            note = self.t["paused"] if status == "paused" else self.t["done_at"].format(self.when(p["done_at"]))
-            w = self.text(x0, y + 62, note, 24, bold=status == "paused")
-            if p.get("layer"):
-                self.text(x1, y + 62, self.t["layer"].format(p["layer"], p["layers"]), 24, fill=GRAY, right=True)
-        else:
-            w = self.text(x1, y, self.t[status], 26, bold=status in ("failed", "finished"),
-                          fill=GRAY if status in ("idle", "no_data") else BLACK, right=True)
-            self.text(x0, y, self.t["printer"], 28, bold=True)
-            if p.get("job"):
-                self.text(x0, y + 40, p["job"], 24, fill=GRAY, width=x1 - x0)
+        A mailbox that fails has unread = null and shows a dash.
+        """
+        if "mail" in self.errors:
+            return [[("", "–")]]
+        def count(n):
+            return "–" if n is None else str(n) if n < 1000 else "999+"
 
-    def limits(self, y):
+        boxes = [(fit(a["name"], font(26), 180), count(a["unread"]))
+                 for a in (self.s.get("mail") or {}).get("accounts", []) if a["unread"] != 0]
+        lines, x = [], width
+        for n, box in enumerate(boxes):
+            w = self.mailbox_width(box)
+            if x + w > width:
+                if len(lines) == limit:
+                    # The rest becomes "+N"; if even that does not fit, it
+                    # takes the place of the last mailbox shown.
+                    if x + 40 > width:
+                        lines[-1].pop()
+                        n -= 1
+                    lines[-1].append((f"+{len(boxes) - n}", ""))
+                    break
+                lines.append([])
+                x = 46
+            lines[-1].append(box)
+            x += w + 24
+        return lines
+
+    def mailbox_width(self, box):
+        name, count = box
+        return font(26).getlength(name) + 8 + font(28, True).getlength(count)
+
+    def mail(self, x, y, lines):
+        """Envelope, then each mailbox by name; y is the first baseline."""
+        self.d.rectangle((x, y - 22, x + 32, y), outline=BLACK, width=3)
+        self.d.line((x + 1, y - 20, x + 16, y - 8, x + 31, y - 20), fill=BLACK, width=3)
+        for line in lines:
+            at = x + 46
+            for name, count in line:
+                w = self.text(at, y, name, 26) + 8 if name else 0
+                self.text(at + w, y, count, 28, bold=True)
+                at += self.mailbox_width((name, count)) + 24
+            y += 38
+
+    def low_battery(self, right, y):
+        level = self.s.get("battery")
+        if level is None or level > 20:
+            return 0
+        return self.text(right, y, self.t["battery"].format(level), 24, bold=True, right=True)
+
+    def blocks(self):
+        """The blocks that have something to show, as (height, draw) pairs."""
+        out = []
+        p = self.s.get("printer")
+        if "printer" in self.errors:
+            out.append((4, lambda y, span: self.no_data(y, span, self.t["printer"])))
+        elif p and p["status"] != "idle":
+            running = p["status"] in ("printing", "paused")
+            out.append((62 if running else 40, self.printing if running else self.print_ended))
+        if "claude" in self.errors:
+            out.append((4, lambda y, span: self.no_data(y, span, "Claude")))
+        elif (self.s.get("claude") or {}).get("limits"):
+            out.append((62, self.limits))
+        return out
+
+    def no_data(self, y, span, name):
+        self.text(span[0], y, name, 28, bold=True)
+        self.text(span[1], y, self.t["no_data"], 26, fill=GRAY, right=True)
+
+    def printing(self, y, span):
+        x0, x1 = span
+        p = self.s["printer"]
+        w = self.text(x1, y, f"{p['percent']}%", 30, bold=True, right=True)
+        self.text(x0, y, p["job"], 28, bold=True, width=x1 - x0 - w - 16)
+        self.bar(x0, y + 14, x1, p["percent"])
+        paused = p["status"] == "paused"
+        self.text(x0, y + 62, self.t["paused"] if paused else self.t["done_at"].format(self.when(p["done_at"])),
+                  24, bold=paused)
+        if p.get("layer"):
+            self.text(x1, y + 62, self.t["layer"].format(p["layer"], p["layers"]), 24, fill=GRAY, right=True)
+
+    def print_ended(self, y, span):
+        p = self.s["printer"]
+        self.text(span[0], y, self.t["printer"], 28, bold=True)
+        self.text(span[1], y, self.t[p["status"]], 26, bold=True, right=True)
+        self.text(span[0], y + 40, p.get("job", ""), 24, fill=GRAY, width=span[1] - span[0])
+
+    def limits(self, y, span):
         """Two limits side by side."""
-        usage = (self.s.get("claude") or {}).get("limits")
-        x0, x1 = LEFT
-        if not usage:
-            self.text(x0, y, "Claude", 28, bold=True)
-            self.text(x1, y, self.t["no_data"], 26, fill=GRAY, right=True)
-            return
-        gap = 32
+        usage = self.s["claude"]["limits"]
+        x0, x1 = span
+        gap = 24
         half = (x1 - x0 - gap) // 2
         for i, key in enumerate(("session", "week")):
             a = x0 + i * (half + gap)
@@ -215,29 +273,30 @@ class Screen:
                 out.append((1, start, end, e))
         return sorted(out, key=lambda x: x[:2])
 
+    def busy_days(self):
+        today = self.now.date()
+        days = ((self.t["today"], self.events_on(today)),
+                (self.t["tomorrow"], self.events_on(today + timedelta(days=1))))
+        return [d for d in days if d[1]]
+
     def agenda(self, bottom, span=RIGHT, size=26):
         x0, x1 = span
         step = size + 14
         y = M + 24
-        if self.s.get("calendar") is None:
+        if "calendar" in self.errors:
             self.text(x0, y, self.t["today"], 28, bold=True)
             self.text(x0, y + 44, self.t["no_data"], size, fill=GRAY)
             return
-        today = self.now.date()
-        days = [(self.t["today"], self.events_on(today)),
-                (self.t["tomorrow"], self.events_on(today + timedelta(days=1)))]
-        # Rows that fit under two headings; tomorrow always keeps two of them.
-        rows = (bottom - y - 72) // step
-        first = min(max(len(days[0][1]), 1), rows - min(max(len(days[1][1]), 1), 2))
+        days = self.busy_days()
+        # Rows that fit under the headings; tomorrow always keeps two of them.
+        rows = (bottom - y - 12 - 60 * (len(days) - 1)) // step
+        first = min(len(days[0][1]), rows - (min(len(days[1][1]), 2) if len(days) > 1 else 0))
         # Lines nobody needs let a long title wrap instead of being cut.
-        spare = rows - sum(max(len(events), 1) for _, events in days)
+        spare = rows - sum(len(events) for _, events in days)
         for (title, events), room in zip(days, (first, rows - first)):
             self.text(x0, y, title, 28, bold=True)
             y += 12
             self.d.line((x0, y, x1, y), fill=BLACK, width=2)
-            if not events:
-                y += step
-                self.text(x0, y - 4, self.t["free"], size, fill=GRAY)
             hidden = len(events) - room
             shown = events if hidden <= 0 else events[:room - 1]
             for _, start, end, e in shown:
@@ -264,22 +323,61 @@ class Screen:
     # --- pages ---------------------------------------------------------
 
     def day(self):
-        waiting = (self.s.get("claude") or {}).get("attention")
-        bottom = H - (BAND_H if waiting else M)
-        # The clock never moves; the blocks under it share the space left.
-        gap = 0 if waiting else 14
-        self.clock()
-        self.date_and_mail(200 + gap)
-        self.rule(220 + 2 * gap, LEFT)
-        self.printer(258 + 3 * gap)
-        self.rule(338 + 4 * gap, LEFT)
-        self.limits(374 + 5 * gap)
-        self.agenda(bottom - (10 if waiting else 0))
+        waiting = bool((self.s.get("claude") or {}).get("attention"))
+        blocks = self.blocks()
+        if self.busy_days() or "calendar" in self.errors:
+            self.two_columns(blocks, waiting)
+        else:
+            self.wide(blocks, waiting)
         if waiting:
             self.attention()
-        battery = self.s.get("battery")
-        if battery is not None and battery <= 20:
-            self.text(RIGHT[1], M + 24, self.t["battery"].format(battery), 24, bold=True, right=True)
+
+    def two_columns(self, blocks, waiting):
+        """Clock and blocks on the left, agenda on the right."""
+        bottom = H - BAND_H - 8 if waiting else H - M
+        self.clock((LEFT[1] - LEFT[0]) // CLOCK_COLUMNS)
+        # What the blocks do not use goes into the gaps, up to a limit.
+        used = 200 + sum(57 + height for height, _ in blocks)
+        gap = min(20, (bottom - used) // (1 + 2 * len(blocks)))
+        y = 200 + gap
+        self.text(LEFT[0], y, self.date(self.now), 30, bold=True)
+        for height, draw in blocks:
+            y += 20 + gap
+            self.rule(y, LEFT)
+            y += 37 + gap
+            draw(y, LEFT)
+            y += height
+        mail = self.mail_lines(RIGHT[1] - RIGHT[0], 2)
+        if mail:
+            top = bottom - 6 - 38 * (len(mail) - 1)
+            self.mail(RIGHT[0], top, mail)
+            self.rule(top - 38, RIGHT)
+            bottom = top - 44
+        self.agenda(bottom - 2)
+        self.low_battery(RIGHT[1], M + 24)
+
+    def wide(self, blocks, waiting):
+        """No agenda: a clock across the screen, blocks side by side below."""
+        span = (M, W - M)
+        pitch = 27 if waiting and blocks else 36
+        self.clock(pitch)
+        y = M + 7 * pitch + 58
+        date = self.text(M, y, self.date(self.now), 30, bold=True)
+        right = span[1] - self.low_battery(span[1], y)
+        x = M + date + 40
+        mail = self.mail_lines(right - 32 - x, 1)
+        if mail:
+            self.mail(x, y, mail)
+        if not blocks:
+            return
+        y += 24
+        self.rule(y, span)
+        y += 44
+        gap = 32
+        width = (span[1] - span[0] - gap * (len(blocks) - 1)) // len(blocks)
+        for i, (_, draw) in enumerate(blocks):
+            x = span[0] + i * (width + gap)
+            draw(y, (x, x + width))
 
     def night(self):
         """Last frame before the overnight pause: no clock, it would freeze."""
@@ -288,8 +386,6 @@ class Screen:
         self.text(W - M, 76, self.t["night"].format(self.s["night_until"]), 26, fill=GRAY, right=True)
         self.d.line((M, 100, W - M, 100), fill=BLACK, width=2)
         events = self.events_on(tomorrow)
-        if not events:
-            self.text(M, 156, self.t["free"], 32, fill=GRAY)
         shown = events if len(events) <= 7 else events[:6]
         y = 100
         for _, start, _, e in shown:

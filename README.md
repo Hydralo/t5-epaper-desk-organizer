@@ -2,7 +2,8 @@
 
 A desk display on a LilyGO T5 4.7" S3 (960x540, 16 grays): clock, calendar for
 today and tomorrow, 3D printer progress, Claude usage limits and unread mail.
-A black strip appears when Claude is waiting for an answer.
+A black strip appears when Claude is waiting for an answer. Blocks with nothing
+to show are left out, and the rest of the screen takes their place.
 
 ![Screen](docs/screens/attention.png)
 

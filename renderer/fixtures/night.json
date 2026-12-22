@@ -1,7 +1,16 @@
 {
   "now": "2026-12-22T23:00:00",
   "mail": {
-    "unread": 3
+    "accounts": [
+      {
+        "name": "Personal",
+        "unread": 3
+      },
+      {
+        "name": "Work",
+        "unread": 12
+      }
+    ]
   },
   "battery": 78,
   "printer": {

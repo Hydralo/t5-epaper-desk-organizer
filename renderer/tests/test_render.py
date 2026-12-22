@@ -43,6 +43,41 @@ class RenderTest(unittest.TestCase):
         s = render.Screen(load("day"))
         self.assertNotIn("Morning standup", [e[3]["title"] for e in s.events_on(s.now.date())])
 
+    def test_missing_blocks_leave_no_trace(self):
+        state = {"now": load("day")["now"]}
+        clean = render.Screen(state).render().tobytes()
+        empty = dict(state, printer={"status": "idle"}, claude={"limits": None, "attention": None},
+                     calendar=[], mail={"accounts": [{"name": "Work", "unread": 0}]})
+        self.assertEqual(render.Screen(empty).render().tobytes(), clean)
+
+    def test_any_mix_of_blocks_stays_clear_of_the_strip(self):
+        full = load("overflow")
+        for skip in range(16):
+            state = {k: v for k, v in full.items()
+                     if k not in [n for i, n in enumerate(("printer", "calendar", "mail", "battery")) if skip >> i & 1]}
+            for limits in (full["claude"]["limits"], None):
+                state["claude"] = dict(full["claude"], limits=limits)
+                img = render.Screen(state).render()
+                row = img.crop((0, 540 - render.BAND_H - 4, 960, 540 - render.BAND_H))
+                self.assertEqual(set(row.tobytes()), {255}, state.keys())
+
+    def test_mail_lists_only_mailboxes_with_new_mail(self):
+        accounts = [{"name": "Personal", "unread": 3}, {"name": "Shop", "unread": 0}, {"name": "Work", "unread": None}]
+        s = render.Screen({"now": load("day")["now"], "mail": {"accounts": accounts}})
+        self.assertEqual(s.mail_lines(404, 2), [[("Personal", "3"), ("Work", "–")]])
+
+    def test_every_mailbox_is_shown_or_counted(self):
+        s = render.Screen({"now": load("day")["now"]})
+        for n in range(1, 12):
+            for name in ("A", "Personal", "A mailbox with a long name"):
+                s.s["mail"] = {"accounts": [{"name": name, "unread": 5}] * n}
+                for width, limit in ((404, 2), (500, 1), (300, 1)):
+                    lines = s.mail_lines(width, limit)
+                    boxes = [b for line in lines for b in line]
+                    extra = int(boxes.pop()[0]) if boxes[-1][0].startswith("+") else 0
+                    self.assertEqual(len(boxes) + extra, n)
+                    self.assertLessEqual(len(lines), limit)
+
 
 if __name__ == "__main__":
     unittest.main()

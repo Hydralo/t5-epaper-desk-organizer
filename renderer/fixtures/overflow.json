@@ -1,7 +1,36 @@
 {
   "now": "2026-12-22T14:20:00",
   "mail": {
-    "unread": 1234
+    "accounts": [
+      {
+        "name": "Personal",
+        "unread": 1234
+      },
+      {
+        "name": "A mailbox with a long name",
+        "unread": 88
+      },
+      {
+        "name": "Work",
+        "unread": null
+      },
+      {
+        "name": "Shop",
+        "unread": 5
+      },
+      {
+        "name": "Blog",
+        "unread": 7
+      },
+      {
+        "name": "Old",
+        "unread": 41
+      },
+      {
+        "name": "School",
+        "unread": 3
+      }
+    ]
   },
   "battery": 8,
   "printer": {
