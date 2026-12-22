@@ -20,11 +20,25 @@ Assistant source, the firmware and the enclosure are not here yet.
 cd renderer
 python3 -m venv .venv && .venv/bin/pip install -r requirements.txt
 .venv/bin/python render.py fixtures/day.json out/day.png
-.venv/bin/python -m unittest tests/test_render.py
+.venv/bin/python -m unittest discover tests
 ```
 
 Options: `--lang ru` for Russian labels, `--rotate` to turn the picture 180°.
 Edit a file in `fixtures` to see how the screen reacts.
+
+## Preview in a browser
+
+```sh
+.venv/bin/python server.py
+```
+
+Open http://127.0.0.1:8080. The page shows the screen, the board's last visit
+and its battery. The board itself downloads `/frame.png`. For that, start the
+server with `--host 0.0.0.0`; there is no password, so anyone on your network
+can then open the page.
+
+Settings are in `renderer/config.json`: `lang`, `rotate` (for the board only)
+and `state`, the file the board gets. Changes apply without a restart.
 
 ## License
 
