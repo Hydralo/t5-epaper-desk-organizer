@@ -1,0 +1,160 @@
+{
+  "now": "2026-12-22T14:20:00",
+  "mail": {
+    "unread": 1234
+  },
+  "battery": 8,
+  "printer": {
+    "status": "printing",
+    "job": "a very long file name that never ends_final_v12.gcode.3mf",
+    "percent": 100,
+    "done_at": "2026-12-22T16:05:00",
+    "layer": 1999,
+    "layers": 2000
+  },
+  "claude": {
+    "limits": {
+      "session": {
+        "percent": 100,
+        "resets_at": "2026-12-22T17:00:00"
+      },
+      "week": {
+        "percent": 64,
+        "resets_at": "2026-12-25T09:00:00"
+      }
+    },
+    "attention": {
+      "since": "2026-12-22T14:12:00",
+      "project": "some-really-long-project-name",
+      "message": "a very long question a very long question a very long question a very long question a very long question a very long question "
+    }
+  },
+  "calendar": [
+    {
+      "start": "2026-12-22T09:00:00",
+      "end": "2026-12-22T09:30:00",
+      "title": "Morning standup"
+    },
+    {
+      "start": "2026-12-22T14:00:00",
+      "end": "2026-12-22T15:00:00",
+      "title": "Design review: enclosure and stand"
+    },
+    {
+      "start": "2026-12-22T16:30:00",
+      "end": "2026-12-22T17:00:00",
+      "title": "Dentist"
+    },
+    {
+      "start": "2026-12-22T19:00:00",
+      "end": "2026-12-22T21:00:00",
+      "title": "Dinner with Anna"
+    },
+    {
+      "start": "2026-12-23T00:00:00",
+      "end": "2026-12-24T00:00:00",
+      "title": "Filament delivery",
+      "all_day": true
+    },
+    {
+      "start": "2026-12-23T10:00:00",
+      "end": "2026-12-23T11:00:00",
+      "title": "Созвон с командой"
+    },
+    {
+      "start": "2026-12-23T13:00:00",
+      "end": "2026-12-23T14:00:00",
+      "title": "Lunch"
+    },
+    {
+      "start": "2026-12-23T18:00:00",
+      "end": "2026-12-23T19:00:00",
+      "title": "Gym"
+    },
+    {
+      "start": "2026-12-22T15:00:00",
+      "end": "2026-12-22T15:45:00",
+      "title": "Meeting number 15 with a long, long title"
+    },
+    {
+      "start": "2026-12-22T16:00:00",
+      "end": "2026-12-22T16:45:00",
+      "title": "Meeting number 16 with a long, long title"
+    },
+    {
+      "start": "2026-12-22T17:00:00",
+      "end": "2026-12-22T17:45:00",
+      "title": "Meeting number 17 with a long, long title"
+    },
+    {
+      "start": "2026-12-22T18:00:00",
+      "end": "2026-12-22T18:45:00",
+      "title": "Meeting number 18 with a long, long title"
+    },
+    {
+      "start": "2026-12-22T19:00:00",
+      "end": "2026-12-22T19:45:00",
+      "title": "Meeting number 19 with a long, long title"
+    },
+    {
+      "start": "2026-12-22T20:00:00",
+      "end": "2026-12-22T20:45:00",
+      "title": "Meeting number 20 with a long, long title"
+    },
+    {
+      "start": "2026-12-22T21:00:00",
+      "end": "2026-12-22T21:45:00",
+      "title": "Meeting number 21 with a long, long title"
+    },
+    {
+      "start": "2026-12-22T22:00:00",
+      "end": "2026-12-22T22:45:00",
+      "title": "Meeting number 22 with a long, long title"
+    },
+    {
+      "start": "2026-12-23T14:00:00",
+      "end": "2026-12-23T14:45:00",
+      "title": "Meeting 14"
+    },
+    {
+      "start": "2026-12-23T15:00:00",
+      "end": "2026-12-23T15:45:00",
+      "title": "Meeting 15"
+    },
+    {
+      "start": "2026-12-23T16:00:00",
+      "end": "2026-12-23T16:45:00",
+      "title": "Meeting 16"
+    },
+    {
+      "start": "2026-12-23T17:00:00",
+      "end": "2026-12-23T17:45:00",
+      "title": "Meeting 17"
+    },
+    {
+      "start": "2026-12-23T18:00:00",
+      "end": "2026-12-23T18:45:00",
+      "title": "Meeting 18"
+    },
+    {
+      "start": "2026-12-23T19:00:00",
+      "end": "2026-12-23T19:45:00",
+      "title": "Meeting 19"
+    },
+    {
+      "start": "2026-12-23T20:00:00",
+      "end": "2026-12-23T20:45:00",
+      "title": "Meeting 20"
+    },
+    {
+      "start": "2026-12-23T21:00:00",
+      "end": "2026-12-23T21:45:00",
+      "title": "Meeting 21"
+    },
+    {
+      "start": "2026-12-23T22:00:00",
+      "end": "2026-12-23T22:45:00",
+      "title": "Meeting 22"
+    }
+  ]
+}
