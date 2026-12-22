@@ -9,11 +9,13 @@ to show are left out, and the rest of the screen takes their place.
 
 ## How it works
 
-Home Assistant collects the data. The renderer turns it into a PNG. The board
-wakes up, downloads the PNG, shows it and goes back to sleep.
+Home Assistant collects the data. The renderer turns it into a picture. The
+board wakes up, downloads the picture, shows it and goes back to sleep. The
+renderer also tells the board how long to sleep, so the refresh rate and the
+night pause are changed on the server, without flashing.
 
-Status: the renderer draws test data from `renderer/fixtures`. The Home
-Assistant source, the firmware and the enclosure are not here yet.
+Status: the renderer shows test data from `renderer/fixtures` with the real date
+and time. The Home Assistant source and the enclosure are not here yet.
 
 ## Try the renderer
 
@@ -34,13 +36,41 @@ Edit a file in `fixtures` to see how the screen reacts.
 ```
 
 Open http://127.0.0.1:8080. The page shows the screen, the board's last visit
-and its battery. The board itself downloads `/frame.png`. For that, start the
+and its battery. The board itself downloads `/frame.bin`. For that, start the
 server with `--host 0.0.0.0`; there is no password, so anyone on your network
 can then open the page.
 
-Settings are in `renderer/config.json`: `lang`, `rotate` (for the board only)
-and `state`, the file the board gets. Changes apply without a restart.
+Settings are in `renderer/config.json` and apply without a restart:
+
+| Setting | Meaning |
+|---|---|
+| `lang` | `en` or `ru` |
+| `rotate` | turn the picture 180° on the board |
+| `refresh_minutes` | how often the board wakes up |
+| `night` | pause, for example `["23:00", "07:00"]`; `null` for none |
+| `state` | test data file |
+
+## Firmware
+
+For the LilyGO T5 4.7" S3 V2.3. In VS Code with PlatformIO:
+
+1. Open the `firmware` folder and wait until PlatformIO has set it up.
+2. Connect the board by USB, press RESET, then press Upload.
+3. The screen shows a Wi-Fi name and password. Join it from a phone and enter
+   your Wi-Fi (2.4 GHz) and the renderer address, such as
+   `http://192.168.1.10:8080`.
+
+The button on the board refreshes the screen; holding it for 3 seconds opens the
+setup again. The USB port disappears while the board sleeps: press RESET and it
+is back for a minute. If Upload still fails, hold BOOT, press RESET, release
+BOOT and try again.
+
+Limits: the board talks plain HTTP, so keep the renderer in the home network.
+The Wi-Fi password is stored in the board's flash unencrypted.
 
 ## License
 
-MIT. The Inter font in `renderer/fonts` is under the SIL Open Font License.
+The code is MIT. The Inter font in `renderer/fonts` is under the SIL Open Font
+License. The firmware links the GPL-3.0 library
+[LilyGo-EPD47](https://github.com/Xinyuan-LilyGO/LilyGo-EPD47), so a compiled
+firmware image as a whole falls under GPL-3.0.

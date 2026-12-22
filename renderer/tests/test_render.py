@@ -78,6 +78,11 @@ class RenderTest(unittest.TestCase):
                     self.assertEqual(len(boxes) + extra, n)
                     self.assertLessEqual(len(lines), limit)
 
+    def test_night_page_after_midnight_shows_the_day_that_began(self):
+        state = load("night")
+        before = render.Screen(state).render().tobytes()
+        self.assertEqual(render.Screen(dict(state, now="2026-12-23T02:00:00")).render().tobytes(), before)
+
 
 if __name__ == "__main__":
     unittest.main()

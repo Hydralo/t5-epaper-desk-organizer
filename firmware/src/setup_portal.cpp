@@ -1,0 +1,84 @@
+#include "setup_portal.h"
+
+#include <DNSServer.h>
+#include <WebServer.h>
+#include <WiFi.h>
+
+#include "board.h"
+
+static constexpr char NETWORK[] = "Desk-Organizer";
+static constexpr uint32_t TIMEOUT_MS = 10 * 60 * 1000;
+
+static String escape(String s) {
+    s.replace("&", "&amp;");
+    s.replace("<", "&lt;");
+    s.replace("\"", "&quot;");
+    return s;
+}
+
+static String page(const Settings &s, const String &networks, const String &error) {
+    return String("<!doctype html><meta charset=utf-8><meta name=viewport content='width=device-width'>"
+                  "<title>Desk organizer</title><style>body{font:17px system-ui;max-width:420px;margin:24px auto;"
+                  "padding:0 16px}label{display:block;margin:16px 0}input,button{font:inherit;width:100%;padding:10px;"
+                  "box-sizing:border-box}</style><h1>Desk organizer</h1>") +
+           (error.isEmpty() ? "" : "<p><b>" + escape(error) + "</b></p>") +
+           "<form method=post action=/save>"
+           "<label>Wi-Fi name (2.4 GHz)<input name=ssid list=n required maxlength=32 value=\"" + escape(s.ssid) + "\"></label>"
+           "<datalist id=n>" + networks + "</datalist>"
+           "<label>Wi-Fi password<input name=password type=password maxlength=63 placeholder=\"" +
+           (s.password.isEmpty() ? "" : "leave empty to keep the saved one") + "\"></label>"
+           "<label>Renderer address<input name=server required placeholder=\"http://192.168.1.10:8080\" value=\"" +
+           escape(s.server) + "\"></label><button>Save</button></form>";
+}
+
+void runSetupPortal(const Settings &current) {
+    WiFi.mode(WIFI_AP_STA);
+    WiFi.disconnect();
+    String networks;
+    int found = WiFi.scanNetworks();
+    for (int i = 0; i < found; i++) networks += "<option value=\"" + escape(WiFi.SSID(i)) + "\">";
+    WiFi.scanDelete();
+
+    // New on every start and visible only on the screen: the home Wi-Fi
+    // password is about to travel over this network.
+    char password[9];
+    snprintf(password, sizeof(password), "%08u", (unsigned)(esp_random() % 100000000));
+    WiFi.mode(WIFI_AP);
+    WiFi.softAP(NETWORK, password);
+    IPAddress ip = WiFi.softAPIP();
+    Board::message("Setup", String("1. Join Wi-Fi ") + NETWORK, String("    password ") + password,
+                   "2. Open http://" + ip.toString());
+
+    DNSServer dns;
+    dns.start(53, "*", ip);                         // phones open the page by themselves
+    WebServer web(80);
+    bool saved = false;
+    web.on("/save", HTTP_POST, [&] {
+        Settings s{web.arg("ssid"), web.arg("password"), web.arg("server")};
+        s.server.trim();
+        while (s.server.endsWith("/")) s.server.remove(s.server.length() - 1);
+        if (s.password.isEmpty() && s.ssid == current.ssid) s.password = current.password;
+        if (s.ssid.isEmpty() || !s.server.startsWith("http://")) {
+            web.send(400, "text/html", page(s, networks, "The renderer address must start with http://"));
+            return;
+        }
+        saveSettings(s);
+        web.send(200, "text/html", "<meta charset=utf-8><p>Saved. The screen will update in a few seconds.");
+        saved = true;
+    });
+    web.onNotFound([&] { web.send(200, "text/html", page(current, networks, "")); });
+    web.begin();
+
+    uint32_t start = millis();
+    while (!saved && millis() - start < TIMEOUT_MS) {
+        dns.processNextRequest();
+        web.handleClient();
+        delay(2);
+    }
+    if (saved) {
+        delay(1000);                                // let the answer reach the phone
+        ESP.restart();
+    }
+    WiFi.softAPdisconnect(true);
+    WiFi.mode(WIFI_OFF);
+}

@@ -381,11 +381,12 @@ class Screen:
 
     def night(self):
         """Last frame before the overnight pause: no clock, it would freeze."""
-        tomorrow = self.now.date() + timedelta(days=1)
-        self.text(M, 76, self.date(tomorrow), 44, bold=True)
+        # After midnight the day ahead is already today.
+        ahead = self.now.date() + timedelta(days=self.now.hour >= 12)
+        self.text(M, 76, self.date(ahead), 44, bold=True)
         self.text(W - M, 76, self.t["night"].format(self.s["night_until"]), 26, fill=GRAY, right=True)
         self.d.line((M, 100, W - M, 100), fill=BLACK, width=2)
-        events = self.events_on(tomorrow)
+        events = self.events_on(ahead)
         shown = events if len(events) <= 7 else events[:6]
         y = 100
         for _, start, _, e in shown:
@@ -411,6 +412,12 @@ def png_4bit(img):
 
     return (b"\x89PNG\r\n\x1a\n" + chunk(b"IHDR", struct.pack(">IIBBBBB", w, h, 4, 0, 0, 0, 0))
             + chunk(b"IDAT", zlib.compress(raw, 9)) + chunk(b"IEND", b""))
+
+
+def packed(img):
+    """The panel's own format: two pixels per byte, the left one in the low half."""
+    px = img.tobytes()
+    return bytes((px[i] >> 4) | (px[i + 1] & 0xF0) for i in range(0, len(px), 2))
 
 
 def main():

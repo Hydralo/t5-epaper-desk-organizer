@@ -2,14 +2,16 @@
 
     python server.py [--host 0.0.0.0] [--port 8080]
 
-/frame.png    for the board; it may send its battery in a Battery-Voltage header
+/frame.bin    for the board: zlib-packed pixels, and in the X-Sleep header the
+              seconds to sleep; it may send its battery as Battery-Voltage
 /             preview page; opening it does not count as a visit of the board
 """
 import argparse
 import html
 import json
 import math
-from datetime import datetime
+import zlib
+from datetime import datetime, timedelta
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 from urllib.parse import parse_qs, quote, urlsplit
@@ -35,8 +37,8 @@ nav a {{ color: inherit; margin-right: 14px }} nav a[aria-current] {{ font-weigh
 </style>
 <h1>Desk organizer</h1>
 <p>{device}</p>
-<img src="/preview.png?state={query}" width="960" height="540" alt="Screen: {name}">
-<p>Test data. The board gets <b>{live}</b>.</p>
+<img src="/preview.png{query}" width="960" height="540" alt="Screen: {name}">
+<p>Test data from <b>{source}</b>.</p>
 <nav>{links}</nav>
 </html>"""
 
@@ -74,15 +76,68 @@ def remember(voltage):
     DEVICE.write_text(json.dumps(seen), "utf-8")
 
 
-def frame(path, cfg, battery=None, rotate=False):
-    state = json.loads(path.read_text("utf-8"))
+def moved(value, days):
+    """Test data with every date moved by `days`."""
+    if isinstance(value, dict):
+        return {k: moved(v, days) for k, v in value.items()}
+    if isinstance(value, list):
+        return [moved(v, days) for v in value]
+    try:
+        return (datetime.fromisoformat(value) + days).isoformat()
+    except (TypeError, ValueError):
+        return value
+
+
+def is_night(now, night):
+    """`night` is ["23:00", "07:00"], or null for no pause."""
+    if not night:
+        return False
+    start, end = night
+    clock = f"{now:%H:%M}"
+    return start <= clock < end if start < end else clock >= start or clock < end
+
+
+def next_time(now, clock):
+    """The next moment the clock shows `clock`."""
+    hour, minute = map(int, clock.split(":"))
+    at = now.replace(hour=hour, minute=minute, second=0, microsecond=0)
+    return at if at > now else at + timedelta(days=1)
+
+
+def seconds_to_sleep(now, cfg):
+    """Until the next round time, the start of the night or the end of it."""
+    night = cfg["night"]
+    if is_night(now, night):
+        wake = next_time(now, night[1])
+    else:
+        step = cfg["refresh_minutes"]
+        midnight = now.replace(hour=0, minute=0, second=0, microsecond=0)
+        # The board's timer drifts: waking a bit early must not mean twice.
+        passed = int((now - midnight).total_seconds() + 60) // (step * 60)
+        wake = midnight + timedelta(minutes=step * (passed + 1))
+        if night:
+            wake = min(wake, max(next_time(now, night[0]), now + timedelta(seconds=30)))
+    return math.ceil((wake - now).total_seconds()) + 1
+
+
+def live_state(cfg, now):
+    """What the board shows now: test data, but with the real date and time."""
+    state = json.loads((ROOT / cfg["state"]).read_text("utf-8"))
+    then = datetime.fromisoformat(state["now"])
+    state = moved(state, timedelta(days=(now.date() - then.date()).days))
+    # Rounded, as the board may wake a few seconds before the minute.
+    shown = now + timedelta(seconds=30)
+    state["now"] = shown.isoformat()
+    state.pop("night_until", None)
+    if is_night(shown, cfg["night"]):
+        state["night_until"] = cfg["night"][1]
+    battery = device().get("battery")
     if battery is not None:
         state["battery"] = battery
-    img = render.Screen(state, cfg["lang"]).render()
-    return render.png_4bit(img.transpose(Image.Transpose.ROTATE_180) if rotate else img)
+    return state
 
 
-def page(chosen, live):
+def page(chosen, cfg):
     seen = device()
     if seen:
         at = datetime.fromisoformat(seen["seen_at"])
@@ -92,11 +147,12 @@ def page(chosen, live):
             status += f", battery about {seen['battery']}% ({seen['voltage']:.2f} V)"
     else:
         status = "The board has not connected yet"
-    links = "".join(
+    links = '<a href="/"%s>on the board now</a>' % ("" if chosen else " aria-current=page") + "".join(
         f'<a href="/?state={quote(n)}"{" aria-current=page" if n == chosen else ""}>{html.escape(n)}</a>'
         for n in fixtures())
-    return PAGE.format(device=status, name=html.escape(chosen), query=quote(chosen),
-                       live=html.escape(live), links=links).encode()
+    return PAGE.format(device=status, name=html.escape(chosen or "now"),
+                       query=f"?state={quote(chosen)}" if chosen else "",
+                       source=html.escape(chosen or Path(cfg["state"]).stem), links=links).encode()
 
 
 def fixtures():
@@ -107,23 +163,32 @@ class Handler(BaseHTTPRequestHandler):
     def do_GET(self):
         url = urlsplit(self.path)
         cfg = config()
-        live = ROOT / cfg["state"]
-        chosen = parse_qs(url.query).get("state", [live.stem])[0]
-        if url.path == "/frame.png":
+        now = datetime.now()
+        chosen = parse_qs(url.query).get("state", [""])[0]
+        if chosen and chosen not in fixtures():
+            self.send_error(404)
+        elif url.path == "/frame.bin":
             remember(self.headers.get("Battery-Voltage"))
-            self.reply("image/png", frame(live, cfg, device().get("battery"), cfg["rotate"]))
-        elif url.path == "/preview.png" and chosen in fixtures():
-            self.reply("image/png", frame(fixtures()[chosen], cfg))
-        elif url.path == "/" and chosen in fixtures():
-            self.reply("text/html; charset=utf-8", page(chosen, live.stem))
+            img = render.Screen(live_state(cfg, now), cfg["lang"]).render()
+            if cfg["rotate"]:
+                img = img.transpose(Image.Transpose.ROTATE_180)
+            self.reply("application/octet-stream", zlib.compress(render.packed(img), 9),
+                       {"X-Sleep": seconds_to_sleep(now, cfg)})
+        elif url.path == "/preview.png":
+            state = json.loads(fixtures()[chosen].read_text("utf-8")) if chosen else live_state(cfg, now)
+            self.reply("image/png", render.png_4bit(render.Screen(state, cfg["lang"]).render()))
+        elif url.path == "/":
+            self.reply("text/html; charset=utf-8", page(chosen, cfg))
         else:
             self.send_error(404)
 
-    def reply(self, kind, body):
+    def reply(self, kind, body, headers={}):
         self.send_response(200)
         self.send_header("Content-Type", kind)
         self.send_header("Content-Length", str(len(body)))
         self.send_header("Cache-Control", "no-store")
+        for name, value in headers.items():
+            self.send_header(name, str(value))
         self.end_headers()
         self.wfile.write(body)
 
