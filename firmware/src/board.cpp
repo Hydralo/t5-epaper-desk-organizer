@@ -40,9 +40,14 @@ void Board::message(const String &title, const String &a, const String &b, const
     int32_t y = 150;
     for (const String *line : {&title, &a, &b, &c}) {
         if (line->isEmpty()) continue;
-        int32_t x = 60;
-        writeln((GFXfont *)&FiraSans, line->c_str(), &x, &y, buffer);
-        y += line == &title ? 90 : 60;
+        for (int from = 0, end; from <= (int)line->length(); from = end + 1) {
+            end = line->indexOf('\n', from);
+            if (end < 0) end = line->length();
+            int32_t x = 60, baseline = y;
+            writeln((GFXfont *)&FiraSans, line->substring(from, end).c_str(), &x, &baseline, buffer);
+            y += 60;
+        }
+        if (line == &title) y += 30;
     }
     show();
 }

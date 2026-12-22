@@ -41,11 +41,9 @@ static String wifiError(const Settings &s) {
     String error;
     if (best < 0) {
         error = "No 2.4 GHz network " + s.ssid;
-    } else if (reason == WIFI_REASON_AUTH_FAIL || reason == WIFI_REASON_4WAY_HANDSHAKE_TIMEOUT ||
-               reason == WIFI_REASON_HANDSHAKE_TIMEOUT) {
-        error = "Wrong password for " + s.ssid + "?";
     } else {
-        error = "Cannot join " + s.ssid;
+        // Routers answer a wrong password with various codes, so always hint at it.
+        error = "Cannot join " + s.ssid + "\nCheck the password";
     }
     // For a bug report: reason, signal, security (3 = WPA2, 4 = WPA/WPA2, 6 = WPA3, 7 = WPA2/WPA3).
     error += " (" + String(reason);
