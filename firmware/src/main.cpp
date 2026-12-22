@@ -26,6 +26,21 @@ RTC_DATA_ATTR static bool lowBatteryShown = false;
 RTC_DATA_ATTR static int32_t channel = 0;           // of the last network used,
 RTC_DATA_ATTR static uint8_t bssid[6];              // to skip the Wi-Fi scan
 
+static volatile uint8_t wifiReason = 0;             // why the router was not joined
+
+static String wifiError(const Settings &s) {
+    switch (wifiReason) {
+        case WIFI_REASON_NO_AP_FOUND:
+            return "No 2.4 GHz network " + s.ssid;
+        case WIFI_REASON_AUTH_FAIL:
+        case WIFI_REASON_4WAY_HANDSHAKE_TIMEOUT:
+        case WIFI_REASON_HANDSHAKE_TIMEOUT:
+            return "Wrong password for " + s.ssid + "?";
+        default:
+            return "Cannot join " + s.ssid + " (" + String(wifiReason) + ")";
+    }
+}
+
 static bool connectWifi(const Settings &s) {
     WiFi.persistent(false);
     WiFi.mode(WIFI_STA);
@@ -79,7 +94,7 @@ static String download(const Settings &s, float volts, uint8_t *frame, uint32_t 
     if (code < 0) {
         error = "Server does not answer";
     } else if (code != HTTP_CODE_OK) {
-        error = "Server error " + String(code);
+        error = "Server error " + String(code) + (code == 404 ? ": restart server.py" : "");
     } else if (size <= 0 || size > (int)MAX_BODY) {
         error = "Unexpected answer from server";
     } else {
@@ -97,32 +112,33 @@ static String download(const Settings &s, float volts, uint8_t *frame, uint32_t 
     return error;
 }
 
-// The picture on the screen goes stale silently, so say so on the second
-// failure in a row. One lost connection is not worth a message.
-static uint32_t afterFailure(const String &error, const Settings &s) {
-    failures++;
-    log_w("failure %u: %s", failures, error.c_str());
-    if (failures == 1) return 2 * 60;
-    if (failures == 2) {
-        Board::message("No connection", error, s.server, "Hold the button for 3 s to change settings");
-    }
-    return failures < 8 ? 10 * 60 : 60 * 60;
-}
-
-static uint32_t refresh(const Settings &s, float volts) {
-    uint32_t sleepS = 10 * 60;
+static String refresh(const Settings &s, float volts, uint32_t &sleepS) {
     uint8_t *frame = Board::frame();
-    if (!frame) return sleepS;
-
-    String error = connectWifi(s) ? download(s, volts, frame, sleepS) : String("Cannot join Wi-Fi ") + s.ssid;
+    if (!frame) return "Out of memory";
+    String error = connectWifi(s) ? download(s, volts, frame, sleepS) : wifiError(s);
     // The radio is the biggest consumer: off before the slow screen update.
     WiFi.disconnect(true);
     WiFi.mode(WIFI_OFF);
-    if (!error.isEmpty()) return afterFailure(error, s);
+    if (error.isEmpty()) {
+        failures = 0;
+        Board::show();
+    } else {
+        log_w("%s", error.c_str());
+    }
+    return error;
+}
 
-    failures = 0;
-    Board::show();
-    return sleepS;
+static void showError(const Settings &s, const String &error) {
+    Board::message("No connection", error, "Server: " + s.server, "Hold the button for setup");
+}
+
+// On battery one lost connection is not worth a message, but the picture goes
+// stale silently, so the second failure in a row is shown.
+static uint32_t afterFailure(const Settings &s, const String &error) {
+    failures++;
+    if (failures == 1) return 2 * 60;
+    if (failures == 2) showError(s, error);
+    return failures < 8 ? 10 * 60 : 60 * 60;
 }
 
 static bool heldFor3s() {
@@ -134,11 +150,46 @@ static bool heldFor3s() {
     return false;
 }
 
+static void waitOrSetup(const Settings &s, uint32_t ms) {
+    for (uint32_t start = millis(); millis() - start < ms; delay(20)) {
+        if (Board::buttonDown() && heldFor3s()) {
+            runSetupPortal(s);
+            Board::sleep(MIN_SLEEP_S);              // then draw the frame again
+        }
+    }
+}
+
+// After power-on, RESET or setup somebody is watching: say what is going on,
+// show errors at once and keep trying, so that fixing the server is enough.
+static uint32_t firstRun(const Settings &s, float volts) {
+    Board::message("Connecting", "Wi-Fi: " + s.ssid, "Server: " + s.server);
+    String shown;
+    for (uint32_t start = millis(); millis() - start < 5 * 60000;) {
+        uint32_t sleepS = 10 * 60;
+        String error = refresh(s, volts, sleepS);
+        if (error.isEmpty()) {
+            // Keep the USB port up for a minute, so that new firmware can be
+            // uploaded without the BOOT button.
+            waitOrSetup(s, 60000);
+            return sleepS > 60 + MIN_SLEEP_S ? sleepS - 60 : MIN_SLEEP_S;
+        }
+        if (error != shown) showError(s, error);
+        shown = error;
+        waitOrSetup(s, 15000);
+    }
+    failures = 2;                                   // the error is on the screen already
+    return 10 * 60;
+}
+
 void setup() {
     auto cause = esp_sleep_get_wakeup_cause();
     bool coldStart = cause == ESP_SLEEP_WAKEUP_UNDEFINED;
     Serial.begin(115200);
     Board::begin();
+    WiFi.onEvent([](WiFiEvent_t, WiFiEventInfo_t info) {
+        uint8_t reason = info.wifi_sta_disconnected.reason;
+        if (reason != WIFI_REASON_ASSOC_LEAVE) wifiReason = reason;     // that one is us leaving
+    }, ARDUINO_EVENT_WIFI_STA_DISCONNECTED);
 
     Settings settings = loadSettings();
     bool wantsSetup = !settings.complete() || (cause == ESP_SLEEP_WAKEUP_EXT1 && heldFor3s());
@@ -159,21 +210,11 @@ void setup() {
         Board::sleep(settings.complete() ? 60 : 0);
     }
 
-    uint32_t sleepS = refresh(settings, volts);
+    if (coldStart) Board::sleep(firstRun(settings, volts));
 
-    // After RESET keep the USB port up for a minute, so that new firmware can
-    // be uploaded without the BOOT button.
-    if (coldStart) {
-        for (uint32_t start = millis(); millis() - start < 60000;) {
-            if (Board::buttonDown() && heldFor3s()) {
-                runSetupPortal(settings);
-                Board::sleep(MIN_SLEEP_S);          // then draw the frame again
-            }
-            delay(20);
-        }
-        sleepS = sleepS > 60 + MIN_SLEEP_S ? sleepS - 60 : MIN_SLEEP_S;
-    }
-    Board::sleep(sleepS);
+    uint32_t sleepS = 10 * 60;
+    String error = refresh(settings, volts, sleepS);
+    Board::sleep(error.isEmpty() ? sleepS : afterFailure(settings, error));
 }
 
 void loop() {}

@@ -23,11 +23,11 @@ static String page(const Settings &s, const String &networks, const String &erro
                   "box-sizing:border-box}</style><h1>Desk organizer</h1>") +
            (error.isEmpty() ? "" : "<p><b>" + escape(error) + "</b></p>") +
            "<form method=post action=/save>"
-           "<label>Wi-Fi name (2.4 GHz)<input name=ssid list=n required maxlength=32 value=\"" + escape(s.ssid) + "\"></label>"
+           "<label>Wi-Fi name (2.4 GHz)<input name=ssid list=n required autocapitalize=none autocorrect=off maxlength=32 value=\"" + escape(s.ssid) + "\"></label>"
            "<datalist id=n>" + networks + "</datalist>"
            "<label>Wi-Fi password<input name=password type=password maxlength=63 placeholder=\"" +
            (s.password.isEmpty() ? "" : "leave empty to keep the saved one") + "\"></label>"
-           "<label>Renderer address<input name=server required placeholder=\"http://192.168.1.10:8080\" value=\"" +
+           "<label>Renderer address<input name=server type=url required autocapitalize=none autocorrect=off placeholder=\"http://192.168.1.10:8080\" value=\"" +
            escape(s.server) + "\"></label><button>Save</button></form>";
 }
 
@@ -56,6 +56,7 @@ void runSetupPortal(const Settings &current) {
     web.on("/save", HTTP_POST, [&] {
         Settings s{web.arg("ssid"), web.arg("password"), web.arg("server")};
         s.server.trim();
+        s.server.toLowerCase();
         while (s.server.endsWith("/")) s.server.remove(s.server.length() - 1);
         if (s.password.isEmpty() && s.ssid == current.ssid) s.password = current.password;
         if (s.ssid.isEmpty() || !s.server.startsWith("http://")) {
@@ -63,7 +64,7 @@ void runSetupPortal(const Settings &current) {
             return;
         }
         saveSettings(s);
-        web.send(200, "text/html", "<meta charset=utf-8><p>Saved. The screen will update in a few seconds.");
+        web.send(200, "text/html", "<meta charset=utf-8><p>Saved. Watch the screen: it shows the picture or what went wrong.");
         saved = true;
     });
     web.onNotFound([&] { web.send(200, "text/html", page(current, networks, "")); });
