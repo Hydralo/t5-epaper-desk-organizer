@@ -28,8 +28,12 @@ static String page(const Settings &s, const String &networks, const String &erro
            "<label>Wi-Fi password<input name=password id=p type=password autocomplete=off maxlength=63 placeholder=\"" +
            (s.password.isEmpty() ? "" : "leave empty to keep the saved one") + "\"></label>"
            "<label><input type=checkbox style='width:auto' onclick=\"p.type=this.checked?'text':'password'\"> show password</label>"
-           "<label>Renderer address<input name=server type=url required autocapitalize=none autocorrect=off placeholder=\"http://192.168.1.10:8080\" value=\"" +
-           escape(s.server) + "\"></label><button>Save</button></form>";
+           "<label>Home Assistant address<input name=server type=url required autocapitalize=none autocorrect=off placeholder=\"http://192.168.1.10:8123\" value=\"" +
+           escape(s.server) + "\"></label>"
+           "<label>Home Assistant token<input name=token type=password autocomplete=off maxlength=1000 placeholder=\"" +
+           (s.token.isEmpty() ? "" : "leave empty to keep the saved one") + "\"></label>"
+           "<label><input type=checkbox name=rotated style='width:auto'" + (s.rotated ? " checked" : "") +
+           "> turn the picture upside down</label><button>Save</button></form>";
 }
 
 void runSetupPortal(const Settings &current) {
@@ -55,13 +59,22 @@ void runSetupPortal(const Settings &current) {
     WebServer web(80);
     bool saved = false;
     web.on("/save", HTTP_POST, [&] {
-        Settings s{web.arg("ssid"), web.arg("password"), web.arg("server")};
+        Settings s;
+        s.ssid = web.arg("ssid");
+        s.password = web.arg("password");
+        s.server = web.arg("server");
+        s.token = web.arg("token");
+        s.rotated = web.hasArg("rotated");
         s.server.trim();
+        s.token.trim();
         s.server.toLowerCase();
         while (s.server.endsWith("/")) s.server.remove(s.server.length() - 1);
         if (s.password.isEmpty() && s.ssid == current.ssid) s.password = current.password;
-        if (s.ssid.isEmpty() || !s.server.startsWith("http://")) {
-            web.send(400, "text/html", page(s, networks, "The renderer address must start with http://"));
+        // Only for the same address: another one must not get the saved token.
+        if (s.token.isEmpty() && s.server == current.server) s.token = current.token;
+        if (!s.complete() || !s.server.startsWith("http://")) {
+            web.send(400, "text/html", page(s, networks, s.token.isEmpty() ? "Enter the Home Assistant token"
+                                                                           : "The address must start with http://"));
             return;
         }
         saveSettings(s);

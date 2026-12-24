@@ -1,49 +1,53 @@
-// Desk organizer firmware: wake up, download a frame, show it, sleep.
+// Desk organizer firmware.
 //
-// The board knows nothing about calendars or printers. The renderer sends a
-// ready picture and says in the X-Sleep header how long to sleep.
+// Every minute the board wakes up and moves the digits of the clock. Every ten
+// minutes it reads one sensor from Home Assistant and draws the whole screen.
+// The rest of the time it sleeps.
 //
-// Button (GPIO21): a press refreshes now, holding it for 3 s opens Wi-Fi setup.
+// Button (GPIO21): a press shows the next page, holding it for 3 s opens setup.
 
 #include <Arduino.h>
 #include <HTTPClient.h>
 #include <WiFi.h>
 #include <esp_sleep.h>
-#include <rom/miniz.h>
 
 #include "board.h"
+#include "schedule.h"
 #include "settings.h"
 #include "setup_portal.h"
 
-static constexpr size_t MAX_BODY = 260 * 1024;      // a frame is about 15 KB
+static constexpr char SENSOR[] = "sensor.desk_organizer";
 static constexpr uint32_t WIFI_TIMEOUT_MS = 15000;
-static constexpr uint32_t MIN_SLEEP_S = 30;
-static constexpr uint32_t MAX_SLEEP_S = 12 * 3600;
+static constexpr size_t MAX_DATA = 6000;
 
 // Survive deep sleep, but not a reset or a power cut.
-RTC_DATA_ATTR static uint32_t failures = 0;
+RTC_DATA_ATTR static char data[MAX_DATA + 1];       // the last answer of Home Assistant, JSON
+static constexpr Schedule FRESH_SCHEDULE;           // constexpr, or each wake-up would reset it
+RTC_DATA_ATTR static Schedule schedule = FRESH_SCHEDULE;
 RTC_DATA_ATTR static bool lowBatteryShown = false;
-RTC_DATA_ATTR static float volts = 0;               // battery, measured before the last sleep
+RTC_DATA_ATTR static float volts = 0;
 RTC_DATA_ATTR static int32_t channel = 0;           // of the last network used,
 RTC_DATA_ATTR static uint8_t bssid[6];              // to skip the Wi-Fi scan
 
+static Settings settings;
+static State state;                                 // `data`, parsed
 static volatile uint8_t wifiReason = 0;             // why the router was not joined
 
 // Says what the board itself sees of the network, not just that it failed.
-static String wifiError(const Settings &s) {
+static String wifiError() {
     uint8_t reason = wifiReason;
     WiFi.disconnect();
     int found = WiFi.scanNetworks();
     int best = -1;
     for (int i = 0; i < found; i++) {
-        if (WiFi.SSID(i) == s.ssid && (best < 0 || WiFi.RSSI(i) > WiFi.RSSI(best))) best = i;
+        if (WiFi.SSID(i) == settings.ssid && (best < 0 || WiFi.RSSI(i) > WiFi.RSSI(best))) best = i;
     }
     String error;
     if (best < 0) {
-        error = "No 2.4 GHz network " + s.ssid;
+        error = "No 2.4 GHz network " + settings.ssid;
     } else {
         // Routers answer a wrong password with various codes, so always hint at it.
-        error = "Cannot join " + s.ssid + "\nCheck the password";
+        error = "Cannot join " + settings.ssid + "\nCheck the password";
     }
     // For a bug report: reason, signal, security (3 = WPA2, 4 = WPA/WPA2, 6 = WPA3, 7 = WPA2/WPA3).
     error += " (" + String(reason);
@@ -52,13 +56,13 @@ static String wifiError(const Settings &s) {
     return error + ")";
 }
 
-static bool connectWifi(const Settings &s) {
+static bool connectWifi() {
     WiFi.persistent(false);
     WiFi.mode(WIFI_STA);
     WiFi.setScanMethod(WIFI_ALL_CHANNEL_SCAN);      // the strongest access point, not the first one
     wifiReason = 0;
-    if (channel) WiFi.begin(s.ssid.c_str(), s.password.c_str(), channel, bssid);
-    else WiFi.begin(s.ssid.c_str(), s.password.c_str());
+    if (channel) WiFi.begin(settings.ssid.c_str(), settings.password.c_str(), channel, bssid);
+    else WiFi.begin(settings.ssid.c_str(), settings.password.c_str());
 
     uint32_t start = millis();
     while (WiFi.status() != WL_CONNECTED) {
@@ -70,7 +74,7 @@ static bool connectWifi(const Settings &s) {
         if (channel && waited > 5000) {             // the router may have moved
             channel = 0;
             WiFi.disconnect();
-            WiFi.begin(s.ssid.c_str(), s.password.c_str());
+            WiFi.begin(settings.ssid.c_str(), settings.password.c_str());
         }
         delay(20);
     }
@@ -79,80 +83,118 @@ static bool connectWifi(const Settings &s) {
     return true;
 }
 
-// zlib data to exactly FRAME_BYTES, using the decoder in the chip's ROM.
-static bool inflate(const uint8_t *in, size_t inSize, uint8_t *out) {
-    auto *decoder = static_cast<tinfl_decompressor *>(malloc(sizeof(tinfl_decompressor)));
-    if (!decoder) return false;
-    tinfl_init(decoder);
-    size_t outSize = FRAME_BYTES;
-    tinfl_status status = tinfl_decompress(decoder, in, &inSize, out, out, &outSize,
-                                           TINFL_FLAG_PARSE_ZLIB_HEADER | TINFL_FLAG_USING_NON_WRAPPING_OUTPUT_BUF);
-    free(decoder);
-    return status == TINFL_STATUS_DONE && outSize == FRAME_BYTES;
+// --- time ------------------------------------------------------------------
+
+static uint32_t localSeconds() {
+    uint32_t utc = Board::clock();
+    return utc ? utc + state.utcOffset * 60 : 0;
 }
 
-// Downloads a frame into `frame`. Returns an error to show, or "" if all is well.
-static String download(const Settings &s, uint8_t *frame, uint32_t &sleepS) {
+// Sleep may end a moment early: 14:19:58 already counts as 14:20.
+static Minutes localNow() { return (localSeconds() + 2) / 60; }
+
+// "Thu, 24 Dec 2026 16:50:00 GMT", in every HTTP answer.
+static uint32_t parseHttpDate(const String &text) {
+    static const char MONTHS[] = "JanFebMarAprMayJunJulAugSepOctNovDec";
+    int day, year, hour, minute, second;
+    char month[4];
+    if (sscanf(text.c_str(), "%*3s, %2d %3s %4d %2d:%2d:%2d", &day, month, &year, &hour, &minute, &second) != 6) return 0;
+    const char *found = strstr(MONTHS, month);
+    if (!found) return 0;
+    char iso[64];
+    snprintf(iso, sizeof(iso), "%04d-%02d-%02dT%02d:%02d", year, (int)(found - MONTHS) / 3 + 1, day, hour, minute);
+    Minutes m = parseTime(iso);
+    return m == NEVER ? 0 : m * 60u + second;
+}
+
+// --- data ------------------------------------------------------------------
+
+// Reads the sensor. Returns an error to show, or "" if all is well; the old
+// data stays in place after an error.
+static String download() {
     HTTPClient http;
     http.setConnectTimeout(5000);
     http.setTimeout(10000);
-    if (!http.begin(s.server + "/frame.bin")) return "Bad server address";
-    const char *wanted[] = {"X-Sleep"};
+    if (!http.begin(settings.server + "/api/states/" + SENSOR)) return "Bad Home Assistant address";
+    const char *wanted[] = {"Date"};
     http.collectHeaders(wanted, 1);
-    if (volts > 0) http.addHeader("Battery-Voltage", String(volts, 2));
+    http.addHeader("Authorization", "Bearer " + settings.token);
 
     int code = http.GET();
-    int size = http.getSize();
-    String error;
-    if (code < 0) {
-        error = "Server does not answer";
-    } else if (code != HTTP_CODE_OK) {
-        error = "Server error " + String(code) + (code == 404 ? ": restart server.py" : "");
-    } else if (size <= 0 || size > (int)MAX_BODY) {
-        error = "Unexpected answer from server";
-    } else {
-        auto *body = static_cast<uint8_t *>(ps_malloc(size));
-        if (!body) error = "Out of memory";
-        else if (http.getStream().readBytes(body, size) != (size_t)size) error = "Download was cut off";
-        else if (!inflate(body, size, frame)) error = "Damaged picture";
-        free(body);
-    }
-    if (error.isEmpty()) {
-        long asked = http.header("X-Sleep").toInt();
-        if (asked > 0) sleepS = constrain((uint32_t)asked, MIN_SLEEP_S, MAX_SLEEP_S);
-    }
+    String body = code == HTTP_CODE_OK ? http.getString() : "";
+    uint32_t utc = parseHttpDate(http.header("Date"));
     http.end();
-    return error;
+
+    if (code < 0) return "Home Assistant does not answer";
+    if (code == HTTP_CODE_UNAUTHORIZED) return "Home Assistant refused the token";
+    if (code == HTTP_CODE_NOT_FOUND) return String("Home Assistant has no\n") + SENSOR;
+    if (code != HTTP_CODE_OK) return "Home Assistant error " + String(code);
+    if (body.length() > MAX_DATA) return "Too much data: " + String(body.length()) + " bytes";
+    State fresh;
+    if (!parseState(body.c_str(), fresh)) return "Home Assistant sent no JSON";
+    if (!fresh.ready) return String(SENSOR) + "\nis not ready yet";
+    if (!utc && !Board::clock()) return "Home Assistant did not tell the time";
+
+    memcpy(data, body.c_str(), body.length() + 1);
+    state = fresh;
+    if (utc) Board::setClock(utc);
+    return "";
 }
 
-static String refresh(const Settings &s, uint32_t &sleepS) {
-    uint8_t *frame = Board::frame();
-    if (!frame) return "Out of memory";
-    String error = connectWifi(s) ? download(s, frame, sleepS) : wifiError(s);
+static String fetch() {
+    // The battery pin shares its converter with the radio: read it first.
+    volts = Board::batteryVolts();
+    String error = connectWifi() ? download() : wifiError();
     // The radio is the biggest consumer: off before the slow screen update.
     WiFi.disconnect(true);
     WiFi.mode(WIFI_OFF);
-    if (error.isEmpty()) {
-        failures = 0;
-        Board::show();
-    } else {
-        log_w("%s", error.c_str());
-    }
+    if (!error.isEmpty()) log_w("%s", error.c_str());
     return error;
 }
 
-static void showError(const Settings &s, const String &error) {
-    Board::message("No connection", error, "Server: " + s.server, "Hold the button for setup");
+// --- screen ----------------------------------------------------------------
+
+static Screen screen(Minutes now) {
+    Screen out(Board::frame(), state, now);
+    out.battery = Board::batteryPercent(volts);
+    out.offline = schedule.offline();
+    return out;
 }
 
-// On battery one lost connection is not worth a message, but the picture goes
-// stale silently, so the second failure in a row is shown.
-static uint32_t afterFailure(const Settings &s, const String &error) {
-    failures++;
-    if (failures == 1) return 2 * 60;
-    if (failures == 2) showError(s, error);
-    return failures < 8 ? 10 * 60 : 60 * 60;
+static void moveClock(Minutes now) {
+    const Clock &c = schedule.clock;
+    auto *image = static_cast<uint8_t *>(ps_malloc(c.width() / 2 * c.height()));
+    if (!image) return;
+    if (Screen::clockDots(image, c, schedule.clockAt, now)) Board::patch(image, c.x, c.y, c.width(), c.height(), true);
+    if (Screen::clockDots(image, c, now, schedule.clockAt)) Board::patch(image, c.x, c.y, c.width(), c.height(), false);
+    free(image);
+    schedule.clockAt = now;
 }
+
+// Brings data and screen up to date.
+static void update() {
+    if (schedule.fetchDue(state, localNow())) {
+        bool ok = fetch().isEmpty();
+        schedule.fetched(state, localNow(), ok);
+    }
+    Minutes now = localNow();
+    switch (schedule.toDraw(state, now)) {
+        case Schedule::ALL: {
+            Clock clock = screen(now).draw(schedule.page);
+            Board::show();
+            schedule.drawn(state, now, clock);
+            break;
+        }
+        case Schedule::CLOCK: moveClock(now); break;
+        default: break;
+    }
+}
+
+static void showError(const String &error) {
+    Board::message("No connection", error, "Server: " + settings.server, "Hold the button for setup");
+}
+
+// --- button ----------------------------------------------------------------
 
 static bool heldFor3s() {
     uint32_t start = millis();
@@ -163,49 +205,72 @@ static bool heldFor3s() {
     return false;
 }
 
-static void waitOrSetup(const Settings &s, uint32_t ms) {
+[[noreturn]] static void setupPortal() {
+    runSetupPortal(settings);                       // restarts once saved
+    Board::message("Setup is off", "Press the button to open it again");
+    schedule.drawnAt = NEVER;
+    Board::sleep(settings.complete() ? 60 : 0);
+}
+
+static void turnPage() {
+    schedule.turnPage(screen(localNow()), localNow());
+    update();
+}
+
+// Stays awake for `ms` after the last press. Without data there are no pages,
+// only setup.
+static void waitForButton(uint32_t ms) {
     for (uint32_t start = millis(); millis() - start < ms; delay(20)) {
-        if (Board::buttonDown() && heldFor3s()) {
-            runSetupPortal(s);
-            Board::sleep(MIN_SLEEP_S);              // then draw the frame again
+        if (Board::buttonDown()) {
+            if (heldFor3s()) setupPortal();
+            if (data[0]) {
+                turnPage();
+                start = millis();
+                ms = 10000;
+            }
         }
+        if (data[0]) update();
     }
 }
+
+// --- wake-ups --------------------------------------------------------------
 
 // After power-on, RESET or setup somebody is watching: say what is going on,
 // show errors at once and keep trying, so that fixing the server is enough.
-static uint32_t firstRun(const Settings &s) {
-    Board::message("Connecting", "Wi-Fi: " + s.ssid, "Server: " + s.server);
+static void firstRun() {
+    Board::message("Connecting", "Wi-Fi: " + settings.ssid, "Server: " + settings.server);
     String shown;
     for (uint32_t start = millis(); millis() - start < 5 * 60000;) {
-        uint32_t sleepS = 10 * 60;
-        String error = refresh(s, sleepS);
+        String error = fetch();
         if (error.isEmpty()) {
+            schedule.fetched(state, localNow(), true);
             // Keep the USB port up for a minute, so that new firmware can be
             // uploaded without the BOOT button.
-            waitOrSetup(s, 60000);
-            return sleepS > 60 + MIN_SLEEP_S ? sleepS - 60 : MIN_SLEEP_S;
+            waitForButton(60000);
+            return;
         }
         // The signal level in brackets changes each time: no reason to redraw.
         String what = error.substring(0, error.indexOf(" ("));
-        if (what != shown) showError(s, error);
+        if (what != shown) showError(error);
         shown = what;
-        waitOrSetup(s, 15000);
+        waitForButton(15000);
     }
-    failures = 2;                                   // the error is on the screen already
-    return 10 * 60;
 }
 
-// The battery pin shares its converter with the radio, so it is read only when
-// Wi-Fi is done; the server gets the value on the next visit.
-[[noreturn]] static void measureAndSleep(uint32_t seconds) {
-    volts = Board::batteryVolts();
-    Board::sleep(seconds);
+static void checkBattery() {
+    if (Board::batteryEmpty(volts)) volts = Board::batteryVolts();      // it may be charged by now
+    if (Board::batteryEmpty(volts)) {
+        // Below this a LiPo cell wears out. Look again in an hour.
+        if (!lowBatteryShown) Board::message("Battery is empty", "Connect a USB-C cable");
+        lowBatteryShown = true;
+        schedule.drawnAt = NEVER;
+        Board::sleep(3600);
+    }
+    lowBatteryShown = false;
 }
 
 void setup() {
     auto cause = esp_sleep_get_wakeup_cause();
-    bool coldStart = cause == ESP_SLEEP_WAKEUP_UNDEFINED;
     Serial.begin(115200);
     Board::begin();
     WiFi.onEvent([](WiFiEvent_t, WiFiEventInfo_t info) {
@@ -213,30 +278,32 @@ void setup() {
         if (reason != WIFI_REASON_ASSOC_LEAVE) wifiReason = reason;     // that one is us leaving
     }, ARDUINO_EVENT_WIFI_STA_DISCONNECTED);
 
-    Settings settings = loadSettings();
-    bool wantsSetup = !settings.complete() || (cause == ESP_SLEEP_WAKEUP_EXT1 && heldFor3s());
+    settings = loadSettings();
+    Board::rotated = settings.rotated;
+    if (!Board::frame()) Board::sleep(3600);
+    checkBattery();
+    bool pressed = cause == ESP_SLEEP_WAKEUP_EXT1;
+    if (!settings.complete() || (pressed && heldFor3s())) setupPortal();
 
-    log_i("wake %d, battery %.2f V", (int)cause, volts);
-    if (Board::batteryEmpty(volts)) volts = Board::batteryVolts();      // it may be charged by now
-    if (Board::batteryEmpty(volts)) {
-        // Below this a LiPo cell wears out. Look again in an hour.
-        if (!lowBatteryShown) Board::message("Battery is empty", "Connect a USB-C cable");
-        lowBatteryShown = true;
-        Board::sleep(3600);
+    if (cause == ESP_SLEEP_WAKEUP_UNDEFINED) {
+        firstRun();
+    } else if (!data[0] || !parseState(data, state) || !Board::clock()) {
+        // Nothing to show yet: the error of the first run is on the screen.
+        if (fetch().isEmpty()) {
+            schedule.fetched(state, localNow(), true);
+            schedule.drawnAt = NEVER;
+            update();
+        }
+    } else if (pressed) {
+        turnPage();
+        waitForButton(10000);
+    } else {
+        update();
     }
-    lowBatteryShown = false;
 
-    if (wantsSetup) {
-        runSetupPortal(settings);                   // restarts once saved
-        Board::message("Setup is off", "Press the button to open it again");
-        Board::sleep(settings.complete() ? 60 : 0);
-    }
-
-    if (coldStart) measureAndSleep(firstRun(settings));
-
-    uint32_t sleepS = 10 * 60;
-    String error = refresh(settings, sleepS);
-    measureAndSleep(error.isEmpty() ? sleepS : afterFailure(settings, error));
+    if (!data[0]) Board::sleep(10 * 60);
+    int32_t left = schedule.wakeAt(state, localNow()) * 60 - (int32_t)localSeconds();
+    Board::sleep(left > 1 ? left : 1);
 }
 
 void loop() {}

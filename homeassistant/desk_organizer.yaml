@@ -1,0 +1,82 @@
+# Collects everything the desk organizer shows into sensor.desk_organizer.
+# The board reads only this sensor. How to install it: see README.md.
+
+template:
+  - sensor:
+      - name: Desk organizer
+        unique_id: desk_organizer
+        icon: mdi:tablet-dashboard
+        state: ok
+        attributes:
+          # --- settings -------------------------------------------------------
+          lang: en                              # or ru
+          refresh_minutes: "{{ 10 }}"           # full redraw; the clock moves every minute anyway
+          night: "{{ ['23:00', '07:00'] }}"     # pause; {{ none }} for no pause
+          # --------------------------------------------------------------------
+
+          utc_offset: "{{ (now().utcoffset().total_seconds() / 60) | int }}"
+
+          # ha-bambulab, https://github.com/greghesp/ha-bambulab. A printer can
+          # have any name, so its sensor is recognised by its list of states.
+          # Off, idle and out of reach look alike there: nothing to show.
+          printer: >
+            {% set found = states.sensor | selectattr('entity_id', 'search', '_print_status$')
+                 | selectattr('attributes.options', 'defined') | selectattr('attributes.options', 'contains', 'slicing')
+                 | sort(attribute='entity_id') | first | default(none) %}
+            {% set status = {'running': 'printing', 'prepare': 'printing', 'init': 'printing', 'slicing': 'printing',
+                             'pause': 'paused', 'finish': 'finished', 'failed': 'failed'}.get(found.state if found else '') %}
+            {% set ended = status in ['finished', 'failed'] %}
+            {% if not status or (ended and now() - found.last_changed > timedelta(hours=12)) %}
+              {{ none }}
+            {% else %}
+              {% set prefix = found.entity_id | replace('print_status', '') %}
+              {% set job = states(prefix ~ 'task_name') %}
+              {% set done = states(prefix ~ 'end_time') | as_datetime(none) %}
+              {{ dict(status=status,
+                      job='' if job in ['unknown', 'unavailable'] else job[:80],
+                      percent=states(prefix ~ 'print_progress') | int(0),
+                      layer=states(prefix ~ 'current_layer') | int(0),
+                      layers=states(prefix ~ 'total_layer_count') | int(0),
+                      done_at=(done | as_local).isoformat() if done and done > now() and not ended else none) }}
+            {% endif %}
+
+          calendar: "{{ state_attr('sensor.desk_organizer_calendar', 'events') or [] }}"
+
+          errors: "{{ ['calendar'] if states.calendar | selectattr('state', 'eq', 'unavailable') | list else [] }}"
+
+  # Events of all calendars in Home Assistant, today and tomorrow.
+  - triggers:
+      - trigger: time_pattern
+        minutes: /5
+      - trigger: homeassistant
+        event: start
+      - trigger: event
+        event_type: event_template_reloaded
+    conditions: "{{ states.calendar | list | count > 0 }}"
+    actions:
+      - action: calendar.get_events
+        target:
+          entity_id: "{{ states.calendar | map(attribute='entity_id') | list }}"
+        data:
+          start_date_time: "{{ today_at() }}"
+          end_date_time: "{{ today_at() + timedelta(days=2) }}"
+        response_variable: answer
+    sensor:
+      - name: Desk organizer calendar
+        unique_id: desk_organizer_calendar
+        icon: mdi:calendar
+        state: "{{ answer.values() | map(attribute='events') | sum(start=[]) | count }}"
+        attributes:
+          # The board has room for about 6 KB, hence the limits.
+          events: >
+            {% set ns = namespace(events=[]) %}
+            {% for e in answer.values() | map(attribute='events') | sum(start=[]) | sort(attribute='start') %}
+              {% set all_day = 'T' not in e.start %}
+              {% if all_day or as_datetime(e.end) > now() %}
+                {% set ns.events = ns.events + [dict(
+                     start=e.start if all_day else (as_datetime(e.start) | as_local).isoformat(),
+                     end=e.end if all_day else (as_datetime(e.end) | as_local).isoformat(),
+                     title=(e.summary or '')[:60])] %}
+              {% endif %}
+            {% endfor %}
+            {{ ns.events[:16] }}

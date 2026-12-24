@@ -1,17 +1,23 @@
 #pragma once
 #include <Arduino.h>
 
-static constexpr int SCREEN_W = 960, SCREEN_H = 540;
-static constexpr size_t FRAME_BYTES = SCREEN_W / 2 * SCREEN_H;  // two pixels per byte, the left one in the low half
+#include "screen.h"
 
 // Everything specific to the LilyGO T5 4.7" S3 V2.3.
 namespace Board {
 void begin();
+extern bool rotated;                // turn everything by 180 degrees
 uint8_t *frame();                   // buffer that show() puts on the screen, or null
-void show();
+void show();                        // changes the frame if rotated
+// Turns the black dots of a small image black or white, without a flash. The
+// image is changed if rotated; x and w must be even.
+void patch(uint8_t *image, int x, int y, int w, int h, bool white);
 void message(const String &title, const String &a = "", const String &b = "", const String &c = "");
 bool buttonDown();
+bool setClock(uint32_t utc);        // the chip that runs while the board sleeps
+uint32_t clock();                   // seconds since 1970, UTC; 0 if not set
 float batteryVolts();               // 0 if there seems to be no battery
+int batteryPercent(float volts);    // -1 without a battery
 bool batteryEmpty(float volts);
 [[noreturn]] void sleep(uint32_t seconds);  // 0: until the button is pressed
 }

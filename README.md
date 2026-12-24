@@ -9,71 +9,47 @@ to show are left out, and the rest of the screen takes their place.
 
 ## How it works
 
-Home Assistant collects the data. The renderer turns it into a picture. The
-board wakes up, downloads the picture, shows it and goes back to sleep. The
-renderer also tells the board how long to sleep, so the refresh rate and the
-night pause are changed on the server, without flashing.
+Home Assistant collects the data into one sensor. The board reads it over Wi-Fi
+every 10 minutes and draws the screen itself. In between it sleeps and wakes up
+once a minute to move the digits of the clock, without Wi-Fi: the time comes
+from the clock chip on the board. If Home Assistant is out of reach, the clock
+goes on, the last data stays and the screen says "offline". At night the
+screen shows the plan for the next day and the board sleeps until morning.
 
-Status: the printer comes from Home Assistant. Calendar, mail and Claude are not
-connected yet, and the enclosure is not here. Without Home Assistant the
-renderer shows test data from `renderer/fixtures`.
+A press of the button turns the page: main, calendar, printer, Claude. Pages
+without data are skipped, and after 3 minutes the main page returns. If there is
+nothing to turn, a press fetches fresh data.
 
-## Try the renderer
-
-```sh
-cd renderer
-python3 -m venv .venv && .venv/bin/pip install -r requirements.txt
-.venv/bin/python render.py fixtures/day.json out/day.png
-.venv/bin/python -m unittest discover tests
-```
-
-Options: `--lang ru` for Russian labels, `--rotate` to turn the picture 180°.
-Edit a file in `fixtures` to see how the screen reacts.
-
-## Preview in a browser
-
-```sh
-.venv/bin/python server.py
-```
-
-Open http://127.0.0.1:8080. The page shows the screen, the board's last visit
-and its battery. The board itself downloads `/frame.bin`. For that, start the
-server with `--host 0.0.0.0`; there is no password, so anyone on your network
-can then open the page.
-
-Settings are in `renderer/config.json` and apply without a restart:
-
-| Setting | Meaning |
-|---|---|
-| `lang` | `en` or `ru` |
-| `rotate` | turn the picture 180° on the board |
-| `refresh_minutes` | how often the board wakes up |
-| `night` | pause, for example `["23:00", "07:00"]`; `null` for none |
-| `state` | test data file, used without Home Assistant |
+Status: printer and calendar are ready in Home Assistant, mail and Claude have a
+place on the screen but no source yet. The enclosure is not here.
 
 ## Home Assistant
 
-The printer comes from the
-[ha-bambulab](https://github.com/greghesp/ha-bambulab) integration. The renderer
-finds its sensors by itself; keep their default English entity IDs.
+Needs version 2024.10 or later.
 
-1. In Home Assistant create a separate user without administrator rights, sign in
-   as that user and create a long-lived access token in the profile.
-2. Copy `.env.example` to `.env` and fill in `HA_URL`, `HA_TOKEN` and `TZ`, your
-   time zone.
-3. Restart the renderer.
+1. Copy `homeassistant/desk_organizer.yaml` to the `packages` folder next to
+   Home Assistant's `configuration.yaml`, and add to `configuration.yaml`:
 
-A printer that is off or idle takes no space. "Print finished" stays for 12
-hours. If Home Assistant does not answer, the screen says "No data".
+   ```yaml
+   homeassistant:
+     packages: !include_dir_named packages
+   ```
 
-## Run in Docker
+   If there is a `homeassistant:` section already, add only the second line to it.
+2. Restart Home Assistant. `sensor.desk_organizer` appears in Developer tools >
+   States; its attributes are what the board will show.
+3. Create a separate user without administrator rights, sign in as that user and
+   create a long-lived access token in the profile. This is the board's token.
 
-```sh
-docker compose up -d --build
-docker compose logs -f
-```
+Printer: install [ha-bambulab](https://github.com/greghesp/ha-bambulab) and keep
+its default English entity IDs; the sensor finds it by itself. A printer that is
+off or idle takes no space, "Print finished" stays for 12 hours.
 
-After a change in `.env` run `docker compose up -d` again.
+Calendar: every calendar in Home Assistant is shown, for example iCloud through
+the built-in CalDAV integration.
+
+The first lines of `desk_organizer.yaml` hold the settings: language, refresh
+rate and the night pause. The board picks them up at its next visit.
 
 ## Firmware
 
@@ -82,20 +58,43 @@ For the LilyGO T5 4.7" S3 V2.3. In VS Code with PlatformIO:
 1. Open the `firmware` folder and wait until PlatformIO has set it up.
 2. Connect the board by USB, press RESET, then press Upload.
 3. The screen shows a Wi-Fi name and password. Join it from a phone and enter
-   your Wi-Fi (2.4 GHz) and the renderer address, such as
-   `http://192.168.1.10:8080`.
+   your Wi-Fi (2.4 GHz), the Home Assistant address, such as
+   `http://192.168.1.10:8123`, and the token.
 
-The button on the board refreshes the screen; holding it for 3 seconds opens the
-setup again. The USB port disappears while the board sleeps: press RESET and it
-is back for a minute. If Upload still fails, hold BOOT, press RESET, release
-BOOT and try again.
+Hold the button for 3 seconds to open the setup again. The USB port disappears
+while the board sleeps: press RESET and it is back for a minute. If Upload still
+fails, hold BOOT, press RESET, release BOOT and try again.
 
-Limits: the board talks plain HTTP, so keep the renderer in the home network.
-The Wi-Fi password is stored in the board's flash unencrypted.
+If the screen says "offline" for long, press RESET: the board then shows the
+reason, such as a refused token.
+
+Limits: the board talks plain HTTP, so keep it in the home network. The Wi-Fi
+password and the token are stored in the board's flash unencrypted; that is why
+the token should belong to a user without administrator rights.
+
+## Change the screen
+
+The layout is in `firmware/src/screen.cpp` and does not depend on the board, so
+it can be tried on a computer. With [ArduinoJson](https://arduinojson.org) at
+hand (PlatformIO downloads it to `firmware/.pio/libdeps`):
+
+```sh
+cd firmware
+JSON=.pio/libdeps/T5-ePaper-S3/ArduinoJson/src
+CORE="src/screen.cpp src/state.cpp src/fonts.cpp"
+c++ -std=c++17 -I$JSON -o preview tools/preview.cpp $CORE
+./preview ../renderer/fixtures/day.json day.pgm main
+c++ -std=c++17 -I$JSON -o test tools/test.cpp src/schedule.cpp $CORE && ./test
+```
+
+`tools/make_fonts.py` adds font sizes and characters.
+
+The `renderer` folder and `compose.yaml` are the earlier version, where a server
+drew the picture. The firmware no longer uses them, except for the test data.
 
 ## License
 
-The code is MIT. The Inter font in `renderer/fonts` is under the SIL Open Font
+The code is MIT. The Inter font in `firmware/fonts` is under the SIL Open Font
 License. The firmware links the GPL-3.0 library
 [LilyGo-EPD47](https://github.com/Xinyuan-LilyGO/LilyGo-EPD47), so a compiled
 firmware image as a whole falls under GPL-3.0.

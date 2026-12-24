@@ -2,8 +2,10 @@
 #include <Arduino.h>
 
 struct Settings {
-    String ssid, password, server;                  // server: http://host:port
-    bool complete() const { return !ssid.isEmpty() && !server.isEmpty(); }
+    String ssid, password;
+    String server, token;                           // Home Assistant: http://host:port
+    bool rotated = false;                           // mounted with the pin header down
+    bool complete() const { return !ssid.isEmpty() && !server.isEmpty() && !token.isEmpty(); }
 };
 
 Settings loadSettings();
