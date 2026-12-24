@@ -9,6 +9,9 @@ constexpr int FRAME_BYTES = W / 2 * H;      // two pixels per byte, the left one
 
 enum Page { PAGE_MAIN, PAGE_CALENDAR, PAGE_PRINTER, PAGE_CLAUDE, PAGE_COUNT };
 
+struct Area { int x, y, w, h; };
+constexpr Area TOAST{28, 446, W - 56, 56};
+
 struct Clock {
     int x, y, pitch;                        // pitch 0: no clock on this page
     int width() const { return 25 * pitch; }
@@ -28,6 +31,10 @@ public:
     bool has(Page page) const;              // is there anything to show on it?
     Clock draw(Page page);                  // returns where the clock is, if there is one
 
+    // The black bar at the bottom, on the place TOAST in the frame.
+    struct Toast { std::string title, text, time; };
+    void drawToast(const Toast &toast);
+
     // How to join the board's own network; `qr` tells which modules are black.
     void drawSetup(const std::string &network, const std::string &password, const std::string &address,
                    int qrSize, const std::function<bool(int x, int y)> &qr);
@@ -39,7 +46,6 @@ public:
 private:
     struct Span { int x0, x1; };
     struct Mail { std::string name, count; };
-    struct Toast { std::string title, text, time; };
     using Block = void (Screen::*)(int top, int bottom, Span);
     using Events = std::vector<const Event *>;
 
@@ -69,7 +75,6 @@ private:
     void mailColumn(int y, Span span);
     void mailLine(int y, Span span);
     Toast toast() const;
-    void drawToast(const Toast &toast);
     void pageDots(Page current);
 
     Clock mainPage();

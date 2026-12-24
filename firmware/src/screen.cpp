@@ -8,7 +8,7 @@
 static constexpr int M = 28;                        // margin, leaves room for the bezel
 static constexpr int GAP = 32, COLUMN = (W - 2 * M - 2 * GAP) / 3;
 static constexpr int DOTS_Y = 519;
-static constexpr int TOAST_Y = 446, TOAST_H = 56;
+static constexpr int TOAST_Y = TOAST.y, TOAST_H = TOAST.h;
 static constexpr int BLACK = 0, GRAY = 4, LIGHT = 11, WHITE = 15;
 
 enum { TODAY, TOMORROW, ALL_DAY, MORE, PRINTER, PREPARING, PAUSED, FAILED, FINISHED, DONE_AT, LAYER, SESSION, WEEK,
@@ -405,7 +405,8 @@ Screen::Toast Screen::toast() const {
 }
 
 void Screen::drawToast(const Toast &toast) {
-    const int x0 = M, x1 = W - M, y = TOAST_Y + 37;
+    const int x0 = TOAST.x, x1 = TOAST.x + TOAST.w, y = TOAST_Y + 37;
+    fill(x0, TOAST_Y, x1, TOAST_Y + TOAST_H, WHITE);
     fill(x0 + 4, TOAST_Y, x1 - 4, TOAST_Y + TOAST_H, BLACK);
     fill(x0, TOAST_Y + 4, x1, TOAST_Y + TOAST_H - 4, BLACK);
     fill(x0 + 1, TOAST_Y + 1, x1 - 1, TOAST_Y + TOAST_H - 1, BLACK);

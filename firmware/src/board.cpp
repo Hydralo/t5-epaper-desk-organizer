@@ -3,6 +3,7 @@
 #include <Wire.h>
 #include <driver/rtc_io.h>
 #include <esp_sleep.h>
+#include <soc/rtc_cntl_reg.h>
 #include <sys/time.h>
 
 #include "epd_driver.h"
@@ -15,6 +16,26 @@ static constexpr int CLOCK_ADDRESS = 0x51, SDA_PIN = 18, SCL_PIN = 17;      // P
 
 static uint8_t *buffer = nullptr;
 bool Board::rotated = false;
+static volatile bool pressSeen = false;             // also while the board was busy
+
+static void IRAM_ATTR onPress() { pressSeen = true; }
+
+static bool powered = false;                        // the screen, the clock chip and the battery divider
+
+// The inrush can pull the supply down far enough to restart the board. So: a
+// slow processor meanwhile, and once per wake-up rather than for every step.
+static void powerOn() {
+    if (powered) return;
+    setCpuFrequencyMhz(80);
+    epd_poweron();
+    setCpuFrequencyMhz(240);
+    powered = true;
+}
+
+void Board::rest() {
+    epd_poweroff_all();
+    powered = false;
+}
 
 // By 180 degrees: the pixels in reverse order.
 static void turn(uint8_t *image, size_t size) {
@@ -22,11 +43,11 @@ static void turn(uint8_t *image, size_t size) {
     for (size_t i = 0; i < size; i++) image[i] = image[i] << 4 | image[i] >> 4;
 }
 
-void Board::begin() {
-    rtc_gpio_deinit(BUTTON);
-    pinMode(BUTTON, INPUT_PULLUP);
-    Wire.begin(SDA_PIN, SCL_PIN);
-    epd_init();
+// Off: the pins go to the other USB controller of the chip, which is not in use.
+void Board::usbPort(bool on) {
+    constexpr uint32_t OTHER = RTC_CNTL_SW_HW_USB_PHY_SEL | RTC_CNTL_SW_USB_PHY_SEL;
+    if (on) CLEAR_PERI_REG_MASK(RTC_CNTL_USB_CONF_REG, OTHER);
+    else SET_PERI_REG_MASK(RTC_CNTL_USB_CONF_REG, OTHER);
 }
 
 uint8_t *Board::frame() {
@@ -41,10 +62,28 @@ uint8_t *Board::frame() {
 void Board::show() {
     if (!buffer) return;
     if (rotated) turn(buffer, FRAME_BYTES);
-    epd_poweron();
+    powerOn();
     epd_clear();
     epd_draw_grayscale_image(epd_full_screen(), buffer);
-    epd_poweroff_all();
+    Board::rest();
+}
+
+void Board::showPart(const Area &a) {
+    if (!buffer) return;
+    auto *image = static_cast<uint8_t *>(ps_malloc(a.w / 2 * a.h));
+    if (!image) return;
+    for (int y = 0; y < a.h; y++) memcpy(image + y * a.w / 2, buffer + ((a.y + y) * W + a.x) / 2, a.w / 2);
+    Rect_t area = {.x = a.x, .y = a.y, .width = a.w, .height = a.h};
+    if (rotated) {
+        turn(image, a.w / 2 * a.h);
+        area.x = W - a.x - a.w;
+        area.y = H - a.y - a.h;
+    }
+    powerOn();
+    epd_clear_area(area);
+    epd_draw_image(area, image, BLACK_ON_WHITE);
+    Board::rest();
+    free(image);
 }
 
 void Board::patch(uint8_t *image, int x, int y, int w, int h, bool white) {
@@ -53,9 +92,8 @@ void Board::patch(uint8_t *image, int x, int y, int w, int h, bool white) {
         x = W - x - w;
         y = H - y - h;
     }
-    epd_poweron();
+    powerOn();
     epd_draw_image({.x = x, .y = y, .width = w, .height = h}, image, white ? WHITE_ON_WHITE : BLACK_ON_WHITE);
-    epd_poweroff_all();
 }
 
 void Board::message(const String &title, const String &a, const String &b, const String &c) {
@@ -78,48 +116,86 @@ void Board::message(const String &title, const String &a, const String &b, const
 
 bool Board::buttonDown() { return digitalRead(BUTTON) == LOW; }
 
+bool Board::buttonPressed() { return pressSeen || buttonDown(); }
+
+void Board::forgetPress() {
+    delay(50);                                      // the contacts bounce
+    pressSeen = false;
+}
+
 static uint8_t toBcd(int v) { return v / 10 << 4 | v % 10; }
 static int fromBcd(uint8_t v) { return (v >> 4) * 10 + (v & 15); }
 
-bool Board::setClock(uint32_t utc) {
-    timeval tv{(time_t)utc, 0};
-    settimeofday(&tv, nullptr);                     // a spare, less exact while asleep
-    Minutes m = utc / 60;
-    Date d = dateOf(m);
-    const uint8_t registers[] = {0, 0, toBcd(utc % 60), toBcd(m % 60), toBcd(m % DAY / 60),
-                                 toBcd(d.day), (uint8_t)((d.weekday + 1) % 7), toBcd(d.month), toBcd(d.year % 100)};
-    Wire.beginTransmission(CLOCK_ADDRESS);
-    Wire.write((uint8_t)0);
-    Wire.write(registers, sizeof(registers));
-    return Wire.endTransmission() == 0;
+// The clock chip and its bus get power together with the screen. Without it
+// every request would hang for a second.
+static void openClockBus() {
+    powerOn();
+    delay(10);
+    Wire.begin(SDA_PIN, SCL_PIN);
+    Wire.setTimeOut(50);
 }
 
-uint32_t Board::clock() {
+// UTC, or 0 if the chip does not answer or has lost power.
+static uint32_t readClockChip() {
     uint8_t r[7];
+    openClockBus();
     Wire.beginTransmission(CLOCK_ADDRESS);
     Wire.write((uint8_t)2);
     bool ok = Wire.endTransmission() == 0 && Wire.requestFrom(CLOCK_ADDRESS, 7) == 7;
     for (uint8_t &v : r) v = ok ? Wire.read() : 0;
-    if (ok && !(r[0] & 0x80)) {                     // the top bit: it has lost power
-        char iso[24];
-        snprintf(iso, sizeof(iso), "20%02d-%02d-%02dT%02d:%02d", fromBcd(r[6]), fromBcd(r[5] & 0x1F),
-                 fromBcd(r[3] & 0x3F), fromBcd(r[2] & 0x3F), fromBcd(r[1] & 0x7F));
-        Minutes m = parseTime(iso);
-        if (m != NEVER) return m * 60u + fromBcd(r[0] & 0x7F);
-    }
-    log_w("no time from the clock chip");
-    time_t spare = time(nullptr);
-    return spare > 1700000000 ? spare : 0;
+    Wire.end();
+    if (!ok) log_w("the clock chip does not answer");
+    else if (r[0] & 0x80) log_w("the clock chip has lost power");
+    if (!ok || r[0] & 0x80) return 0;
+
+    char iso[24];
+    snprintf(iso, sizeof(iso), "20%02d-%02d-%02dT%02d:%02d", fromBcd(r[6]), fromBcd(r[5] & 0x1F),
+             fromBcd(r[3] & 0x3F), fromBcd(r[2] & 0x3F), fromBcd(r[1] & 0x7F));
+    Minutes m = parseTime(iso);
+    return m == NEVER ? 0 : m * 60u + fromBcd(r[0] & 0x7F);
+}
+
+void Board::setClock(uint32_t utc) {
+    timeval tv{(time_t)utc, 0};
+    settimeofday(&tv, nullptr);
+}
+
+bool Board::saveClock() {
+    uint32_t utc = clock();
+    Minutes m = utc / 60;
+    Date d = dateOf(m);
+    const uint8_t registers[] = {0, 0, toBcd(utc % 60), toBcd(m % 60), toBcd(m % DAY / 60),
+                                 toBcd(d.day), (uint8_t)((d.weekday + 1) % 7), toBcd(d.month), toBcd(d.year % 100)};
+    openClockBus();
+    Wire.beginTransmission(CLOCK_ADDRESS);
+    Wire.write((uint8_t)0);
+    Wire.write(registers, sizeof(registers));
+    bool ok = Wire.endTransmission() == 0;
+    Wire.end();
+    return ok;
+}
+
+uint32_t Board::clock() {
+    time_t now = time(nullptr);
+    return now > 1700000000 ? now : 0;
+}
+
+void Board::begin() {
+    rtc_gpio_deinit(BUTTON);
+    pinMode(BUTTON, INPUT_PULLUP);
+    attachInterrupt(BUTTON, onPress, FALLING);
+    epd_init();
+    // The processor's own clock drifts in deep sleep: correct it by the chip.
+    if (uint32_t utc = readClockChip()) setClock(utc);
 }
 
 float Board::batteryVolts() {
     // The divider is powered together with the screen. GPIO14 is on ADC2,
     // which Wi-Fi also uses: call this only while Wi-Fi is off.
-    epd_poweron();
+    powerOn();
     delay(10);
     uint32_t mv = 0;
     for (int i = 0; i < 8; i++) mv += analogReadMilliVolts(BATTERY_ADC);
-    epd_poweroff_all();
     float volts = mv / 8 * 2 / 1000.0f;
     return volts < 2.5f ? 0 : volts;
 }
@@ -142,7 +218,8 @@ void Board::sleep(uint32_t seconds) {
     log_i("sleep %u s", seconds);
     Serial.flush();
     while (buttonDown()) delay(20);                 // or it would wake at once
-    epd_poweroff_all();
+    Board::rest();
+    usbPort(false);                                 // until RESET: survives deep sleep
     if (seconds) esp_sleep_enable_timer_wakeup(seconds * 1000000ULL);
     esp_sleep_enable_ext1_wakeup(1ULL << BUTTON, ESP_EXT1_WAKEUP_ANY_LOW);
     esp_sleep_pd_config(ESP_PD_DOMAIN_RTC_PERIPH, ESP_PD_OPTION_ON);  // keeps the pull-up alive

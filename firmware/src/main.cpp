@@ -10,8 +10,10 @@
 #include <ESPmDNS.h>
 #include <HTTPClient.h>
 #include <WiFi.h>
+#include <esp_rom_sys.h>
 #include <esp_sleep.h>
 #include <esp_sntp.h>
+#include <soc/reset_reasons.h>
 
 #include "board.h"
 #include "schedule.h"
@@ -112,7 +114,7 @@ static uint32_t parseHttpDate(const String &text) {
 }
 
 static void setClock(uint32_t utc) {
-    if (!Board::setClock(utc)) log_w("no clock chip");
+    Board::setClock(utc);
     clockSetAt = utc;
 }
 
@@ -176,6 +178,8 @@ static String download() {
 static String fetch() {
     // The battery pin shares its converter with the radio: read it first.
     volts = Board::batteryVolts();
+    Board::rest();
+    uint32_t before = clockSetAt;
     String error;
     if (connectWifi()) {
         if (settings.homeAssistant()) error = download();
@@ -189,6 +193,7 @@ static String fetch() {
     // The radio is the biggest consumer: off before the slow screen update.
     WiFi.disconnect(true);
     WiFi.mode(WIFI_OFF);
+    if (clockSetAt != before && !Board::saveClock()) log_w("no clock chip");
     if (!error.isEmpty()) log_w("%s", error.c_str());
 
     int details = error.indexOf(" (");
@@ -196,6 +201,7 @@ static String fetch() {
     brief.replace("\n", ". ");
     strlcpy(problem, brief.c_str(), sizeof(problem));
     if (Board::clock()) schedule.fetched(state, localNow(), error.isEmpty(), settings.homeAssistant());
+    log_i("fetched at %d, next at %d, failures %d", localNow(), schedule.fetchAt, schedule.failures);
     return error;
 }
 
@@ -236,8 +242,10 @@ static void update() {
     }
 }
 
-static void showError(const String &error) {
-    Board::message("No connection", error, "", "Hold the button for setup");
+// Over whatever is on the screen, so that a restart does not wipe it.
+static void showToast(const String &title, const String &text) {
+    screen(0).drawToast({title.c_str(), text.c_str(), ""});
+    Board::showPart(TOAST);
 }
 
 // --- button ----------------------------------------------------------------
@@ -248,6 +256,7 @@ static bool heldLong(uint32_t pressedAt) {
         if (millis() - pressedAt > 2500) return true;
         delay(20);
     }
+    Board::forgetPress();                           // this one is being handled
     return false;
 }
 
@@ -261,6 +270,7 @@ static bool heldLong(uint32_t pressedAt) {
 
 static void turnPage() {
     schedule.turnPage(screen(localNow()), localNow());
+    log_i("button: page %d", (int)schedule.page);
     update();
 }
 
@@ -268,7 +278,7 @@ static void turnPage() {
 // there are no pages, only setup.
 static void waitForButton(uint32_t ms) {
     for (uint32_t start = millis(); millis() - start < ms; delay(20)) {
-        if (Board::buttonDown()) {
+        if (Board::buttonPressed()) {
             if (heldLong(millis())) setupPortal();
             if (Board::clock()) {
                 turnPage();
@@ -277,15 +287,22 @@ static void waitForButton(uint32_t ms) {
             }
         }
         if (Board::clock()) update();
+        Board::rest();
     }
 }
 
 // --- wake-ups --------------------------------------------------------------
 
 // After power-on, RESET or setup somebody is watching. Without the time there is
-// nothing to show: say what is going on and keep trying.
+// nothing new to show: say what is going on and keep trying.
 static void firstRun() {
-    Board::message("Connecting", "Wi-Fi: " + settings.ssid);
+    if (esp_reset_reason() == ESP_RST_SW) {         // setup has just ended, its page is still there
+        Board::message("Connecting", "Wi-Fi: " + settings.ssid);
+    } else {
+        // Restarts that nobody asked for leave a trace here, see soc/reset_reasons.h.
+        int why = esp_rom_get_reset_reason(0);
+        showToast("Connecting", settings.ssid + (why == RESET_REASON_CHIP_POWER_ON ? "" : "  (restart " + String(why) + ")"));
+    }
     String shown;
     for (uint32_t start = millis(); millis() - start < 5 * 60000;) {
         String error = fetch();
@@ -295,10 +312,8 @@ static void firstRun() {
             waitForButton(60000);
             return;
         }
-        // The signal level in brackets changes each time: no reason to redraw.
-        String what = error.substring(0, error.indexOf(" ("));
-        if (what != shown) showError(error);
-        shown = what;
+        if (shown != problem) showToast("Hold the button for setup", problem);
+        shown = problem;
         waitForButton(15000);
     }
 }
@@ -317,13 +332,18 @@ static void checkBattery() {
 
 void setup() {
     auto cause = esp_sleep_get_wakeup_cause();
-    Serial.begin(115200);
+    // A program on the computer that opens the USB port restarts the board, so
+    // the port is there only after RESET, for uploads and logs.
+    bool usb = cause == ESP_SLEEP_WAKEUP_UNDEFINED;
+    Board::usbPort(usb);
+    if (usb) Serial.begin(115200);
     Board::begin();
     WiFi.onEvent([](WiFiEvent_t, WiFiEventInfo_t info) {
         uint8_t reason = info.wifi_sta_disconnected.reason;
         if (reason != WIFI_REASON_ASSOC_LEAVE) wifiReason = reason;     // that one is us leaving
     }, ARDUINO_EVENT_WIFI_STA_DISCONNECTED);
 
+    log_i("wake cause %d, reset reason %d", (int)cause, (int)esp_rom_get_reset_reason(0));
     settings = loadSettings();
     Board::rotated = settings.rotated;
     if (!Board::frame()) Board::sleep(3600);
@@ -333,8 +353,9 @@ void setup() {
 
     if (data[0]) parseState(data, state);
 
-    if (cause == ESP_SLEEP_WAKEUP_UNDEFINED) {
-        firstRun();
+    bool brownout = esp_rom_get_reset_reason(0) == RESET_REASON_SYS_BROWN_OUT;
+    if (cause == ESP_SLEEP_WAKEUP_UNDEFINED && !(brownout && Board::clock())) {
+        firstRun();                                 // after a dip of the supply just go on
     } else if (!Board::clock()) {
         fetch();                                    // the error is on the screen already
     } else if (pressed) {
@@ -343,7 +364,7 @@ void setup() {
     }
     if (!Board::clock()) Board::sleep(10 * 60);
     update();
-    if (Board::buttonDown()) waitForButton(10000);  // pressed while the board was busy
+    if (Board::buttonPressed()) waitForButton(10000);  // pressed while the board was busy
 
     int32_t left = schedule.wakeAt(localNow()) * 60 - (int32_t)localSeconds();
     Board::sleep(left > 1 ? left : 1);
