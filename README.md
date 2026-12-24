@@ -20,6 +20,7 @@ battery is low, Home Assistant is not set up or does not answer.
 |---|---|
 | ![Only the clock](docs/screens/clock_only.png) | ![Calendar](docs/screens/quiet.png) |
 | ![Everything](docs/screens/day.png) | ![Calendar page](docs/screens/page_calendar.png) |
+| ![Printer page](docs/screens/page_printer.png) | ![Low battery](docs/screens/no_calendar.png) |
 
 Home Assistant collects the data into one sensor. The board reads it over Wi-Fi
 every 10 minutes and draws the screen itself. In between it sleeps and wakes up
@@ -54,7 +55,10 @@ Needs version 2024.10 or later.
 
 Printer: install [ha-bambulab](https://github.com/greghesp/ha-bambulab) and keep
 its default English entity IDs; the sensor finds it by itself. A printer that is
-off or idle takes no space, "Print finished" stays for 12 hours.
+off or idle takes no space on the main page, "Print finished" stays for 12 hours.
+The printer page has the temperatures and the spools: every AMS that ha-bambulab
+reports, of any kind and number, with humidity and the drying time. The spool on
+the printer's own holder is shown when it is in use or there is no AMS.
 
 Calendar: every calendar in Home Assistant is shown, for example iCloud through
 the built-in CalDAV integration.

@@ -25,10 +25,27 @@ struct Limit {
     Minutes resetsAt;
 };
 
+struct Slot {
+    std::string type, color;        // type is empty: no spool
+    int shade = 15;                 // of the filament on the screen, 0 black .. 15 white
+    int remain = -1;                // percent, -1: unknown
+    bool active = false;            // being printed with
+};
+
+// An AMS of any kind. Without a name: the spool holder of the printer.
+struct Ams {
+    std::string name;
+    int humidity = -1, temperature = -1;    // -1: not measured
+    int drying = 0;                         // minutes left
+    std::vector<Slot> slots;
+};
+
 struct Printer {
     enum Status { NONE, PRINTING, PAUSED, FINISHED, FAILED } status = NONE;
     std::string job;
     int percent = 0, layer = 0, layers = 0;
+    int nozzle = -1, bed = -1, chamber = -1;        // degrees, -1: not measured
+    std::vector<Ams> ams;
     Minutes doneAt = NEVER;
 };
 

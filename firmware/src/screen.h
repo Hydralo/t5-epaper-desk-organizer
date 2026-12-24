@@ -63,13 +63,14 @@ private:
     std::string date(Minutes at) const;
     std::string when(Minutes at) const;
     std::string clockText(Minutes at) const;
+    std::string endText(const Event &e) const;
 
     Clock clock(int pitch);
     std::vector<Block> blocks() const;
     void calendar(int top, int bottom, Span span);
     void printer(int top, int bottom, Span span);
     void limits(int top, int bottom, Span span);
-    int eventRows(int y, int bottom, Span span, const Events &events, bool wrap, bool live, bool paint);
+    int eventRows(int y, int bottom, Span span, const Events &events, bool roomy, bool live, bool paint);
     Events eventsOn(Minutes day) const;
     std::vector<Mail> newMail() const;
     void mailColumn(int y, Span span);
@@ -80,5 +81,7 @@ private:
     Clock mainPage();
     void calendarPage();
     void printerPage();
+    void spools(int top, int bottom);
+    void spool(int x0, int y0, int x1, int y1, const Slot &slot);
     void claudePage();
 };

@@ -13,18 +13,21 @@ static constexpr int BLACK = 0, GRAY = 4, LIGHT = 11, WHITE = 15;
 
 enum { TODAY, TOMORROW, ALL_DAY, MORE, PRINTER, PREPARING, PAUSED, FAILED, FINISHED, DONE_AT, LAYER, SESSION, WEEK,
        RESETS, CALENDAR, MAIL, NOTHING, WAITING, BATTERY, CHARGE, NO_HA, CONNECT_HA, NOT_UPDATED, NO_DATA,
-       ALSO_TOMORROW };
+       ALSO_TOMORROW, NOT_PRINTING, EMPTY, NOZZLE, BED, CHAMBER, HUMIDITY, DRYING,
+       HOLDER };
 
 static const char *const EN[] = {
     "Today", "Tomorrow", "all day", "+%d more", "Printer", "Preparing", "Paused", "Print failed", "Print finished",
     "done at %s", "layer %d of %d", "5 hours", "Week", "resets %s", "Calendar", "Mail", "Nothing planned",
     "Claude is waiting", "Battery %d%%", "connect a charger", "No Home Assistant", "hold the button for 3 s to connect it",
-    "Not updated", "No data", "tomorrow %d"};
+    "Not updated", "No data", "tomorrow %d", "not printing", "empty", "nozzle %d°", "bed %d°", "chamber %d°",
+    "humidity %d%%", "drying, %d:%02d left", "External"};
 static const char *const RU[] = {
     "Сегодня", "Завтра", "день", "ещё %d", "Принтер", "Подготовка", "Пауза", "Ошибка печати", "Печать готова",
     "готово в %s", "слой %d из %d", "5 часов", "Неделя", "сброс %s", "Календарь", "Почта", "Ничего не запланировано",
     "Claude ждёт", "Батарея %d%%", "подключи зарядку", "Нет Home Assistant", "держи кнопку 3 с, чтобы подключить",
-    "Нет обновления", "Нет данных", "завтра %d"};
+    "Нет обновления", "Нет данных", "завтра %d", "не печатает", "пусто", "сопло %d°", "стол %d°", "камера %d°",
+    "влажность %d%%", "сушка, ещё %d:%02d", "Внешняя"};
 
 static const char *const DAYS_EN[] = {"Monday", "Tuesday", "Wednesday", "Thursday", "Friday", "Saturday", "Sunday"};
 static const char *const DAYS_RU[] = {"Понедельник", "Вторник", "Среда", "Четверг", "Пятница", "Суббота", "Воскресенье"};
@@ -218,38 +221,51 @@ bool Screen::clockDots(uint8_t *image, const Clock &clock, Minutes shown, Minute
 std::vector<Screen::Block> Screen::blocks() const {
     std::vector<Block> out;
     if (has(PAGE_CALENDAR)) out.push_back(&Screen::calendar);
-    if (has(PAGE_PRINTER)) out.push_back(&Screen::printer);
+    if (s.printer.status != Printer::NONE) out.push_back(&Screen::printer);
     if (s.hasLimits) out.push_back(&Screen::limits);
     return out;
 }
 
+// When an event ends: a time, or the weekday if that is more than a day later.
+std::string Screen::endText(const Event &e) const {
+    if (e.end - e.start <= DAY) return clockText(e.end);
+    int weekday = dateOf(e.end).weekday;
+    return (s.russian ? SHORT_RU : SHORT_EN)[weekday];
+}
+
 // Rows of events from `y` down. Returns the baseline of the last row, or -1 if
 // not all of them fit; then the last row says how many are left.
-int Screen::eventRows(int y, int bottom, Span c, const Events &events, bool wrap, bool live, bool paint) {
-    const int step = 40, line = 32, times = 92;
-    int width = c.x1 - c.x0 - times - 4;
+// A wide column has the end of an event beside its start. In a narrow one it
+// takes a second line, as a long title does: with `roomy` for every event,
+// without it only for the current one, to tell why that is black.
+int Screen::eventRows(int y, int bottom, Span c, const Events &events, bool roomy, bool live, bool paint) {
+    const int step = 40, line = 32;
+    const bool wide = c.x1 - c.x0 > 400;
+    const int times = wide ? 172 : 92, width = c.x1 - c.x0 - times - 4;
     for (size_t i = 0; i < events.size(); i++) {
         const Event &e = *events[i];
+        bool now_ = live && !e.allDay && e.start <= now && now < e.end;
+        bool ends = !e.allDay && e.end > e.start;
         std::string a = e.title, b;
-        bool wrapped = wrap && twoLines(e.title, medium26, width, a, b);
+        bool second = (roomy || (now_ && !wide)) && (twoLines(e.title, medium26, width, a, b) || (ends && !wide));
         bool last = i + 1 == events.size();
-        if (y + step + wrapped * line + (last ? 0 : step) > bottom) {
+        if (y + step + second * line + (last ? 0 : step) > bottom) {
             // One more row may still fit if it is the last.
             if (paint) text(c.x0, y + step, format(t(MORE), (int)(events.size() - i)), medium24, GRAY);
             return -1;
         }
         y += step;
-        bool now_ = live && !e.allDay && e.start <= now && now < e.end;
-        int ink = now_ ? WHITE : BLACK;
+        int below = y + second * line;
         if (paint) {
-            if (now_) fill(c.x0 - 8, y - 29, c.x1 + 1, y + 10 + wrapped * line, BLACK);
-            text(c.x0, y, e.allDay ? t(ALL_DAY) : clockText(e.start), e.allDay ? medium24 : bold26, ink);
+            int ink = now_ ? WHITE : BLACK, soft = now_ ? WHITE : GRAY;
+            if (now_) fill(c.x0 - 8, y - 29, c.x1 + 1, below + 10, BLACK);
+            int w = text(c.x0, y, e.allDay ? t(ALL_DAY) : clockText(e.start), e.allDay ? medium24 : bold26, ink);
+            if (ends && wide) text(c.x0 + w, y, "–" + endText(e), medium24, soft);
+            if (ends && !wide && second) text(c.x0, below, endText(e), medium24, soft);
             text(c.x0 + times, y, a, medium26, ink, false, width);
+            text(c.x0 + times, below, b, medium26, ink, false, width);
         }
-        if (wrapped) {
-            y += line;
-            if (paint) text(c.x0 + times, y, b, medium26, ink, false, width);
-        }
+        y = below;
     }
     return y;
 }
@@ -266,24 +282,24 @@ void Screen::calendar(int y, int bottom, Span c) {
             if (days[d].empty()) continue;
             Span part{x, x + width};
             text(x, y + heading, t(d ? TOMORROW : TODAY), medium24, GRAY);
-            bool wrap = eventRows(y + heading, bottom, part, days[d], true, false, false) >= 0;
-            eventRows(y + heading, bottom, part, days[d], wrap, true, true);
+            bool roomy = eventRows(y + heading, bottom, part, days[d], true, true, false) >= 0;
+            eventRows(y + heading, bottom, part, days[d], roomy, true, true);
             x += width + GAP;
         }
         return;
     }
 
-    // Both days in one column: long titles wrap only if everything fits.
+    // Both days in one column: second lines only if everything fits.
     int first = y + heading;
-    int end = eventRows(first, bottom, c, days[0], true, false, false);
-    bool wrap = end >= 0 && eventRows(end + day, bottom, c, days[1], true, false, false) >= 0;
-    if (!wrap) end = eventRows(first, bottom, c, days[0], false, false, false);
+    int end = eventRows(first, bottom, c, days[0], true, true, false);
+    bool roomy = end >= 0 && eventRows(end + day, bottom, c, days[1], true, true, false) >= 0;
+    if (!roomy) end = eventRows(first, bottom, c, days[0], false, true, false);
     text(c.x0, first, t(TODAY), medium24, GRAY);
-    eventRows(first, bottom, c, days[0], wrap, true, true);
+    eventRows(first, bottom, c, days[0], roomy, true, true);
     // Tomorrow needs room for its heading and an event, not only for "+N more".
     if (end >= 0 && end + day + 40 * std::min((int)days[1].size(), 2) <= bottom) {
         text(c.x0, end + day, t(TOMORROW), medium24, GRAY);
-        eventRows(end + day, bottom, c, days[1], wrap, true, true);
+        eventRows(end + day, bottom, c, days[1], roomy, true, true);
     } else {
         text(c.x1, first, format(t(ALSO_TOMORROW), (int)days[1].size()), medium24, GRAY, true);
     }
@@ -320,7 +336,9 @@ void Screen::limits(int y, int bottom, Span c) {
         text(x1, at, format("%d%%", both[i]->percent), bold28, BLACK, true);
         bar(x0, at + 16, x1, both[i]->percent, i && !wide ? 14 : 17);
         if (both[i]->resetsAt == NEVER) continue;
-        std::string resets = format(t(RESETS), when(both[i]->resetsAt).c_str());
+        // The 5 hours end within a day: the time alone is clear, and with a weekday it would not fit.
+        Minutes reset = both[i]->resetsAt;
+        std::string resets = format(t(RESETS), (i ? when(reset) : clockText(reset)).c_str());
         if (wide && at + 68 <= bottom) text(x0, at + 68, resets, medium24, GRAY, false, half);
         if (!wide && !i) text(c.x1, y + 40, resets, medium24, GRAY, true);
     }
@@ -439,7 +457,7 @@ void Screen::pageDots(Page current) {
 bool Screen::has(Page page) const {
     switch (page) {
         case PAGE_CALENDAR: return !eventsOn(now).empty() || !eventsOn(now + DAY).empty();
-        case PAGE_PRINTER: return s.printer.status != Printer::NONE;
+        case PAGE_PRINTER: return s.printer.status != Printer::NONE || !s.printer.ams.empty();
         case PAGE_CLAUDE: return s.hasLimits || s.waiting;
         default: return page == PAGE_MAIN;
     }
@@ -502,25 +520,133 @@ void Screen::calendarPage() {
         fill(c.x0, y - 1, c.x1 + 1, y + 1, BLACK);
         Events events = eventsOn(now + d * DAY);
         if (events.empty()) text(c.x0, y + 44, t(NOTHING), medium26, GRAY);
-        else eventRows(y + 4, 496, c, events, true, false, true);
+        else eventRows(y + 4, 496, c, events, eventRows(y + 4, 496, c, events, true, false, false) >= 0, false, true);
+    }
+}
+
+// One spool; the one in use is white on black, like the current event.
+void Screen::spool(int x0, int y0, int x1, int y1, const Slot &slot) {
+    const bool big = y1 - y0 >= 90;
+    const int ink = slot.active ? WHITE : BLACK, paper = slot.active ? BLACK : WHITE, soft = slot.active ? WHITE : GRAY;
+    const int pad = big ? 14 : 9, size = big ? 48 : 26, middle = big ? y0 + pad + size / 2 : (y0 + y1) / 2;
+    if (slot.active) fill(x0, y0, x1, y1, BLACK);
+    else frameRect(x0, y0, x1, y1, 2);
+    if (slot.type.empty()) {
+        text(x0 + pad, middle + 9, big ? t(EMPTY) : "–", medium26, soft);
+        return;
+    }
+
+    int x = x0 + pad, y = middle - size / 2;
+    fill(x, y, x + size, y + size, ink);
+    fill(x + 2, y + 2, x + size - 2, y + size - 2, paper);
+    fill(x + 4, y + 4, x + size - 4, y + size - 4, slot.shade);
+    x += size + (big ? 12 : 8);
+    int room = x1 - x - 8;
+    std::string left = slot.remain >= 0 ? format("%d%%", slot.remain) : "";
+    if (!big) {
+        if (room > 120 && !left.empty()) room -= text(x1 - pad, middle + 9, left, medium24, soft, true) + 8;
+        text(x, middle + 9, slot.type, bold24, ink, false, room);
+        return;
+    }
+    text(x, y0 + pad + 21, slot.type, bold28, ink, false, room);
+    text(x, y0 + pad + 48, slot.color, medium24, soft, false, room);
+    if (left.empty()) return;
+    y = y1 - pad - 14;
+    x = x0 + pad;
+    int end = x1 - pad - text(x1 - pad, y + 15, left, bold24, ink, true) - 12;
+    fill(x, y, end, y + 14, ink);
+    fill(x + 2, y + 2, end - 2, y + 12, paper);
+    fill(x, y, x + (end - x) * std::min(slot.remain, 100) / 100, y + 14, ink);
+}
+
+// Units of any number and size: one gets big spools, more of them get a row each.
+void Screen::spools(int top, int bottom) {
+    const std::vector<Ams> &units = s.printer.ams;
+    if (units.empty()) return;
+    if (units.size() == 1 && units[0].slots.size() <= 4) {
+        const Ams &unit = units[0];
+        const int gap = 12, width = (W - 2 * M - 3 * gap) / 4;
+        std::string air;
+        if (unit.drying > 0) air = format(t(DRYING), unit.drying / 60, unit.drying % 60) + "    ";
+        if (unit.humidity >= 0) air += format(t(HUMIDITY), unit.humidity) + "    ";
+        if (unit.temperature >= 0) air += format("%d°", unit.temperature);
+        text(M, top + 24, unit.name.empty() ? t(HOLDER) : unit.name, bold26);
+        text(W - M, top + 24, air, medium24, GRAY, true);
+        for (size_t i = 0; i < unit.slots.size(); i++) {
+            int x = M + i * (width + gap);
+            spool(x, top + 38, x + width, std::min(bottom, top + 188), unit.slots[i]);
+        }
+        return;
+    }
+
+    // A cabinet takes several rows. Units with one spool go last, two in a row.
+    struct Row { const Ams *unit; size_t from, count; int x0, x1; };
+    std::vector<Row> cells;
+    std::vector<int> line;                          // of each cell
+    const size_t most = 5;
+    const int half = (W - 2 * M - 12) / 2;
+    int lines = 0, singles = 0;
+    for (const Ams &unit : units) {
+        for (size_t from = 0; unit.slots.size() > 1 && from < unit.slots.size(); from += most) {
+            cells.push_back({&unit, from, std::min(most, unit.slots.size() - from), M, W - M});
+            line.push_back(lines++);
+        }
+    }
+    for (const Ams &unit : units) {
+        if (unit.slots.size() > 1) continue;
+        int x = singles % 2 ? W - M - half : M;
+        cells.push_back({&unit, 0, 1, x, x + half});
+        line.push_back(lines + singles++ / 2);
+    }
+    lines += (singles + 1) / 2;
+
+    // Rows get no lower than the text needs; what does not fit is left out.
+    const int height = std::min(std::max((bottom - top) / lines, 40), 64), label = 220, gap = 8;
+    for (size_t i = 0; i < cells.size(); i++) {
+        const Row &r = cells[i];
+        int y = top + line[i] * height, base = y + height / 2 + 5;
+        if (y + height - gap > bottom) break;
+        if (!r.from) {
+            std::string humidity = r.unit->humidity >= 0 ? format("%d%%", r.unit->humidity) : "";
+            int w = text(r.x0, base, r.unit->name.empty() ? t(HOLDER) : r.unit->name, bold24, BLACK, false, label - (humidity.empty() ? 12 : 72));
+            text(r.x0 + w + 12, base, humidity, medium24, GRAY);
+        }
+        // The rows of a cabinet have cells of one width.
+        int n = r.unit->slots.size() > most ? most : r.count, width = (r.x1 - r.x0 - label - (n - 1) * gap) / n;
+        for (size_t k = 0; k < r.count; k++) {
+            int x = r.x0 + label + k * (width + gap);
+            spool(x, y, x + width, y + height - gap, r.unit->slots[r.from + k]);
+        }
     }
 }
 
 void Screen::printerPage() {
     const Printer &p = s.printer;
-    bool ended = p.status == Printer::FINISHED || p.status == Printer::FAILED;
-    text(M, 76, p.job.empty() ? t(PRINTER) : p.job, bold44, BLACK, false, W - 2 * M);
+    std::string heat;
+    const std::pair<int, int> parts[] = {{NOZZLE, p.nozzle}, {BED, p.bed}, {CHAMBER, p.chamber}};
+    for (const auto &part : parts) {
+        if (part.second >= 0) heat += (heat.empty() ? "" : "    ") + format(t(part.first), part.second);
+    }
     fill(M, 99, W - M + 1, 101, BLACK);
-    if (ended) {
-        text(M, 180, t(p.status == Printer::FAILED ? FAILED : FINISHED), bold44);
+
+    if (p.status != Printer::PRINTING && p.status != Printer::PAUSED) {
+        bool idle = p.status == Printer::NONE;
+        const char *status = t(idle ? NOT_PRINTING : p.status == Printer::FAILED ? FAILED : FINISHED);
+        int w = text(W - M, 76, status, idle ? medium32 : bold32, idle ? GRAY : BLACK, true);
+        text(M, 76, idle || p.job.empty() ? t(PRINTER) : p.job, bold44, BLACK, false, W - 2 * M - w - 24);
+        text(M, 148, heat, medium26, GRAY);
+        spools(190, 496);
         return;
     }
-    text(M, 260, format("%d%%", p.percent), bold120);
+    text(M, 76, p.job.empty() ? t(PRINTER) : p.job, bold44, BLACK, false, W - 2 * M);
     std::string note = p.status == Printer::PAUSED ? t(PAUSED)
                      : p.doneAt == NEVER ? t(PREPARING) : format(t(DONE_AT), when(p.doneAt).c_str());
-    text(W - M, 260, note, bold44, BLACK, true);
-    bar(M, 310, W - M, p.percent, 48);
-    if (p.layer && p.layers) text(M, 420, format(t(LAYER), p.layer, p.layers), medium32, GRAY);
+    text(M, 212, format("%d%%", p.percent), bold120);
+    text(W - M, 158, note, bold44, BLACK, true);
+    if (p.layer && p.layers) text(W - M, 208, format(t(LAYER), p.layer, p.layers), medium26, GRAY, true);
+    bar(M, 234, W - M, p.percent, 26);
+    text(M, 294, heat, medium26, GRAY);
+    spools(p.ams.size() == 1 ? 318 : 312, 500);
 }
 
 void Screen::claudePage() {

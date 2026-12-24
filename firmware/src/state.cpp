@@ -55,6 +55,31 @@ bool State::isNight(Minutes now) const {
     return nightStart < nightEnd ? t >= nightStart && t < nightEnd : t >= nightStart || t < nightEnd;
 }
 
+// "#RRGGBB", with or without the # and an alpha channel, as a gray level.
+static int shadeOf(const std::string &color) {
+    unsigned r, g, b;
+    if (sscanf(color.c_str() + (color[0] == '#'), "%2x%2x%2x", &r, &g, &b) != 3) return 15;
+    return (r * 30 + g * 59 + b * 11) * 15 / 25500;
+}
+
+static Ams amsUnit(JsonVariantConst v) {
+    Ams out;
+    out.name = str(v["name"]);
+    out.humidity = v["humidity"] | -1;
+    out.temperature = v["temperature"] | -1;
+    out.drying = v["drying"] | 0;
+    for (JsonVariantConst slot : v["slots"].as<JsonArrayConst>()) {
+        Slot s;
+        s.type = str(slot["type"]);
+        s.color = str(slot["name"]);
+        s.shade = shadeOf(str(slot["color"]));
+        s.remain = slot["remain"] | -1;
+        s.active = slot["active"] | false;
+        out.slots.push_back(s);
+    }
+    return out;
+}
+
 static Limit limit(JsonVariantConst v) { return {v["percent"] | 0, parseTime(v["resets_at"])}; }
 
 bool parseState(const char *json, State &out) {
@@ -81,6 +106,13 @@ bool parseState(const char *json, State &out) {
     out.printer.layer = p["layer"] | 0;
     out.printer.layers = p["layers"] | 0;
     out.printer.doneAt = parseTime(p["done_at"]);
+    out.printer.nozzle = p["nozzle"] | -1;
+    out.printer.bed = p["bed"] | -1;
+    out.printer.chamber = p["chamber"] | -1;
+    for (JsonVariantConst unit : p["ams"].as<JsonArrayConst>()) {
+        Ams ams = amsUnit(unit);
+        if (!ams.slots.empty()) out.printer.ams.push_back(ams);
+    }
 
     for (JsonVariantConst e : a["calendar"].as<JsonArrayConst>()) {
         const char *start = e["start"];

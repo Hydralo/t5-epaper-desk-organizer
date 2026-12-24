@@ -16,31 +16,95 @@ template:
 
           # ha-bambulab, https://github.com/greghesp/ha-bambulab. A printer can
           # have any name, so its sensor is recognised by its list of states.
-          # Off, idle and out of reach look alike there: nothing to show.
+          # `status` is none when nothing is printed; the spools are sent anyway.
           printer: >
             {% set found = states.sensor | selectattr('entity_id', 'search', '_print_status$')
                  | selectattr('attributes.options', 'defined') | selectattr('attributes.options', 'contains', 'slicing')
                  | sort(attribute='entity_id') | first | default(none) %}
-            {% set status = {'running': 'printing', 'prepare': 'printing', 'init': 'printing', 'slicing': 'printing',
-                             'pause': 'paused', 'finish': 'finished', 'failed': 'failed'}.get(found.state if found else '') %}
-            {% set ended = status in ['finished', 'failed'] %}
-            {% if not status or (ended and now() - found.last_changed > timedelta(hours=12)) %}
+            {% if not found or found.state in ['offline', 'unavailable', 'unknown'] %}
               {{ none }}
             {% else %}
+              {% set status = {'running': 'printing', 'prepare': 'printing', 'init': 'printing', 'slicing': 'printing',
+                               'pause': 'paused', 'finish': 'finished', 'failed': 'failed'}.get(found.state) %}
+              {% set ended = status in ['finished', 'failed'] %}
+              {% if ended and now() - found.last_changed > timedelta(hours=12) %}{% set status = none %}{% endif %}
               {% set prefix = found.entity_id | replace('print_status', '') %}
               {% set job = states(prefix ~ 'task_name') %}
               {% set done = states(prefix ~ 'end_time') | as_datetime(none) %}
-              {{ dict(status=status,
-                      job='' if job in ['unknown', 'unavailable'] else job[:80],
-                      percent=states(prefix ~ 'print_progress') | int(0),
-                      layer=states(prefix ~ 'current_layer') | int(0),
-                      layers=states(prefix ~ 'total_layer_count') | int(0),
-                      done_at=(done | as_local).isoformat() if done and done > now() and not ended else none) }}
+              {% set print = dict(status=status,
+                                  job='' if job in ['unknown', 'unavailable'] else job[:80],
+                                  percent=states(prefix ~ 'print_progress') | int(0),
+                                  layer=states(prefix ~ 'current_layer') | int(0),
+                                  layers=states(prefix ~ 'total_layer_count') | int(0),
+                                  done_at=(done | as_local).isoformat() if done and done > now() and not ended else none)
+                             if status else dict() %}
+              {{ dict(print,
+                      nozzle=states(prefix ~ 'nozzle_temperature') | round(0, default=none) | int(none),
+                      bed=states(prefix ~ 'bed_temperature') | round(0, default=none) | int(none),
+                      chamber=states(prefix ~ 'chamber_temperature') | round(0, default=none) | int(none),
+                      ams=state_attr('sensor.desk_organizer_spools', 'units') or []) }}
             {% endif %}
 
           calendar: "{{ state_attr('sensor.desk_organizer_calendar', 'events') or [] }}"
 
           errors: "{{ ['calendar'] if states.calendar | selectattr('state', 'eq', 'unavailable') | list else [] }}"
+
+      # What is loaded into the printer: every AMS of any kind with its slots, and
+      # the spool on the printer's own holder. ha-bambulab makes a device of each;
+      # a slot is a sensor with the attribute `tray_uuid`.
+      - name: Desk organizer spools
+        unique_id: desk_organizer_spools
+        icon: mdi:printer-3d-nozzle
+        state: ok
+        attributes:
+          units: >
+            {% set printer = states.sensor | selectattr('entity_id', 'search', '_print_status$') | map(attribute='entity_id')
+                 | sort | map('device_id') | first | default(none) %}
+            {% set trays = states.sensor | selectattr('attributes.tray_uuid', 'defined') | list %}
+            {% set cabinets = trays | selectattr('attributes.slot', 'defined') | map(attribute='entity_id')
+                 | map('device_id') | unique | list %}
+            {% set ns = namespace(units=[]) %}
+            {% for device in trays | map(attribute='entity_id') | map('device_id') | unique | reject('none')
+                 if device_attr(device, 'via_device_id') in [none, printer] %}
+              {% set all = device_entities(device) | expand %}
+              {% set mine = trays | selectattr('entity_id', 'in', device_entities(device)) | list %}
+              {% set cabinet = device in cabinets %}
+              {# The holder cannot tell whether its spool is there, only whether the printer uses it. #}
+              {% if cabinet or not cabinets or mine[0].attributes.in_extruder or mine[0].attributes.active %}
+                {% set model = device_attr(device, 'model') %}
+                {% set twins = cabinets | select('is_device_attr', 'model', model) | list | count > 1 %}
+                {% set name = device_attr(device, 'name') | regex_replace('^.*_(?=AMS_)', '') | replace('_', ' ')
+                     if twins else model %}
+                {% set humidity = all | selectattr('attributes.device_class', 'eq', 'humidity')
+                     | map(attribute='state') | select('is_number') | map('int') | max | default(none) %}
+                {% set temperature = all | selectattr('attributes.device_class', 'eq', 'temperature')
+                     | rejectattr('entity_id', 'search', 'drying') | map(attribute='state') | select('is_number')
+                     | map('float') | max | default(none) %}
+                {% set drying = all | selectattr('entity_id', 'search', '_remaining_drying_time$')
+                     | first | default(none) %}
+                {% set hours = drying and drying.attributes.unit_of_measurement == 'h' %}
+                {% set slots = namespace(list=[]) %}
+                {% for tray in mine | sort(attribute='attributes.slot') if cabinet or not tray.attributes.empty %}
+                  {% set a = tray.attributes %}
+                  {% set slots.list = slots.list + [dict([
+                       ('type', a.type),
+                       ('color', a.color[1:7]),
+                       ('name', (a.color_name or a.name)[:24] if cabinets | count < 2 else none),
+                       ('remain', a.remain if a.remain_enabled and a.remain >= 0 else none),
+                       ('active', true if a.active else none)] | rejectattr(1, 'none')) if not a.empty else dict()] %}
+                {% endfor %}
+                {% if slots.list %}
+                  {% set ns.units = ns.units + [dict(
+                       name=(device_attr(device, 'name_by_user') or name) if cabinet else '',
+                       humidity=humidity,
+                       temperature=temperature | round(0, default=none) | int(none),
+                       drying=(drying.state | float(0) * (60 if hours else 1)) | round | int if drying else 0,
+                       slots=slots.list)] %}
+                {% endif %}
+              {% endif %}
+            {% endfor %}
+            {# The screen has no room for more, and the board takes 6 KB at most. #}
+            {{ ns.units[:8] }}
 
   # Events of all calendars in Home Assistant, today and tomorrow.
   - triggers:

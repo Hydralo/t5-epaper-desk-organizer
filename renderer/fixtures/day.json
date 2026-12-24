@@ -19,7 +19,24 @@
     "percent": 71,
     "done_at": "2026-12-22T16:05:00",
     "layer": 113,
-    "layers": 201
+    "layers": 201,
+    "nozzle": 220,
+    "bed": 55,
+    "chamber": 38,
+    "ams": [
+      {
+        "name": "AMS 2 Pro",
+        "humidity": 18,
+        "temperature": 29,
+        "drying": 0,
+        "slots": [
+          {"type": "PLA", "color": "F5F5F0", "name": "Jade White", "remain": 83, "active": true},
+          {"type": "PETG", "color": "101010", "name": "Black", "remain": 41},
+          {"type": "PLA", "color": "C12E1F", "name": "Red"},
+          {}
+        ]
+      }
+    ]
   },
   "claude": {
     "limits": {

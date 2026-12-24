@@ -36,7 +36,7 @@ static void IRAM_ATTR connectScreen() {
     portENTER_CRITICAL(&lock);
     esp_ipc_isr_stall_other_cpu();
     CLEAR_PERI_REG_MASK(RTC_CNTL_BROWN_OUT_REG, RTC_CNTL_BROWN_OUT_ENA);
-    // The same bits as epd_init() sends: only the supply and STV.
+    // Only the supply and STV; the other bits epd_init() sends are not wired on this board.
     REG_WRITE(GPIO_OUT_W1TC_REG, BIT(SHIFT_STROBE));
     for (int bit = 7; bit >= 0; bit--) {
         REG_WRITE(GPIO_OUT_W1TC_REG, BIT(SHIFT_CLOCK));
