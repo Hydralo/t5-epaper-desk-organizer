@@ -232,16 +232,17 @@ static void showError(const String &error) {
 
 // --- button ----------------------------------------------------------------
 
-static bool heldFor3s() {
-    uint32_t start = millis();
+// `pressedAt` in millis(). People count 3 s fast, so a little less is enough.
+static bool heldLong(uint32_t pressedAt) {
     while (Board::buttonDown()) {
-        if (millis() - start > 3000) return true;
+        if (millis() - pressedAt > 2500) return true;
         delay(20);
     }
     return false;
 }
 
 [[noreturn]] static void setupPortal() {
+    Board::message("Setup", "Starting, you can release the button");
     runSetupPortal(settings);                       // restarts once saved
     Board::message("Setup is off", "Press the button to open it again");
     schedule.drawnAt = NEVER;
@@ -258,7 +259,7 @@ static void turnPage() {
 static void waitForButton(uint32_t ms) {
     for (uint32_t start = millis(); millis() - start < ms; delay(20)) {
         if (Board::buttonDown()) {
-            if (heldFor3s()) setupPortal();
+            if (heldLong(millis())) setupPortal();
             if (Board::clock()) {
                 turnPage();
                 start = millis();
@@ -317,8 +318,8 @@ void setup() {
     Board::rotated = settings.rotated;
     if (!Board::frame()) Board::sleep(3600);
     checkBattery();
-    bool pressed = cause == ESP_SLEEP_WAKEUP_EXT1;
-    if (!settings.complete() || (pressed && heldFor3s())) setupPortal();
+    bool pressed = cause == ESP_SLEEP_WAKEUP_EXT1;      // so the press began before millis() did
+    if (!settings.complete() || (pressed && heldLong(0))) setupPortal();
 
     if (data[0]) parseState(data, state);
 
@@ -332,6 +333,7 @@ void setup() {
     }
     if (!Board::clock()) Board::sleep(10 * 60);
     update();
+    if (Board::buttonDown()) waitForButton(10000);  // pressed while the board was busy
 
     int32_t left = schedule.wakeAt(localNow()) * 60 - (int32_t)localSeconds();
     Board::sleep(left > 1 ? left : 1);

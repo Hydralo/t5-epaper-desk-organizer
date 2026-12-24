@@ -47,7 +47,7 @@ Needs version 2024.10 or later.
    ```
 
    If there is a `homeassistant:` section already, add only the second line to it.
-2. Restart Home Assistant. `sensor.desk_organizer` appears in Developer tools >
+2. Restart Home Assistant. `sensor.desk_organizer` appears in Settings > Tools >
    States; its attributes are what the board will show.
 3. Create a separate user without administrator rights, sign in as that user and
    create a long-lived access token in the profile. This is the board's token.

@@ -122,7 +122,7 @@ static void testSchedule() {
     Schedule q;
     q.fetchAt = now + 9;
     q.turnPage(Screen(frame, empty, now), now);
-    CHECK(q.page == PAGE_MAIN && q.fetchDue(now));
+    CHECK(q.page == PAGE_MAIN && q.fetchDue(now) && q.toDraw(empty, now) == Schedule::ALL);
 }
 
 int main() {

@@ -27,7 +27,10 @@ void Schedule::turnPage(const Screen &screen, Minutes now) {
     Page next = page;
     do next = (Page)((next + 1) % PAGE_COUNT);
     while (!screen.has(next));
-    if (next == page) fetchAt = now;
+    if (next == page) {
+        fetchAt = now;
+        drawnAt = NEVER;                            // the blink shows that the press was noticed
+    }
     page = next;
     pageUntil = now + PAGE_MINUTES;
 }
