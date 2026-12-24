@@ -74,6 +74,7 @@ static Ams amsUnit(JsonVariantConst v) {
         s.color = str(slot["name"]);
         s.shade = shadeOf(str(slot["color"]));
         s.remain = slot["remain"] | -1;
+        s.grams = slot["grams"] | -1;
         s.active = slot["active"] | false;
         out.slots.push_back(s);
     }

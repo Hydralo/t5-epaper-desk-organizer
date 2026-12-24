@@ -30,8 +30,8 @@
         "temperature": 29,
         "drying": 0,
         "slots": [
-          {"type": "PLA", "color": "F5F5F0", "name": "Jade White", "remain": 83, "active": true},
-          {"type": "PETG", "color": "101010", "name": "Black", "remain": 41},
+          {"type": "PLA", "color": "F5F5F0", "name": "Jade White", "remain": 83, "grams": 830, "active": true},
+          {"type": "PETG", "color": "101010", "name": "Black", "remain": 41, "grams": 410},
           {"type": "PLA", "color": "C12E1F", "name": "Red"},
           {}
         ]

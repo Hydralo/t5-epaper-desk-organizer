@@ -28,7 +28,7 @@ struct Limit {
 struct Slot {
     std::string type, color;        // type is empty: no spool
     int shade = 15;                 // of the filament on the screen, 0 black .. 15 white
-    int remain = -1;                // percent, -1: unknown
+    int remain = -1, grams = -1;    // percent and weight left, -1: unknown
     bool active = false;            // being printed with
 };
 

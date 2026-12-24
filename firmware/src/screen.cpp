@@ -14,20 +14,20 @@ static constexpr int BLACK = 0, GRAY = 4, LIGHT = 11, WHITE = 15;
 enum { TODAY, TOMORROW, ALL_DAY, MORE, PRINTER, PREPARING, PAUSED, FAILED, FINISHED, DONE_AT, LAYER, SESSION, WEEK,
        RESETS, CALENDAR, MAIL, NOTHING, WAITING, BATTERY, CHARGE, NO_HA, CONNECT_HA, NOT_UPDATED, NO_DATA,
        ALSO_TOMORROW, NOT_PRINTING, EMPTY, NOZZLE, BED, CHAMBER, HUMIDITY, DRYING,
-       HOLDER };
+       HOLDER, GRAMS };
 
 static const char *const EN[] = {
     "Today", "Tomorrow", "all day", "+%d more", "Printer", "Preparing", "Paused", "Print failed", "Print finished",
     "done at %s", "layer %d of %d", "5 hours", "Week", "resets %s", "Calendar", "Mail", "Nothing planned",
     "Claude is waiting", "Battery %d%%", "connect a charger", "No Home Assistant", "hold the button for 3 s to connect it",
     "Not updated", "No data", "tomorrow %d", "not printing", "empty", "nozzle %d°", "bed %d°", "chamber %d°",
-    "humidity %d%%", "drying, %d:%02d left", "External"};
+    "humidity %d%%", "drying, %d:%02d left", "External", "%d g"};
 static const char *const RU[] = {
     "Сегодня", "Завтра", "день", "ещё %d", "Принтер", "Подготовка", "Пауза", "Ошибка печати", "Печать готова",
     "готово в %s", "слой %d из %d", "5 часов", "Неделя", "сброс %s", "Календарь", "Почта", "Ничего не запланировано",
     "Claude ждёт", "Батарея %d%%", "подключи зарядку", "Нет Home Assistant", "держи кнопку 3 с, чтобы подключить",
     "Нет обновления", "Нет данных", "завтра %d", "не печатает", "пусто", "сопло %d°", "стол %d°", "камера %d°",
-    "влажность %d%%", "сушка, ещё %d:%02d", "Внешняя"};
+    "влажность %d%%", "сушка, ещё %d:%02d", "Внешняя", "%d г"};
 
 static const char *const DAYS_EN[] = {"Monday", "Tuesday", "Wednesday", "Thursday", "Friday", "Saturday", "Sunday"};
 static const char *const DAYS_RU[] = {"Понедельник", "Вторник", "Среда", "Четверг", "Пятница", "Суббота", "Воскресенье"};
@@ -552,6 +552,7 @@ void Screen::spool(int x0, int y0, int x1, int y1, const Slot &slot) {
     }
     text(x, y0 + pad + 21, slot.type, bold28, ink, false, room);
     text(x, y0 + pad + 48, slot.color, medium24, soft, false, room);
+    if (slot.grams >= 0) text(x0 + pad, y1 - pad - 28, format(t(GRAMS), slot.grams), bold26, ink);
     if (left.empty()) return;
     y = y1 - pad - 14;
     x = x0 + pad;

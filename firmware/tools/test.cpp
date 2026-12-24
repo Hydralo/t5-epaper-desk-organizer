@@ -16,7 +16,7 @@ static const char DATA[] = R"({"state":"ok","attributes":{"refresh_minutes":10,"
                 {"start":"2026-12-22T09:00:00-05:00","end":"2026-12-22T10:00:00-05:00","title":"Past"}]}})";
 
 static const char SPOOLS[] = R"({"state":"ok","attributes":{"printer":{"nozzle":220,"bed":55,"ams":[
-    {"name":"AMS 2 Pro","humidity":18,"drying":95,"slots":[{"type":"PLA","color":"#FFFFFFFF","name":"White","remain":83,"active":true},
+    {"name":"AMS 2 Pro","humidity":18,"drying":95,"slots":[{"type":"PLA","color":"#FFFFFFFF","name":"White","remain":83,"grams":830,"active":true},
                 {"type":"PETG","color":"000000","remain":null},{"type":"ABS","color":"?"},{}]},
     {"name":"Nothing","slots":[]}]}}})";
 
@@ -47,8 +47,8 @@ static void testSpools() {
     CHECK(parseState(SPOOLS, s) && s.printer.status == Printer::NONE && s.printer.chamber == -1 && s.printer.bed == 55);
     CHECK(s.printer.ams.size() == 1 && s.printer.ams[0].slots.size() == 4 && s.printer.ams[0].temperature == -1);
     const std::vector<Slot> slots = s.printer.ams[0].slots;
-    CHECK(slots[0].shade == 15 && slots[0].active && slots[0].remain == 83);
-    CHECK(slots[1].shade == 0 && slots[1].remain == -1 && slots[2].shade == 15 && slots[3].type.empty());
+    CHECK(slots[0].shade == 15 && slots[0].active && slots[0].remain == 83 && slots[0].grams == 830);
+    CHECK(slots[1].shade == 0 && slots[1].remain == -1 && slots[1].grams == -1 && slots[2].shade == 15 && slots[3].type.empty());
     // Spools have a page even when nothing is printed, but no place on the main page.
     CHECK(Screen(frame, s, now).has(PAGE_PRINTER));
     Screen(frame, s, now).draw(PAGE_MAIN);

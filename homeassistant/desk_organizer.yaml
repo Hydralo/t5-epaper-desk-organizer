@@ -98,11 +98,17 @@ template:
                 {% set slots = namespace(list=[]) %}
                 {% for tray in mine | sort(attribute='attributes.slot') if cabinet or not tray.attributes.empty %}
                   {% set a = tray.attributes %}
+                  {% set left = a.remain if a.remain_enabled and a.remain >= 0 else none %}
+                  {# Few printers report grams; for others it is the percentage of a full spool. #}
+                  {% set full = a.tray_weight | float(0) %}
+                  {% set grams = a.remaining_weight_g if is_number(a.remaining_weight_g)
+                       else left * full / 100 if left is not none and full > 0 else none %}
                   {% set slots.list = slots.list + [dict([
                        ('type', a.type),
                        ('color', a.color[1:7]),
                        ('name', (a.color_name or a.name)[:24] if cabinets | count < 2 else none),
-                       ('remain', a.remain if a.remain_enabled and a.remain >= 0 else none),
+                       ('remain', left),
+                       ('grams', grams | round | int if grams is not none and cabinets | count < 2 else none),
                        ('active', true if a.active else none)] | rejectattr(1, 'none')) if not a.empty else dict()] %}
                 {% endfor %}
                 {% if slots.list %}
