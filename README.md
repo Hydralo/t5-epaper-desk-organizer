@@ -68,7 +68,8 @@ For the LilyGO T5 4.7" S3 V2.3. In VS Code with PlatformIO:
 
 1. Open the `firmware` folder and wait until PlatformIO has set it up.
 2. Connect the board by USB, press RESET, then press Upload.
-3. The screen shows a Wi-Fi name and password. Join it from a phone and enter
+3. The screen shows a QR code. Scan it with a phone to join the board's own
+   network; the settings page opens by itself. Enter
    your Wi-Fi (2.4 GHz). The time zone comes from the phone. The Home Assistant
    address, such as `http://192.168.1.10:8123`, and the token can wait.
 

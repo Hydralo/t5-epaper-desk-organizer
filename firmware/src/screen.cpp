@@ -539,3 +539,28 @@ void Screen::claudePage() {
     }
     if (s.waiting) drawToast(toast());
 }
+
+void Screen::drawSetup(const std::string &network, const std::string &password, const std::string &address,
+                       int qrSize, const std::function<bool(int x, int y)> &qr) {
+    memset(px, 0xFF, FRAME_BYTES);
+    // Whole pixels per module, and the white border of 4 modules that scanners need.
+    const int side = 420, module = side / (qrSize + 4), size = module * qrSize;
+    const int left = W - 60 - size, top = (H - size) / 2;
+    for (int y = 0; y < qrSize; y++) {
+        for (int x = 0; x < qrSize; x++) {
+            if (qr(x, y)) fill(left + x * module, top + y * module, left + (x + 1) * module, top + (y + 1) * module, BLACK);
+        }
+    }
+    text(M, 100, "Setup", bold44);
+    text(M, 176, "1. Scan the code with a phone", medium26);
+    text(M, 212, "and join the network", medium26);
+    text(M, 268, "2. The settings page opens", medium26);
+    text(M, 304, "by itself", medium26);
+
+    text(M, 386, "By hand", medium24, GRAY);
+    const std::string lines[][2] = {{"Wi-Fi", network}, {"Password", password}, {"Page", address}};
+    for (int i = 0; i < 3; i++) {
+        text(M, 424 + i * 38, lines[i][0], medium26);
+        text(M + 136, 424 + i * 38, lines[i][1], bold26);
+    }
+}

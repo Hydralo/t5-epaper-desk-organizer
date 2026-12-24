@@ -1,4 +1,6 @@
 #pragma once
+#include <functional>
+
 #include "fonts.h"
 #include "state.h"
 
@@ -25,6 +27,10 @@ public:
 
     bool has(Page page) const;              // is there anything to show on it?
     Clock draw(Page page);                  // returns where the clock is, if there is one
+
+    // How to join the board's own network; `qr` tells which modules are black.
+    void drawSetup(const std::string &network, const std::string &password, const std::string &address,
+                   int qrSize, const std::function<bool(int x, int y)> &qr);
 
     // Dots of a clock that are black at `shown` but not at `other`, as an image
     // of clock.width() x clock.height(). False if there are none.

@@ -3,6 +3,7 @@
 #include <DNSServer.h>
 #include <WebServer.h>
 #include <WiFi.h>
+#include <qrcode.h>
 
 #include "board.h"
 
@@ -44,6 +45,24 @@ static String page(const Settings &s, const String &networks, const String &erro
            "\"><button>Save</button></form>" + ZONE_SCRIPT;
 }
 
+// Draws the network as a QR code that phone cameras understand.
+static void showSetup(const String &password, const String &address) {
+    static String shownPassword, shownAddress;      // the QR library passes no context
+    shownPassword = password;
+    shownAddress = address;
+    esp_qrcode_config_t config = ESP_QRCODE_CONFIG_DEFAULT();
+    config.display_func = [](esp_qrcode_handle_t code) {
+        State none;
+        Screen(Board::frame(), none, 0).drawSetup(
+            NETWORK, shownPassword.c_str(), shownAddress.c_str(), esp_qrcode_get_size(code),
+            [code](int x, int y) { return esp_qrcode_get_module(code, x, y); });
+        Board::show();
+    };
+    if (esp_qrcode_generate(&config, (String("WIFI:T:WPA;S:") + NETWORK + ";P:" + password + ";;").c_str()) != ESP_OK) {
+        Board::message("Setup", String("1. Join Wi-Fi ") + NETWORK, "    password " + password, "2. Open " + address);
+    }
+}
+
 void runSetupPortal(const Settings &current) {
     WiFi.mode(WIFI_AP_STA);
     WiFi.disconnect();
@@ -59,8 +78,7 @@ void runSetupPortal(const Settings &current) {
     WiFi.mode(WIFI_AP);
     WiFi.softAP(NETWORK, password);
     IPAddress ip = WiFi.softAPIP();
-    Board::message("Setup", String("1. Join Wi-Fi ") + NETWORK, String("    password ") + password,
-                   "2. Open http://" + ip.toString());
+    showSetup(password, "http://" + ip.toString());
 
     DNSServer dns;
     dns.start(53, "*", ip);                         // phones open the page by themselves
