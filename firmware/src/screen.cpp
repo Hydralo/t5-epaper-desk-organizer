@@ -149,26 +149,43 @@ void Screen::bar(int x0, int y, int x1, int percent, int height) {
 
 // --- words -----------------------------------------------------------------
 
-const char *Screen::t(int id) const { return (s.russian ? RU : EN)[id]; }
+const char *Screen::t(int id) const { return (s.options.russian ? RU : EN)[id]; }
 
-std::string Screen::clockText(Minutes at) const { return format("%02d:%02d", at % DAY / 60, at % 60); }
+static int hour12(Minutes at) { return (at % DAY / 60 + 11) % 12 + 1; }
+
+static const char *half(Minutes at) { return at % DAY < DAY / 2 ? "AM" : "PM"; }
+
+std::string Screen::clockText(Minutes at) const {
+    if (s.options.hours12) return format("%d:%02d %s", hour12(at), at % 60, half(at));
+    return format("%02d:%02d", at % DAY / 60, at % 60);
+}
+
+// For the narrow column of times in the calendar: 4:05p.
+std::string Screen::shortClock(Minutes at) const {
+    if (s.options.hours12) return format("%d:%02d%c", hour12(at), at % 60, at % DAY < DAY / 2 ? 'a' : 'p');
+    return clockText(at);
+}
 
 std::string Screen::weekday(Minutes at) const {
     int day = dateOf(at).weekday;
-    return (s.russian ? DAYS_RU : DAYS_EN)[day];
+    return (s.options.russian ? DAYS_RU : DAYS_EN)[day];
+}
+
+std::string Screen::shortWeekday(Minutes at) const {
+    // Not SHORT_EN[dateOf(at).weekday] in one go: g++ 13 miscompiles that.
+    int day = dateOf(at).weekday;
+    return (s.options.russian ? SHORT_RU : SHORT_EN)[day];
 }
 
 std::string Screen::date(Minutes at) const {
     Date d = dateOf(at);
-    return format("%d %s", d.day, (s.russian ? MONTHS_RU : MONTHS_EN)[d.month - 1]);
+    return format("%d %s", d.day, (s.options.russian ? MONTHS_RU : MONTHS_EN)[d.month - 1]);
 }
 
 // A time, with the weekday if it is not today.
 std::string Screen::when(Minutes at) const {
     if (at / DAY == now / DAY) return clockText(at);
-    // Not SHORT_EN[dateOf(at).weekday] in one go: g++ 13 miscompiles that.
-    int weekday = dateOf(at).weekday;
-    return std::string((s.russian ? SHORT_RU : SHORT_EN)[weekday]) + " " + clockText(at);
+    return shortWeekday(at) + " " + clockText(at);
 }
 
 // --- clock -----------------------------------------------------------------
@@ -180,12 +197,13 @@ static const uint8_t DIGITS[10][7] = {
     {14, 17, 17, 14, 17, 17, 14}, {14, 17, 17, 15, 1, 1, 14},
 };
 
-static bool dot(Minutes at, int column, int row) {
+static bool dot(Minutes at, bool hours12, int column, int row) {
     if (column == 12) return row == 2 || row == 4;                  // the colon
     int place = column < 12 ? column / 6 : 2 + (column - 14) / 6;
     int x = column < 12 ? column % 6 : (column - 14) % 6;
     if (column == 13 || x == 5) return false;
-    int hour = at % DAY / 60, minute = at % 60;
+    int hour = hours12 ? hour12(at) : at % DAY / 60, minute = at % 60;
+    if (hours12 && place == 0 && hour < 10) return false;           // 4:05, not 04:05
     int digit = place == 0 ? hour / 10 : place == 1 ? hour % 10 : place == 2 ? minute / 10 : minute % 10;
     return DIGITS[digit][row] >> (4 - x) & 1;
 }
@@ -195,10 +213,10 @@ Clock Screen::clock(int pitch) {
     for (int c = 0; c < 25; c++) {
         for (int r = 0; r < 7; r++) {
             int x = M + c * pitch, y = M + r * pitch;
-            if (dot(now, c, r)) fill(x, y, x + size, y + size, BLACK);
+            if (dot(now, s.options.hours12, c, r)) fill(x, y, x + size, y + size, BLACK);
         }
     }
-    return {M, M, pitch};
+    return {M, M, pitch, s.options.hours12};
 }
 
 bool Screen::clockDots(uint8_t *image, const Clock &clock, Minutes shown, Minutes other) {
@@ -207,7 +225,7 @@ bool Screen::clockDots(uint8_t *image, const Clock &clock, Minutes shown, Minute
     bool any = false;
     for (int c = 0; c < 25; c++) {
         for (int r = 0; r < 7; r++) {
-            if (!dot(shown, c, r) || dot(other, c, r)) continue;
+            if (!dot(shown, clock.hours12, c, r) || dot(other, clock.hours12, c, r)) continue;
             int x = c * clock.pitch, y = r * clock.pitch;
             fillImage(image, stride, x, y, x + size, y + size, BLACK);
             any = true;
@@ -228,9 +246,7 @@ std::vector<Screen::Block> Screen::blocks() const {
 
 // When an event ends: a time, or the weekday if that is more than a day later.
 std::string Screen::endText(const Event &e) const {
-    if (e.end - e.start <= DAY) return clockText(e.end);
-    int weekday = dateOf(e.end).weekday;
-    return (s.russian ? SHORT_RU : SHORT_EN)[weekday];
+    return e.end - e.start <= DAY ? shortClock(e.end) : shortWeekday(e.end);
 }
 
 // Rows of events from `y` down. Returns the baseline of the last row, or -1 if
@@ -241,7 +257,7 @@ std::string Screen::endText(const Event &e) const {
 int Screen::eventRows(int y, int bottom, Span c, const Events &events, bool roomy, bool live, bool paint) {
     const int step = 40, line = 32;
     const bool wide = c.x1 - c.x0 > 400;
-    const int times = wide ? 172 : 92, width = c.x1 - c.x0 - times - 4;
+    const int times = !wide ? 92 : s.options.hours12 ? 190 : 172, width = c.x1 - c.x0 - times - 4;
     for (size_t i = 0; i < events.size(); i++) {
         const Event &e = *events[i];
         bool now_ = live && !e.allDay && e.start <= now && now < e.end;
@@ -259,7 +275,7 @@ int Screen::eventRows(int y, int bottom, Span c, const Events &events, bool room
         if (paint) {
             int ink = now_ ? WHITE : BLACK, soft = now_ ? WHITE : GRAY;
             if (now_) fill(c.x0 - 8, y - 29, c.x1 + 1, below + 10, BLACK);
-            int w = text(c.x0, y, e.allDay ? t(ALL_DAY) : clockText(e.start), e.allDay ? medium24 : bold26, ink);
+            int w = text(c.x0, y, e.allDay ? t(ALL_DAY) : shortClock(e.start), e.allDay ? medium24 : bold26, ink);
             if (ends && wide) text(c.x0 + w, y, "–" + endText(e), medium24, soft);
             if (ends && !wide && second) text(c.x0, below, endText(e), medium24, soft);
             text(c.x0 + times, y, a, medium26, ink, false, width);
@@ -307,15 +323,18 @@ void Screen::calendar(int y, int bottom, Span c) {
 
 void Screen::printer(int y, int bottom, Span c) {
     const Printer &p = s.printer;
-    text(c.x0, y + 40, t(PRINTER), medium24, GRAY);
     if (p.status == Printer::FINISHED || p.status == Printer::FAILED) {
+        text(c.x0, y + 40, t(PRINTER), medium24, GRAY);
         text(c.x0, y + 80, t(p.status == Printer::FAILED ? FAILED : FINISHED), bold28);
         text(c.x0, y + 120, p.job, medium26, BLACK, false, c.x1 - c.x0);
         return;
     }
     std::string note = p.status == Printer::PAUSED ? t(PAUSED)
                      : p.doneAt == NEVER ? t(PREPARING) : format(t(DONE_AT), when(p.doneAt).c_str());
-    text(c.x1, y + 40, note, p.status == Printer::PAUSED ? bold24 : medium24, p.status == Printer::PAUSED ? BLACK : GRAY, true);
+    int room = c.x1 - c.x0 - 12;
+    room -= text(c.x1, y + 40, note, p.status == Printer::PAUSED ? bold24 : medium24, p.status == Printer::PAUSED ? BLACK : GRAY, true);
+    // "done at Wed 10:05 PM" takes the whole line.
+    if (textWidth(t(PRINTER), medium24) <= room) text(c.x0, y + 40, t(PRINTER), medium24, GRAY);
     int w = text(c.x1, y + 80, format("%d%%", p.percent), bold28, BLACK, true);
     text(c.x0, y + 80, p.job.empty() ? t(PRINTER) : p.job, medium26, BLACK, false, c.x1 - c.x0 - w - 16);
     bar(c.x0, y + 96, c.x1, p.percent);
@@ -466,7 +485,7 @@ bool Screen::has(Page page) const {
 Clock Screen::draw(Page page) {
     memset(px, 0xFF, FRAME_BYTES);
     pageDots(page);
-    Clock none{0, 0, 0};
+    Clock none{0, 0, 0, false};
     switch (page) {
         case PAGE_CALENDAR: return calendarPage(), none;
         case PAGE_PRINTER: return printerPage(), none;
@@ -485,14 +504,19 @@ Clock Screen::mainPage() {
         Clock face = clock(36);
         int x = M + text(M, 346, weekday(now) + ", " + date(now), bold44);
         // Several mailboxes do not fit beside the date.
-        if (newMail().size() < 2) mailLine(346, {x + 40, W - M}, false);
+        if (s.options.hours12) text(W - M, 346, half(now), bold44, BLACK, true);
+        if (newMail().size() < 2 && !s.options.hours12) mailLine(346, {x + 40, W - M}, false);
         else mailLine(406, {M, W - M}, true);
         return face;
     }
 
     Clock face = clock(26);
     const Span side{M + 25 * 26 + 28, W - M};
-    text(side.x0, 56, weekday(now), bold32, BLACK, false, side.x1 - side.x0);
+    int room = side.x1 - side.x0;
+    if (s.options.hours12) room -= text(side.x1, 56, half(now), medium26, BLACK, true) + 10;
+    std::string day = weekday(now);
+    if (textWidth(day, bold32) > room) day = shortWeekday(now);
+    text(side.x0, 56, day, bold32);
     text(side.x0, 96, date(now), medium32, BLACK, false, side.x1 - side.x0);
     mailColumn(142, side);
 

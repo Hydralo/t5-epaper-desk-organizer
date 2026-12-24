@@ -38,10 +38,10 @@ int offsetAt(const char *zone, uint32_t utc) {
     return offset;
 }
 
-static int parseClock(const char *text) {
+int parseClock(const char *text) {
     int hour, minute;
     if (!text || sscanf(text, "%2d:%2d", &hour, &minute) != 2) return -1;
-    return (hour * 60 + minute) % DAY;
+    return hour < 0 || hour > 23 || minute < 0 || minute > 59 ? -1 : hour * 60 + minute;
 }
 
 static std::string str(JsonVariantConst v) {
@@ -49,8 +49,8 @@ static std::string str(JsonVariantConst v) {
     return s ? s : "";
 }
 
-bool State::isNight(Minutes now) const {
-    if (nightStart < 0 || nightEnd < 0 || nightStart == nightEnd) return false;
+bool Options::isNight(Minutes now) const {
+    if (nightStart == nightEnd) return false;
     int t = now % DAY;
     return nightStart < nightEnd ? t >= nightStart && t < nightEnd : t >= nightStart || t < nightEnd;
 }
@@ -88,17 +88,23 @@ bool parseState(const char *json, State &out) {
     if (deserializeJson(doc, json) || !doc.is<JsonObject>()) return false;
     JsonVariantConst a = doc.as<JsonVariantConst>();
     if (a["attributes"].is<JsonObjectConst>()) a = a["attributes"];
+    const Options options = out.options;
     out = State();
+    out.options = options;
 
     for (JsonVariantConst e : a["errors"].as<JsonArrayConst>()) {
         std::string name = str(e);
-        if (name == "printer") out.printerError = true;
-        if (name == "calendar") out.calendarError = true;
-        if (name == "mail") out.mailError = true;
+        if (name == "printer") out.printerError = options.printer;
+        if (name == "calendar") out.calendarError = options.calendar;
+        if (name == "mail") out.mailError = options.mail;
         if (name == "claude") out.claudeError = true;
     }
 
-    JsonVariantConst p = a["printer"];
+    JsonVariantConst p, calendar, mail, claude = a["claude"];
+    if (options.printer) p = a["printer"];
+    if (options.calendar) calendar = a["calendar"];
+    if (options.mail) mail = a["mail"];
+
     std::string status = str(p["status"]);
     out.printer.status = status == "printing" ? Printer::PRINTING : status == "paused" ? Printer::PAUSED
                        : status == "finished" ? Printer::FINISHED : status == "failed" ? Printer::FAILED : Printer::NONE;
@@ -115,7 +121,7 @@ bool parseState(const char *json, State &out) {
         if (!ams.slots.empty()) out.printer.ams.push_back(ams);
     }
 
-    for (JsonVariantConst e : a["calendar"].as<JsonArrayConst>()) {
+    for (JsonVariantConst e : calendar.as<JsonArrayConst>()) {
         const char *start = e["start"];
         // Home Assistant marks a whole-day event by leaving out the time.
         bool allDay = e["all_day"] | (start && !strchr(start, 'T'));
@@ -123,11 +129,11 @@ bool parseState(const char *json, State &out) {
         if (event.start != NEVER && event.end != NEVER) out.calendar.push_back(event);
     }
 
-    for (JsonVariantConst m : a["mail"]["accounts"].as<JsonArrayConst>()) {
+    for (JsonVariantConst m : mail["accounts"].as<JsonArrayConst>()) {
         out.mail.push_back({str(m["name"]), m["unread"].isNull() ? -1 : m["unread"].as<int>()});
     }
 
-    JsonVariantConst claude = a["claude"], limits = claude["limits"], attention = claude["attention"];
+    JsonVariantConst limits = claude["limits"], attention = claude["attention"];
     out.hasLimits = limits.is<JsonObjectConst>();
     out.session = limit(limits["session"]);
     out.week = limit(limits["week"]);
@@ -136,11 +142,6 @@ bool parseState(const char *json, State &out) {
     out.waitingMessage = str(attention["message"]);
     out.waitingSince = parseTime(attention["since"]);
 
-    out.russian = str(a["lang"]) == "ru";
-    out.refreshMinutes = a["refresh_minutes"] | 10;
-    if (out.refreshMinutes < 1 || out.refreshMinutes > 240) out.refreshMinutes = 10;
-    out.nightStart = parseClock(a["night"][0]);
-    out.nightEnd = parseClock(a["night"][1]);
     out.ready = str(doc["state"]) == "ok";
     return true;
 }

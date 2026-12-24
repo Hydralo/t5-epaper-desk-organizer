@@ -1,6 +1,7 @@
 #include "settings.h"
 
 #include <Preferences.h>
+#include <nvs_flash.h>
 
 Settings loadSettings() {
     Settings s;
@@ -11,7 +12,17 @@ Settings loadSettings() {
         s.server = p.getString("server");
         s.token = p.getString("token");
         s.zone = p.getString("zone");
+        s.city = p.getString("city");
         s.rotated = p.getBool("rotated");
+        Options &o = s.options;
+        o.russian = p.getBool("russian", o.russian);
+        o.hours12 = p.getBool("hours12", o.hours12);
+        o.refreshMinutes = p.getInt("refresh", o.refreshMinutes);
+        o.nightStart = p.getInt("night_from", o.nightStart);
+        o.nightEnd = p.getInt("night_to", o.nightEnd);
+        o.calendar = p.getBool("calendar", o.calendar);
+        o.printer = p.getBool("printer", o.printer);
+        o.mail = p.getBool("mail", o.mail);
         p.end();
     }
     return s;
@@ -25,6 +36,23 @@ void saveSettings(const Settings &s) {
     p.putString("server", s.server);
     p.putString("token", s.token);
     p.putString("zone", s.zone);
+    p.putString("city", s.city);
     p.putBool("rotated", s.rotated);
+    const Options &o = s.options;
+    p.putBool("russian", o.russian);
+    p.putBool("hours12", o.hours12);
+    p.putInt("refresh", o.refreshMinutes);
+    p.putInt("night_from", o.nightStart);
+    p.putInt("night_to", o.nightEnd);
+    p.putBool("calendar", o.calendar);
+    p.putBool("printer", o.printer);
+    p.putBool("mail", o.mail);
     p.end();
+}
+
+// Removing the keys would only mark them as deleted: the password and the token
+// could still be read from the flash.
+void eraseSettings() {
+    nvs_flash_deinit();
+    nvs_flash_erase();
 }

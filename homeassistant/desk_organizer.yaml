@@ -8,12 +8,6 @@ template:
         icon: mdi:tablet-dashboard
         state: ok
         attributes:
-          # --- settings -------------------------------------------------------
-          lang: en                              # or ru
-          refresh_minutes: "{{ 10 }}"           # full redraw; the clock moves every minute anyway
-          night: "{{ ['23:00', '07:00'] }}"     # no updates then; {{ none }} for none
-          # --------------------------------------------------------------------
-
           # ha-bambulab, https://github.com/greghesp/ha-bambulab. A printer can
           # have any name, so its sensor is recognised by its list of states.
           # `status` is none when nothing is printed; the spools are sent anyway.

@@ -9,8 +9,7 @@ static int failed = 0;
 
 static uint8_t frame[FRAME_BYTES], other[FRAME_BYTES];
 
-static const char DATA[] = R"({"state":"ok","attributes":{"refresh_minutes":10,"night":["23:00","07:00"],
-    "lang":"ru","errors":["mail"],"printer":{"status":"printing","percent":71,"done_at":"2026-12-22T16:05:00-05:00"},
+static const char DATA[] = R"({"state":"ok","attributes":{"errors":["mail"],"printer":{"status":"printing","percent":71,"done_at":"2026-12-22T16:05:00-05:00"},
     "claude":{"limits":null,"attention":null},"mail":{"accounts":[{"name":"A","unread":null}]},
     "calendar":[{"start":"2026-12-22","end":"2026-12-23","title":"День"},
                 {"start":"2026-12-22T09:00:00-05:00","end":"2026-12-22T10:00:00-05:00","title":"Past"}]}})";
@@ -26,7 +25,7 @@ static void testState() {
     State s;
     CHECK(!parseState("<html>", s) && !parseState("[]", s) && !parseState("", s));
     CHECK(parseState(R"({"state":"unavailable","attributes":{}})", s) && !s.ready);
-    CHECK(parseState(DATA, s) && s.ready && s.russian && s.mailError && !s.printerError);
+    CHECK(parseState(DATA, s) && s.ready && s.mailError && !s.printerError);
     CHECK(s.printer.doneAt == at("2026-12-22T16:05") && s.mail[0].unread == -1 && !s.hasLimits && !s.waiting);
     CHECK(s.calendar.size() == 2 && s.calendar[0].allDay && !s.calendar[1].allDay);
     CHECK(at("unknown") == NEVER && at("") == NEVER && parseTime(nullptr) == NEVER && at("2026-13-01") == NEVER);
@@ -37,7 +36,17 @@ static void testState() {
         CHECK(parseTime(iso) == day);
     }
     CHECK(dateOf(at("2026-12-24")).weekday == 3);
-    CHECK(s.isNight(at("2026-12-22T23:00")) && s.isNight(at("2026-12-22T06:59")) && !s.isNight(at("2026-12-22T07:00")));
+    Options o;
+    CHECK(o.isNight(at("2026-12-22T23:00")) && o.isNight(at("2026-12-22T06:59")) && !o.isNight(at("2026-12-22T07:00")));
+    o.nightEnd = o.nightStart;
+    CHECK(!o.isNight(at("2026-12-22T23:00")));
+    CHECK(parseClock("23:05") == 23 * 60 + 5 && parseClock("24:00") == -1 && parseClock("") == -1);
+
+    // Blocks that are switched off leave nothing behind, not even their errors.
+    State off;
+    off.options.printer = off.options.calendar = off.options.mail = false;
+    CHECK(parseState(DATA, off) && !off.options.printer && off.printer.status == Printer::NONE);
+    CHECK(off.calendar.empty() && off.mail.empty() && !off.mailError);
 }
 
 // Any number of units and slots must stay inside the frame (run with -fsanitize=address).
@@ -70,20 +79,23 @@ static void testSpools() {
 
 // Moving the dots must give the same digits as drawing the page again.
 static void testClock() {
-    State s;
-    for (Minutes t = at("2026-12-22T00:00"); t < at("2026-12-23T00:00"); t++) {
-        Clock c = Screen(frame, s, t).draw(PAGE_MAIN);
-        Screen(other, s, t + 1).draw(PAGE_MAIN);
-        std::vector<uint8_t> off(c.width() / 2 * c.height()), on(off.size());
-        Screen::clockDots(off.data(), c, t, t + 1);
-        Screen::clockDots(on.data(), c, t + 1, t);
-        for (int y = 0; y < c.height(); y++) {
-            uint8_t *row = frame + (c.y + y) * W / 2 + c.x / 2;
-            for (int x = 0; x < c.width() / 2; x++) {
-                int i = y * c.width() / 2 + x;
-                row[x] = (row[x] | (uint8_t)~off[i]) & on[i];
+    for (bool hours12 : {false, true}) {
+        State s;
+        s.options.hours12 = hours12;
+        for (Minutes t = at("2026-12-22T00:00"); t < at("2026-12-23T00:00"); t++) {
+            Clock c = Screen(frame, s, t).draw(PAGE_MAIN);
+            Screen(other, s, t + 1).draw(PAGE_MAIN);
+            std::vector<uint8_t> off(c.width() / 2 * c.height()), on(off.size());
+            Screen::clockDots(off.data(), c, t, t + 1);
+            Screen::clockDots(on.data(), c, t + 1, t);
+            for (int y = 0; y < c.height(); y++) {
+                uint8_t *row = frame + (c.y + y) * W / 2 + c.x / 2;
+                for (int x = 0; x < c.width() / 2; x++) {
+                    int i = y * c.width() / 2 + x;
+                    row[x] = (row[x] | (uint8_t)~off[i]) & on[i];
+                }
+                CHECK(!memcmp(row, other + (row - frame), c.width() / 2));
             }
-            CHECK(!memcmp(row, other + (row - frame), c.width() / 2));
         }
     }
 }
@@ -124,6 +136,13 @@ static void testSchedule() {
     Count day = run(p, s, at("2026-12-22T07:00"), at("2026-12-23T07:00"), true);
     CHECK(day.fetches == 16 * 6 && day.wakes == DAY && day.full < 16 * 6 + 10);
     CHECK(p.fetchAt == at("2026-12-23T07:00"));
+
+    // AM turns into PM at noon, whatever the refresh rate.
+    State usa = s;
+    usa.options.hours12 = true;
+    Schedule noon;
+    noon.drawn(at("2026-12-22T11:59"), Clock{0, 0, 1, true});
+    CHECK(noon.toDraw(usa, at("2026-12-22T12:00")) == Schedule::ALL && noon.toDraw(s, at("2026-12-22T12:00")) == Schedule::CLOCK);
 
     run(p, s, at("2026-12-23T07:00"), at("2026-12-23T10:00"), false);
     CHECK(p.failures > 8);

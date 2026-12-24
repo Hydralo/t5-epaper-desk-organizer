@@ -1,0 +1,94 @@
+#pragma once
+
+// The settings page. {{names}} are filled in by setup_portal.cpp. The phone has
+// no internet while it is open, so everything has to be in here.
+static constexpr char SETUP_PAGE[] = R"HTML(<!doctype html><html lang=en><meta charset=utf-8><meta name=viewport content="width=device-width">
+<title>Desk organizer</title>
+<style>
+:root{color-scheme:light dark;--ink:#111;--paper:#fff;--soft:#666;--line:#bbb}
+@media(prefers-color-scheme:dark){:root{--ink:#eee;--paper:#161616;--soft:#a0a0a0;--line:#555}}
+body{font:17px/1.4 system-ui,sans-serif;color:var(--ink);background:var(--paper);max-width:420px;margin:0 auto;padding:24px 20px 40px}
+h1{font-size:28px;line-height:1.2;margin:0 0 8px}
+fieldset{border:0;border-top:2px solid var(--ink);margin:32px 0 0;padding:0;min-width:0}
+legend{font-weight:700;font-size:20px;padding:0 10px 0 0}
+label{display:block;margin:14px 0 0}
+input,select,button{font:inherit;color:inherit;background:var(--paper);width:100%;box-sizing:border-box;min-height:46px;margin-top:4px;padding:8px 12px;border:1px solid var(--line);border-radius:4px}
+:focus-visible{outline:3px solid var(--ink);outline-offset:2px}
+.check{display:flex;align-items:center;gap:12px;min-height:44px;margin:0}
+.check input{width:22px;height:22px;min-height:0;margin:0;accent-color:var(--ink)}
+.two{display:grid;grid-template-columns:1fr 1fr;gap:12px}
+.two[hidden]{display:none}
+.two label{margin:0}
+small{display:block;color:var(--soft);font-size:15px;margin-top:4px}
+button{background:var(--ink);color:var(--paper);border:0;font-weight:700;margin-top:32px;min-height:52px}
+button.plain{background:none;color:inherit;border:1px solid var(--line);font-weight:400;min-height:46px;margin-top:12px}
+.last{border-top:1px solid var(--line);margin-top:8px;padding-top:8px}
+</style>
+<h1>Desk organizer</h1>
+{{error}}
+<form method=post action=/save>
+<fieldset><legend>Wi-Fi</legend>
+<label>Network (2.4 GHz)<input name=ssid list=networks required autocapitalize=none autocorrect=off maxlength=32 value="{{ssid}}"></label>
+<datalist id=networks>{{networks}}</datalist>
+<label>Password<input name=password id=password type=password autocomplete=off maxlength=63 placeholder="{{password}}"></label>
+<label class=check><input type=checkbox onclick="password.type=this.checked?'text':'password'">Show password</label>
+</fieldset>
+<fieldset><legend>Home Assistant</legend>
+<small>Optional. Without it the screen shows only the clock.</small>
+<label>Address<input name=server type=url autocapitalize=none autocorrect=off placeholder="http://192.168.1.10:8123" value="{{server}}"></label>
+<label>Token<input name=token type=password autocomplete=off maxlength=1000 placeholder="{{token}}"></label>
+</fieldset>
+<fieldset><legend>Time</legend>
+<label>Time zone<select name=city id=city data-saved="{{city}}"><option value="">Same as this phone</select></label>
+<input type=hidden name=zone id=zone value="{{zone}}">
+<label>Clock<select name=hours><option value=24>24 hours, 16:05<option value=12{{hours12}}>12 hours, 4:05 PM</select></label>
+</fieldset>
+<fieldset><legend>Updates</legend>
+<label>Get new data every<select name=refresh>{{refresh}}</select></label>
+<small>Less often saves the battery. The clock moves every minute anyway.</small>
+<label class=check style="margin-top:10px"><input type=checkbox name=night{{night}} onclick="between.hidden=!this.checked">No updates at night</label>
+<div class=two id=between{{day}}><label>From<input name=from type=time value={{from}}></label><label>To<input name=to type=time value={{to}}></label></div>
+</fieldset>
+<fieldset><legend>Screen</legend>
+<label>Language<select name=lang><option value=en>English<option value=ru{{russian}}>Русский</select></label>
+<div style="margin-top:14px">Blocks. Empty ones hide by themselves.</div>
+<label class=check><input type=checkbox name=calendar{{calendar}}>Calendar</label>
+<label class=check><input type=checkbox name=printer{{printer}}>Printer</label>
+<label class=check><input type=checkbox name=mail{{mail}}>Mail</label>
+<label class="check last"><input type=checkbox name=rotated{{rotated}}>Turn the picture upside down</label>
+</fieldset>
+<button>Save and restart</button>
+</form>
+<form method=post action=/update enctype=multipart/form-data>
+<fieldset><legend>Update</legend>
+<small>Version {{version}}. The settings stay. If the file cannot be chosen here, open http://{{address}} in the browser of the phone.</small>
+<label>Firmware file, firmware.bin<input name=file type=file accept=.bin required></label>
+<button class=plain>Install</button>
+</fieldset>
+</form>
+<form method=post action=/erase><button class=plain style="margin-top:32px">Erase everything…</button></form>
+<script>
+// The board knows no time zones. It gets the offset from UTC in minutes and every
+// change of it for 15 years: "-300 1773039600:-240 ...".
+function changes(name){
+  const H=36e5,f=new Intl.DateTimeFormat('sv-SE',{timeZone:name,dateStyle:'short',timeStyle:'medium'})
+  const offset=t=>(Date.parse(f.format(t).replace(' ','T')+'Z')-t)/6e4
+  let t=Math.floor(Date.now()/H)*H,last=offset(t),out=''+last
+  for(const end=t+15*8766*H;t<end;t+=24*H)if(offset(t+24*H)!=last){
+    let u=t
+    while(offset(u)==last)u+=H/4
+    last=offset(u)
+    out+=' '+u/1000+':'+last
+  }
+  return out
+}
+const phone=Intl.DateTimeFormat().resolvedOptions().timeZone
+city.options[0].text='Same as this phone: '+phone.split('/').pop().replace(/_/g,' ')
+for(const z of Intl.supportedValuesOf?Intl.supportedValuesOf('timeZone'):[])city.add(new Option(z.replace(/_/g,' '),z))
+if(city.dataset.saved){
+  if(![...city.options].some(o=>o.value==city.dataset.saved))city.add(new Option(city.dataset.saved,city.dataset.saved))
+  city.value=city.dataset.saved
+}
+(city.onchange=()=>zone.value=changes(city.value||phone))()
+</script>
+)HTML";

@@ -3,7 +3,8 @@ __pycache__/
 .pio/
 .vscode/
 .DS_Store
-.env
-out/
 secrets.h
-data/
+firmware/preview
+firmware/test
+*.pgm
+.env

@@ -11,7 +11,7 @@ struct Schedule {
     // What is on the screen now.
     Minutes drawnAt = NEVER;                // whole screen
     Minutes clockAt = NEVER;                // the digits
-    Clock clock{0, 0, 0};
+    Clock clock{0, 0, 0, false};
     Page drawnPage = PAGE_MAIN;
 
     enum Draw { NOTHING, CLOCK, ALL };

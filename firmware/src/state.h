@@ -50,6 +50,17 @@ struct Printer {
 };
 
 // Everything the board knows, filled from the attributes of one sensor.
+// What the owner chose on the settings page.
+struct Options {
+    bool russian = false;
+    bool hours12 = false;                   // 4:05 PM instead of 16:05
+    int refreshMinutes = 10;
+    int nightStart = 23 * 60, nightEnd = 7 * 60;    // minutes of the day, equal: no pause
+    bool calendar = true, printer = true, mail = true;   // blocks to show
+
+    bool isNight(Minutes now) const;
+};
+
 struct State {
     Printer printer;
     std::vector<Event> calendar;
@@ -64,19 +75,19 @@ struct State {
     bool printerError = false, calendarError = false, mailError = false, claudeError = false;
 
     bool ready = false;             // Home Assistant has filled the sensor
-    bool russian = false;
-    int refreshMinutes = 10;
-    int nightStart = -1, nightEnd = -1;     // minutes of the day, -1: no pause
-
-    bool isNight(Minutes now) const;
+    Options options;                // not from Home Assistant: parseState() keeps them
 };
 
 // `json` is an entity from /api/states/<entity_id>, or only its attributes.
+// Blocks that are switched off in out.options are left out.
 // Returns false if it is not JSON or has the wrong shape.
 bool parseState(const char *json, State &out);
 
 // "2026-12-22T14:20..." or "2026-12-22"; NEVER if it is something else.
 Minutes parseTime(const char *iso);
+
+// "23:05" in minutes; -1 if it is something else.
+int parseClock(const char *text);
 
 // Minutes to add to UTC. `zone` lists when the offset changes, as the setup page
 // writes it: "-300 1773039600:-240 1793599200:-300". Empty means UTC.

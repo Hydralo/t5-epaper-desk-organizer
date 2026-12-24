@@ -3,7 +3,7 @@
 static constexpr int PAGE_MINUTES = 3;
 
 static Minutes nightEnds(const State &s, Minutes now) {
-    Minutes end = now / DAY * DAY + s.nightEnd;
+    Minutes end = now / DAY * DAY + s.options.nightEnd;
     return end > now ? end : end + DAY;
 }
 
@@ -17,9 +17,9 @@ void Schedule::fetched(const State &s, Minutes now, bool ok, bool homeAssistant)
     failures = ok ? 0 : failures + 1;
     if (!ok) fetchAt = now + (failures == 1 ? 2 : failures < 8 ? 10 : 60);
     else if (!homeAssistant) fetchAt = now + DAY;   // only to set the clock
-    else fetchAt = now + s.refreshMinutes;
+    else fetchAt = now + s.options.refreshMinutes;
     // At night the radio is off, but the clock goes on.
-    if (homeAssistant && s.isNight(fetchAt)) fetchAt = nightEnds(s, fetchAt);
+    if (homeAssistant && s.options.isNight(fetchAt)) fetchAt = nightEnds(s, fetchAt);
 }
 
 // The next page that has something to show; with none, asks for fresh data.
@@ -38,10 +38,12 @@ void Schedule::turnPage(const Screen &screen, Minutes now) {
 Schedule::Draw Schedule::toDraw(const State &s, Minutes now) const {
     if (drawnAt == NEVER || page != drawnPage || drawnAt > now) return ALL;
     if (page != PAGE_MAIN) return NOTHING;
-    // Even without new data: events end, the date changes, and a full redraw
+    // Even without new data: events end, and a full redraw
     // cleans up what the partial ones leave behind. It blinks, so rarely at night.
-    int every = s.isNight(now) ? 60 : s.refreshMinutes;
-    if (now - drawnAt >= every || now / DAY != drawnAt / DAY) return ALL;
+    int every = s.options.isNight(now) ? 60 : s.options.refreshMinutes;
+    // The date changes at midnight, and AM to PM at noon.
+    int day = s.options.hours12 ? DAY / 2 : DAY;
+    if (now - drawnAt >= every || now / day != drawnAt / day) return ALL;
     return now != clockAt ? CLOCK : NOTHING;
 }
 

@@ -1,0 +1,101 @@
+{
+  "now": "2026-12-22T14:20:00",
+  "mail": {
+    "accounts": [
+      {
+        "name": "Personal",
+        "unread": 3
+      },
+      {
+        "name": "Work",
+        "unread": 12
+      }
+    ]
+  },
+  "battery": 78,
+  "printer": {
+    "status": "printing",
+    "job": "enclosure_front_v2",
+    "percent": 71,
+    "done_at": "2026-12-22T16:05:00",
+    "layer": 113,
+    "layers": 201,
+    "nozzle": 220,
+    "bed": 55,
+    "chamber": 38,
+    "ams": [
+      {
+        "name": "AMS 2 Pro",
+        "humidity": 18,
+        "temperature": 29,
+        "drying": 0,
+        "slots": [
+          {
+            "type": "PLA",
+            "color": "F5F5F0",
+            "name": "Jade White",
+            "remain": 83,
+            "grams": 830,
+            "active": true
+          },
+          {
+            "type": "PETG",
+            "color": "101010",
+            "name": "Black",
+            "remain": 41,
+            "grams": 410
+          },
+          {
+            "type": "PLA",
+            "color": "C12E1F",
+            "name": "Red"
+          },
+          {}
+        ]
+      }
+    ]
+  },
+  "calendar": [
+    {
+      "start": "2026-12-22T09:00:00",
+      "end": "2026-12-22T09:30:00",
+      "title": "Morning standup"
+    },
+    {
+      "start": "2026-12-22T14:00:00",
+      "end": "2026-12-22T15:00:00",
+      "title": "Design review: enclosure and stand"
+    },
+    {
+      "start": "2026-12-22T16:30:00",
+      "end": "2026-12-22T17:00:00",
+      "title": "Dentist"
+    },
+    {
+      "start": "2026-12-22T19:00:00",
+      "end": "2026-12-22T21:00:00",
+      "title": "Dinner with Anna"
+    },
+    {
+      "start": "2026-12-23T00:00:00",
+      "end": "2026-12-24T00:00:00",
+      "title": "Filament delivery",
+      "all_day": true
+    },
+    {
+      "start": "2026-12-23T10:00:00",
+      "end": "2026-12-23T11:00:00",
+      "title": "Team call"
+    },
+    {
+      "start": "2026-12-23T13:00:00",
+      "end": "2026-12-23T14:00:00",
+      "title": "Lunch"
+    },
+    {
+      "start": "2026-12-23T18:00:00",
+      "end": "2026-12-23T19:00:00",
+      "title": "Gym"
+    }
+  ]
+}

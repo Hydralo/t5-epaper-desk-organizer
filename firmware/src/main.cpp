@@ -164,6 +164,7 @@ static String download() {
     if (code != HTTP_CODE_OK) return "Home Assistant error " + String(code);
     if (body.length() > MAX_DATA) return "Too much data: " + String(body.length()) + " bytes";
     State fresh;
+    fresh.options = settings.options;
     if (!parseState(body.c_str(), fresh)) return "Home Assistant sent no JSON";
     if (!fresh.ready) return String(SENSOR) + " is not ready yet";
 
@@ -346,6 +347,7 @@ void setup() {
     log_i("wake cause %d, reset reason %d", (int)cause, (int)esp_rom_get_reset_reason(0));
     settings = loadSettings();
     Board::rotated = settings.rotated;
+    state.options = settings.options;
     if (!Board::frame()) Board::sleep(3600);
     checkBattery();
     bool pressed = cause == ESP_SLEEP_WAKEUP_EXT1;      // so the press began before millis() did

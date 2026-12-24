@@ -1,20 +1,18 @@
 #include "setup_portal.h"
 
 #include <DNSServer.h>
+#include <Update.h>
 #include <WebServer.h>
 #include <WiFi.h>
+#include <esp_app_format.h>
 #include <qrcode.h>
 
 #include "board.h"
+#include "setup_page.h"
 
 static constexpr char NETWORK[] = "Desk-Organizer";
 static constexpr uint32_t TIMEOUT_MS = 10 * 60 * 1000;
-
-// The phone knows its time zone: note every change of the offset for 15 years.
-static constexpr char ZONE_SCRIPT[] = R"(<script>{
-let H=36e5,o=t=>-new Date(t).getTimezoneOffset(),t=Math.floor(Date.now()/H)*H,p=o(t),s=''+p;
-for(let e=t+15*8766*H;t<e;t+=24*H)if(o(t+24*H)!=p){let u=t;while(o(u)==p)u+=H/4;p=o(u);s+=' '+u/1000+':'+p}
-z.value=s}</script>)";
+static constexpr int REFRESH_CHOICES[] = {5, 10, 15, 30, 60};        // minutes
 
 static String escape(String s) {
     s.replace("&", "&amp;");
@@ -23,26 +21,147 @@ static String escape(String s) {
     return s;
 }
 
+static String clockValue(int minutes) {
+    char text[12];
+    snprintf(text, sizeof(text), "%02d:%02d", minutes / 60 % 24, minutes % 60);
+    return text;
+}
+
+// The value of a {{name}} in setup_page.h.
+static String value(const String &name, const Settings &s, const String &networks, const String &error) {
+    const Options &o = s.options;
+    const bool night = o.nightStart != o.nightEnd;
+    auto checked = [](bool on) { return on ? " checked" : ""; };
+    auto selected = [](bool on) { return on ? " selected" : ""; };
+    auto saved = [](const String &secret) { return secret.isEmpty() ? "" : "saved, leave empty to keep"; };
+    if (name == "error") return error.isEmpty() ? "" : "<p role=alert><b>" + escape(error) + "</b></p>";
+    if (name == "networks") return networks;
+    if (name == "ssid") return escape(s.ssid);
+    if (name == "password") return saved(s.password);
+    if (name == "server") return escape(s.server);
+    if (name == "token") return saved(s.token);
+    if (name == "city") return escape(s.city);
+    if (name == "zone") return escape(s.zone);
+    if (name == "hours12") return selected(o.hours12);
+    if (name == "russian") return selected(o.russian);
+    if (name == "night") return checked(night);
+    if (name == "day") return night ? "" : " hidden";
+    if (name == "from") return clockValue(night ? o.nightStart : Options().nightStart);
+    if (name == "to") return clockValue(night ? o.nightEnd : Options().nightEnd);
+    if (name == "calendar") return checked(o.calendar);
+    if (name == "printer") return checked(o.printer);
+    if (name == "mail") return checked(o.mail);
+    if (name == "rotated") return checked(s.rotated);
+    if (name == "version") return VERSION;
+    if (name == "address") return WiFi.softAPIP().toString();
+    if (name == "refresh") {
+        String options;
+        for (int minutes : REFRESH_CHOICES) {
+            options += "<option value=" + String(minutes) + selected(minutes == o.refreshMinutes) + ">" + minutes + " minutes";
+        }
+        return options;
+    }
+    log_e("no value for %s", name.c_str());
+    return "";
+}
+
 static String page(const Settings &s, const String &networks, const String &error) {
-    return String("<!doctype html><meta charset=utf-8><meta name=viewport content='width=device-width'>"
-                  "<title>Desk organizer</title><style>body{font:17px system-ui;max-width:420px;margin:24px auto;"
-                  "padding:0 16px}label{display:block;margin:16px 0}input,button{font:inherit;width:100%;padding:10px;"
-                  "box-sizing:border-box}</style><h1>Desk organizer</h1>") +
-           (error.isEmpty() ? "" : "<p><b>" + escape(error) + "</b></p>") +
-           "<form method=post action=/save>"
-           "<label>Wi-Fi name (2.4 GHz)<input name=ssid list=n required autocapitalize=none autocorrect=off maxlength=32 value=\"" + escape(s.ssid) + "\"></label>"
-           "<datalist id=n>" + networks + "</datalist>"
-           "<label>Wi-Fi password<input name=password id=p type=password autocomplete=off maxlength=63 placeholder=\"" +
-           (s.password.isEmpty() ? "" : "leave empty to keep the saved one") + "\"></label>"
-           "<label><input type=checkbox style='width:auto' onclick=\"p.type=this.checked?'text':'password'\"> show password</label>"
-           "<p>Home Assistant is optional: without it the screen shows only the clock.</p>"
-           "<label>Home Assistant address<input name=server type=url autocapitalize=none autocorrect=off placeholder=\"http://192.168.1.10:8123\" value=\"" +
-           escape(s.server) + "\"></label>"
-           "<label>Home Assistant token<input name=token type=password autocomplete=off maxlength=1000 placeholder=\"" +
-           (s.token.isEmpty() ? "" : "leave empty to keep the saved one") + "\"></label>"
-           "<label><input type=checkbox name=rotated style='width:auto'" + (s.rotated ? " checked" : "") +
-           "> turn the picture upside down</label><input type=hidden name=zone id=z value=\"" + escape(s.zone) +
-           "\"><button>Save</button></form>" + ZONE_SCRIPT;
+    String out;
+    out.reserve(sizeof(SETUP_PAGE) + 2000);
+    const char *at = SETUP_PAGE;
+    while (const char *open = strstr(at, "{{")) {
+        const char *close = strstr(open, "}}");
+        out.concat(at, open - at);
+        String name;
+        name.concat(open + 2, close - open - 2);
+        out += value(name, s, networks, error);
+        at = close + 2;
+    }
+    return out + at;
+}
+
+static String note(const String &text) {
+    return "<!doctype html><meta charset=utf-8><meta name=viewport content='width=device-width'>"
+           "<title>Desk organizer</title><style>:root{color-scheme:light dark}body{font:17px/1.4 system-ui;"
+           "max-width:420px;margin:24px auto;padding:0 20px}button{font:inherit;padding:12px 20px}</style>" + text;
+}
+
+// Reads the form. What was left empty comes from `current`; returns what is wrong.
+static String readForm(WebServer &web, const Settings &current, Settings &s) {
+    s.ssid = web.arg("ssid");
+    s.password = web.arg("password");
+    s.server = web.arg("server");
+    s.token = web.arg("token");
+    s.zone = web.arg("zone");
+    s.city = web.arg("city");
+    s.rotated = web.hasArg("rotated");
+    s.server.trim();
+    s.token.trim();
+    s.server.toLowerCase();
+    while (s.server.endsWith("/")) s.server.remove(s.server.length() - 1);
+    if (s.password.isEmpty() && s.ssid == current.ssid) s.password = current.password;
+    // Only for the same address: another one must not get the saved token.
+    if (s.token.isEmpty() && s.server == current.server) s.token = current.token;
+
+    Options &o = s.options;
+    o.russian = web.arg("lang") == "ru";
+    o.hours12 = web.arg("hours") == "12";
+    for (int minutes : REFRESH_CHOICES) {
+        if (web.arg("refresh").toInt() == minutes) o.refreshMinutes = minutes;
+    }
+    o.calendar = web.hasArg("calendar");
+    o.printer = web.hasArg("printer");
+    o.mail = web.hasArg("mail");
+    o.nightStart = o.nightEnd = 0;
+    if (web.hasArg("night")) {
+        o.nightStart = parseClock(web.arg("from").c_str());
+        o.nightEnd = parseClock(web.arg("to").c_str());
+        if (o.nightStart < 0 || o.nightEnd < 0) {
+            o = Options();
+            return "Enter when the night begins and ends";
+        }
+    }
+
+    if (s.ssid.isEmpty()) return "Enter the Wi-Fi name";
+    if (s.zone.isEmpty()) return "Open this page in a browser with JavaScript: it sets the time zone";
+    if (!s.server.isEmpty() && !s.server.startsWith("http://")) return "The address must start with http://";
+    if (s.token.isEmpty() && !s.server.isEmpty() && !current.token.isEmpty()) {
+        return "The address is new: enter the token again, or clear the address to go without Home Assistant";
+    }
+    return "";
+}
+
+// Writes a new firmware beside the running one, piece by piece. The board
+// changes over only after the whole file has been checked.
+static void receiveFirmware(HTTPUpload &upload, String &error) {
+    switch (upload.status) {
+        case UPLOAD_FILE_START:
+            Update.abort();                         // of an earlier try that failed
+            error = "";
+            break;
+        case UPLOAD_FILE_WRITE: {
+            if (!error.isEmpty()) return;
+            if (upload.totalSize == 0) {
+                // The files for a cable also hold a boot loader, and would be accepted without this check.
+                const size_t at = sizeof(esp_image_header_t) + sizeof(esp_image_segment_header_t);
+                uint32_t magic = 0;
+                if (upload.currentSize >= at + sizeof(magic)) memcpy(&magic, upload.buf + at, sizeof(magic));
+                if (magic != ESP_APP_DESC_MAGIC_WORD) {
+                    error = "This is not an update for the board: choose firmware.bin";
+                    return;
+                }
+                if (!Update.begin(UPDATE_SIZE_UNKNOWN)) error = Update.errorString();
+            }
+            if (error.isEmpty() && Update.write(upload.buf, upload.currentSize) != upload.currentSize) error = Update.errorString();
+            break;
+        }
+        case UPLOAD_FILE_END:
+            if (error.isEmpty() && !Update.end(true)) error = Update.errorString();
+            break;
+        default:
+            Update.abort();
+            error = "The file did not arrive completely";
+    }
 }
 
 // Draws the network as a QR code that phone cameras understand.
@@ -83,46 +202,52 @@ void runSetupPortal(const Settings &current) {
     DNSServer dns;
     dns.start(53, "*", ip);                         // phones open the page by themselves
     WebServer web(80);
-    bool saved = false;
+    bool done = false;
     web.on("/save", HTTP_POST, [&] {
         Settings s;
-        s.ssid = web.arg("ssid");
-        s.password = web.arg("password");
-        s.server = web.arg("server");
-        s.token = web.arg("token");
-        s.zone = web.arg("zone");
-        s.rotated = web.hasArg("rotated");
-        s.server.trim();
-        s.token.trim();
-        s.server.toLowerCase();
-        while (s.server.endsWith("/")) s.server.remove(s.server.length() - 1);
-        if (s.password.isEmpty() && s.ssid == current.ssid) s.password = current.password;
-        // Only for the same address: another one must not get the saved token.
-        if (s.token.isEmpty() && s.server == current.server) s.token = current.token;
-        String error = s.ssid.isEmpty() ? "Enter the Wi-Fi name"
-                     : s.zone.isEmpty() ? "Open this page in a browser with JavaScript: it sets the time zone"
-                     : !s.server.isEmpty() && !s.server.startsWith("http://") ? "The address must start with http://"
-                     : s.token.isEmpty() && !s.server.isEmpty() && !current.token.isEmpty()
-                           ? "The address is new: enter the token again, or clear the address to go without Home Assistant" : "";
+        String error = readForm(web, current, s);
         if (!error.isEmpty()) {
             web.send(400, "text/html", page(s, networks, error));
             return;
         }
         saveSettings(s);
-        web.send(200, "text/html", "<meta charset=utf-8><p>Saved. Watch the screen: it shows the picture or what went wrong.");
-        saved = true;
+        web.send(200, "text/html", note("<p>Saved. Watch the screen: it shows the picture or what went wrong."));
+        done = true;
+    });
+    String updateError = "No file";
+    web.on("/update", HTTP_POST, [&] {
+        if (!updateError.isEmpty()) {
+            web.send(400, "text/html", page(current, networks, "Not updated. " + updateError));
+            return;
+        }
+        web.send(200, "text/html", note("<p>Updated. The board starts again with the new version."));
+        done = true;
+    }, [&] { receiveFirmware(web.upload(), updateError); });
+    bool erase = false;
+    web.on("/erase", HTTP_POST, [&] {
+        if (!web.hasArg("sure")) {
+            web.send(200, "text/html", note("<p><b>Erase the Wi-Fi password, the token and all settings?</b><p>The board will open this setup again."
+                                            "<form method=post action=/erase><button name=sure value=1>Erase</button></form><p><a href=/>Cancel</a>"));
+            return;
+        }
+        web.send(200, "text/html", note("<p>Erased."));
+        done = erase = true;
     });
     web.onNotFound([&] { web.send(200, "text/html", page(current, networks, "")); });
     web.begin();
 
     uint32_t start = millis();
-    while (!saved && millis() - start < TIMEOUT_MS) {
+    while (!done && millis() - start < TIMEOUT_MS) {
         dns.processNextRequest();
         web.handleClient();
         delay(2);
     }
-    if (saved) {
+    if (done) {
         delay(1000);                                // let the answer reach the phone
+        if (erase) {
+            WiFi.mode(WIFI_OFF);
+            eraseSettings();
+        }
         ESP.restart();
     }
     WiFi.softAPdisconnect(true);

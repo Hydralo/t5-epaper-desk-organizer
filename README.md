@@ -1,46 +1,71 @@
-# E-paper desk organizer
+<div align="center">
 
-A desk display on a LilyGO T5 4.7" S3 (960x540, 16 grays): clock, calendar for
-today and tomorrow, 3D printer progress, Claude usage limits and unread mail.
-A black strip appears when Claude is waiting for an answer. Blocks with nothing
-to show are left out, and the rest of the screen takes their place.
+# T5 E-Paper Desk Organizer
 
-![Screen](docs/screens/attention.png)
+**Your clock, calendar, 3D printer and mail on a quiet paper screen.**<br>
+No server, no cloud account. The board reads Home Assistant and draws everything itself.
 
-## How it works
+[![Build](https://github.com/Hydralo/t5-epaper-desk-organizer/actions/workflows/build.yml/badge.svg)](https://github.com/Hydralo/t5-epaper-desk-organizer/actions/workflows/build.yml)
+[![License: MIT](https://img.shields.io/badge/license-MIT-black)](LICENSE)
+![ESP32-S3](https://img.shields.io/badge/ESP32--S3-LilyGO_T5_4.7%22-E7352C?logo=espressif&logoColor=white)
+[![PlatformIO](https://img.shields.io/badge/PlatformIO-Arduino-F5822A?logo=platformio&logoColor=white)](https://platformio.org)
+[![Home Assistant](https://img.shields.io/badge/Home_Assistant-2024.10+-18BCF2?logo=homeassistant&logoColor=white)](https://www.home-assistant.io)
 
-The clock and the date are always there and need only Wi-Fi. Everything else
-comes from Home Assistant, and only what matters now takes space: no print, no
-printer block, and the calendar gets its place.
+<img src="docs/hero.png" alt="The main screen: a large clock, the date, unread mail, events of today and tomorrow, and a print at 71 percent" width="800">
 
-A black bar at the bottom says what needs attention: Claude is waiting, the
-battery is low, Home Assistant is not set up or does not answer.
+[Hardware](#hardware) · [Quick start](#quick-start) · [Home Assistant](#home-assistant) · [Settings](#settings) · [How it works](#how-it-works) · [Development](#development)
+
+</div>
+
+## Features
+
+- **Clock** that moves every minute without flashing the whole screen, in 24 or 12 hours.
+- **Calendar** for today and tomorrow, with the current event highlighted. Any calendar in Home Assistant works, such as iCloud or Google.
+- **3D printer**: progress and finish time of a Bambu Lab print, temperatures, and every AMS with the filament left on each spool.
+- **Mail**: how many unread messages wait in each mailbox.
+- **Only what matters.** Blocks with nothing to show disappear, and the rest takes their place.
+- **Setup from a phone.** Scan the QR code on the screen; there is no app to install and no file to edit on the board.
+- **Sleeps between updates**, and Wi-Fi rests at night while the clock goes on.
+- **English and Russian** on the screen.
 
 | | |
+|:---:|:---:|
+| ![Calendar for two days](docs/screens/calendar.png) | ![Printer page with four spools](docs/screens/page_printer.png) |
+| Nothing is printing: the calendar takes the room | Printer page with the spools in the AMS |
+| ![Calendar page](docs/screens/page_calendar.png) | ![Large clock and the date](docs/screens/clock.png) |
+| Calendar page | Nothing planned, or no Home Assistant at all |
+
+<sub>These pictures are drawn on a computer by the same code that runs on the board.</sub>
+
+## Hardware
+
+| Part | Notes |
 |---|---|
-| ![Only the clock](docs/screens/clock_only.png) | ![Calendar](docs/screens/quiet.png) |
-| ![Everything](docs/screens/day.png) | ![Calendar page](docs/screens/page_calendar.png) |
-| ![Printer page](docs/screens/page_printer.png) | ![Low battery](docs/screens/no_calendar.png) |
+| **LilyGO T5 4.7" E-Paper S3, V2.3** | 960×540, 16 grays. The only supported board: the older T5 with an ESP32 and other sizes are wired differently. |
+| USB-C cable | It must carry data, for the first installation. |
+| LiPo battery, optional | JST-PH 2.0 plug. Check the polarity against the marks on the board first. |
 
-Home Assistant collects the data into one sensor. The board reads it over Wi-Fi
-every 10 minutes and draws the screen itself. In between it sleeps and wakes up
-once a minute to move the digits of the clock, without Wi-Fi: the time comes
-from the clock chip on the board. At night the radio rests, the clock goes on.
+The button in use is the third one on the board, next to RST and BOOT.
 
-The dots at the bottom are pages: main, calendar, printer, Claude. A press of
-the button turns the page, and after 3 minutes the main page returns. Pages
-without data are skipped; if there are no others, a press fetches fresh data.
-The button is the third one on the board, next to RST and BOOT.
+## Quick start
 
-Status: printer, calendar and mail are ready in Home Assistant, Claude has a
-place on the screen but no source yet. The enclosure is not here.
+1. Install [VS Code](https://code.visualstudio.com) with the [PlatformIO](https://platformio.org/install/ide?install=vscode) extension, and open the `firmware` folder of this repository in it.
+2. Connect the board by USB, press RST, then press **Upload** in PlatformIO.
+3. Scan the QR code on the screen with a phone to join the board's own network. The settings page opens by itself.
+4. Enter your Wi-Fi (2.4 GHz) and save. The clock appears.
+
+<img src="docs/screens/setup.png" alt="The setup screen with a QR code, the name of the network and its password" width="480">
+
+That is already a working clock. For everything else, connect [Home Assistant](#home-assistant).
+
+> [!TIP]
+> The USB port disappears while the board sleeps. Press RST and it is back for a minute. If Upload still fails, hold BOOT, press RST, release BOOT and try again.
 
 ## Home Assistant
 
-Needs version 2024.10 or later.
+You need version 2024.10 or later. One file collects the data for the board into `sensor.desk_organizer`.
 
-1. Copy `homeassistant/desk_organizer.yaml` to the `packages` folder next to
-   Home Assistant's `configuration.yaml`, and add to `configuration.yaml`:
+1. Copy [`homeassistant/desk_organizer.yaml`](homeassistant/desk_organizer.yaml) into a `packages` folder next to `configuration.yaml`, and add this to `configuration.yaml`:
 
    ```yaml
    homeassistant:
@@ -48,71 +73,94 @@ Needs version 2024.10 or later.
    ```
 
    If there is a `homeassistant:` section already, add only the second line to it.
-2. Restart Home Assistant. `sensor.desk_organizer` appears in Settings > Tools >
-   States; its attributes are what the board will show.
-3. Create a separate user without administrator rights, sign in as that user and
-   create a long-lived access token in the profile. This is the board's token.
+2. Restart Home Assistant. `sensor.desk_organizer` now exists; its attributes are what the board will show.
+3. Create a separate user **without administrator rights**, sign in as that user and create a long-lived access token in the profile.
+4. Hold the button on the board for 3 seconds and enter the address, such as `http://192.168.1.10:8123`, and the token.
 
-Printer: install [ha-bambulab](https://github.com/greghesp/ha-bambulab) and keep
-its default English entity IDs; the sensor finds it by itself. A printer that is
-off or idle takes no space on the main page, "Print finished" stays for 12 hours.
-The printer page has the temperatures and the spools: every AMS that ha-bambulab
-reports, of any kind and number, with humidity and the drying time. The spool on
-the printer's own holder is shown when it is in use or there is no AMS.
+Then add the sources you want. The board finds them by itself:
 
-Calendar: every calendar in Home Assistant is shown, for example iCloud through
-the built-in CalDAV integration.
+| Source | What to add in Home Assistant |
+|---|---|
+| Calendar | Any calendar integration, for example [CalDAV](https://www.home-assistant.io/integrations/caldav/) for iCloud |
+| Printer | [ha-bambulab](https://github.com/greghesp/ha-bambulab), with its default English entity IDs |
+| Mail | [IMAP](https://www.home-assistant.io/integrations/imap/), once for each mailbox. Gmail needs an app password. The name of the device in Home Assistant is the name on the screen, so make it short. |
 
-Mail: add each mailbox with the built-in
-[IMAP](https://www.home-assistant.io/integrations/imap/) integration; Gmail needs
-an app password. The screen shows the number of unread mails under the name of the
-mailbox's device in Home Assistant, so rename the device to something short.
+<details>
+<summary><b>What the printer page shows</b></summary>
 
-The first lines of `desk_organizer.yaml` hold the settings: language, refresh
-rate and the night hours without updates. The board picks them up at its next visit.
+Every AMS that ha-bambulab reports, of any kind and number, with humidity and the drying time. The weight left on a spool comes from the printer if it reports grams, otherwise it is worked out from the percentage. Spools without an RFID tag have neither. The spool on the printer's own holder appears when it is in use or when there is no AMS. "Print finished" stays on the main page for 12 hours.
 
-## Firmware
+</details>
 
-For the LilyGO T5 4.7" S3 V2.3. In VS Code with PlatformIO:
+## Settings
 
-1. Open the `firmware` folder and wait until PlatformIO has set it up.
-2. Connect the board by USB, press RESET, then press Upload.
-3. The screen shows a QR code. Scan it with a phone to join the board's own
-   network; the settings page opens by itself. Enter
-   your Wi-Fi (2.4 GHz). The time zone comes from the phone. The Home Assistant
-   address, such as `http://192.168.1.10:8123`, and the token can wait.
+Hold the button for 3 seconds and scan the QR code.
 
-Hold the button for 3 seconds to open the setup again. The USB port disappears
-while the board sleeps: press RESET and it is back for a minute. If Upload still
-fails, hold BOOT, press RESET, release BOOT and try again.
+<img src="docs/settings.png" alt="The settings page on a phone: Wi-Fi, Home Assistant, time, updates, screen and firmware update" width="800">
 
-Limits: the board talks plain HTTP, so keep it in the home network. The Wi-Fi
-password and the token are stored in the board's flash unencrypted; that is why
-the token should belong to a user without administrator rights.
+A short press turns the page: main, calendar, printer. The main page returns after 3 minutes. If there is only one page, a press fetches fresh data.
 
-## Change the screen
+**Update.** Choose a new `firmware.bin` at the bottom of the settings page. The settings stay.
 
-The layout is in `firmware/src/screen.cpp` and does not depend on the board, so
-it can be tried on a computer. With [ArduinoJson](https://arduinojson.org) at
-hand (PlatformIO downloads it to `firmware/.pio/libdeps`):
+**Erase everything** wipes the Wi-Fi password, the token and the settings from the board. Do it before giving the board away.
+
+## How it works
+
+```mermaid
+flowchart LR
+    C[Calendars] --> HA
+    P[Bambu Lab printer] --> HA
+    M[Mailboxes] --> HA
+    HA["Home Assistant<br>sensor.desk_organizer"] -- "Wi-Fi, every 10 minutes" --> B["T5 board<br>draws the screen"]
+```
+
+The board wakes up once a minute to move the digits of the clock, with the time from the clock chip and Wi-Fi off. Every 10 minutes it reads one sensor from Home Assistant and draws the whole screen. The rest of the time it sleeps.
+
+A black bar at the bottom says when something needs attention: the battery is low, Home Assistant does not answer, or one of the sources fails.
+
+### Security
+
+- The board talks plain HTTP to Home Assistant, so keep it in your home network.
+- The Wi-Fi password and the token are stored on the board unencrypted. That is why the token should belong to a user without administrator rights.
+- The settings page is reachable only through the board's own network, and its password is new each time and visible only on the screen.
+
+## Development
+
+The layout does not depend on the board, so it can be changed and tested on a computer. PlatformIO downloads ArduinoJson to `firmware/.pio/libdeps`.
 
 ```sh
 cd firmware
 JSON=.pio/libdeps/T5-ePaper-S3/ArduinoJson/src
 CORE="src/screen.cpp src/state.cpp src/fonts.cpp"
+
+# draw a page into a picture
 c++ -std=c++17 -I$JSON -o preview tools/preview.cpp $CORE
-./preview ../renderer/fixtures/day.json day.pgm main
+./preview tools/states/desk.json desk.pgm main
+
+# run the tests
 c++ -std=c++17 -I$JSON -o test tools/test.cpp src/schedule.cpp $CORE && ./test
 ```
 
-`tools/make_fonts.py` adds font sizes and characters.
+| Path | What is there |
+|---|---|
+| `firmware/src/screen.cpp` | everything that is drawn |
+| `firmware/src/schedule.cpp` | when to fetch and what to redraw |
+| `firmware/src/board.cpp` | everything specific to the LilyGO board |
+| `firmware/src/setup_page.h` | the settings page |
+| `firmware/tools` | preview, tests, sample data, font maker |
+| `homeassistant` | the file for Home Assistant |
 
-The `renderer` folder and `compose.yaml` are the earlier version, where a server
-drew the picture. The firmware no longer uses them, except for the test data.
+## Status
 
-## License
+- [x] Clock, calendar, printer, mail
+- [x] Settings page and updates over Wi-Fi
+- [ ] Battery life has not been measured yet
+- [ ] Claude usage limits: the screen is ready, the source in Home Assistant is not
+- [ ] Printed enclosure
+- [ ] Installation from the browser, without VS Code
 
-The code is MIT. The Inter font in `firmware/fonts` is under the SIL Open Font
-License. The firmware links the GPL-3.0 library
-[LilyGo-EPD47](https://github.com/Xinyuan-LilyGO/LilyGo-EPD47), so a compiled
-firmware image as a whole falls under GPL-3.0.
+## License and credits
+
+The code is under the [MIT license](LICENSE). The [Inter](https://rsms.me/inter/) font in `firmware/fonts` is under the SIL Open Font License. The firmware links the GPL-3.0 library [LilyGo-EPD47](https://github.com/Xinyuan-LilyGO/LilyGo-EPD47), so a compiled `firmware.bin` as a whole falls under GPL-3.0.
+
+Not affiliated with LilyGO, Bambu Lab or Home Assistant.

@@ -14,6 +14,7 @@ constexpr Area TOAST{28, 446, W - 56, 56};
 
 struct Clock {
     int x, y, pitch;                        // pitch 0: no clock on this page
+    bool hours12;
     int width() const { return 25 * pitch; }
     int height() const { return 7 * pitch; }
 };
@@ -60,9 +61,11 @@ private:
 
     const char *t(int id) const;
     std::string weekday(Minutes at) const;
+    std::string shortWeekday(Minutes at) const;
     std::string date(Minutes at) const;
     std::string when(Minutes at) const;
     std::string clockText(Minutes at) const;
+    std::string shortClock(Minutes at) const;
     std::string endText(const Event &e) const;
 
     Clock clock(int pitch);

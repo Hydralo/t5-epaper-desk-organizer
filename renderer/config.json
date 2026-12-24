@@ -1,7 +1,0 @@
-{
-  "lang": "en",
-  "rotate": false,
-  "refresh_minutes": 10,
-  "night": ["23:00", "07:00"],
-  "state": "fixtures/day.json"
-}

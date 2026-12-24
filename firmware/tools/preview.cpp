@@ -1,5 +1,5 @@
 // Draws a page on a computer, with the same code as the board:
-//   preview state.json out.pgm [main|calendar|printer|claude] [now] [battery] [no-ha | problem]
+//   preview state.json out.pgm [main|calendar|printer|claude] [now] [battery] [no-ha | problem] [ru] [12h]
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
@@ -10,10 +10,14 @@
 #include "../src/screen.h"
 
 int main(int argc, char **argv) {
-    if (argc < 3) return fprintf(stderr, "usage: preview state.json out.pgm [page] [now] [battery] [no-ha | problem]\n"), 2;
+    if (argc < 3) return fprintf(stderr, "usage: preview state.json out.pgm [page] [now] [battery] [no-ha | problem] [ru] [12h]\n"), 2;
     std::stringstream json;
     json << std::ifstream(argv[1]).rdbuf();
     State state;
+    while (argc > 3 && (!strcmp(argv[argc - 1], "ru") || !strcmp(argv[argc - 1], "12h"))) {
+        (argv[argc - 1][0] == 'r' ? state.options.russian : state.options.hours12) = true;
+        argc--;
+    }
     if (!parseState(json.str().c_str(), state)) return fprintf(stderr, "%s: bad state\n", argv[1]), 1;
 
     const char *names[] = {"main", "calendar", "printer", "claude"};
