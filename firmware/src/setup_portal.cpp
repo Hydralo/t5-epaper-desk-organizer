@@ -9,6 +9,12 @@
 static constexpr char NETWORK[] = "Desk-Organizer";
 static constexpr uint32_t TIMEOUT_MS = 10 * 60 * 1000;
 
+// The phone knows its time zone: note every change of the offset for 15 years.
+static constexpr char ZONE_SCRIPT[] = R"(<script>{
+let H=36e5,o=t=>-new Date(t).getTimezoneOffset(),t=Math.floor(Date.now()/H)*H,p=o(t),s=''+p;
+for(let e=t+15*8766*H;t<e;t+=24*H)if(o(t+24*H)!=p){let u=t;while(o(u)==p)u+=H/4;p=o(u);s+=' '+u/1000+':'+p}
+z.value=s}</script>)";
+
 static String escape(String s) {
     s.replace("&", "&amp;");
     s.replace("<", "&lt;");
@@ -28,12 +34,14 @@ static String page(const Settings &s, const String &networks, const String &erro
            "<label>Wi-Fi password<input name=password id=p type=password autocomplete=off maxlength=63 placeholder=\"" +
            (s.password.isEmpty() ? "" : "leave empty to keep the saved one") + "\"></label>"
            "<label><input type=checkbox style='width:auto' onclick=\"p.type=this.checked?'text':'password'\"> show password</label>"
-           "<label>Home Assistant address<input name=server type=url required autocapitalize=none autocorrect=off placeholder=\"http://192.168.1.10:8123\" value=\"" +
+           "<p>Home Assistant is optional: without it the screen shows only the clock.</p>"
+           "<label>Home Assistant address<input name=server type=url autocapitalize=none autocorrect=off placeholder=\"http://192.168.1.10:8123\" value=\"" +
            escape(s.server) + "\"></label>"
            "<label>Home Assistant token<input name=token type=password autocomplete=off maxlength=1000 placeholder=\"" +
            (s.token.isEmpty() ? "" : "leave empty to keep the saved one") + "\"></label>"
            "<label><input type=checkbox name=rotated style='width:auto'" + (s.rotated ? " checked" : "") +
-           "> turn the picture upside down</label><button>Save</button></form>";
+           "> turn the picture upside down</label><input type=hidden name=zone id=z value=\"" + escape(s.zone) +
+           "\"><button>Save</button></form>" + ZONE_SCRIPT;
 }
 
 void runSetupPortal(const Settings &current) {
@@ -64,6 +72,7 @@ void runSetupPortal(const Settings &current) {
         s.password = web.arg("password");
         s.server = web.arg("server");
         s.token = web.arg("token");
+        s.zone = web.arg("zone");
         s.rotated = web.hasArg("rotated");
         s.server.trim();
         s.token.trim();
@@ -72,9 +81,11 @@ void runSetupPortal(const Settings &current) {
         if (s.password.isEmpty() && s.ssid == current.ssid) s.password = current.password;
         // Only for the same address: another one must not get the saved token.
         if (s.token.isEmpty() && s.server == current.server) s.token = current.token;
-        if (!s.complete() || !s.server.startsWith("http://")) {
-            web.send(400, "text/html", page(s, networks, s.token.isEmpty() ? "Enter the Home Assistant token"
-                                                                           : "The address must start with http://"));
+        String error = s.ssid.isEmpty() ? "Enter the Wi-Fi name"
+                     : s.zone.isEmpty() ? "Open this page in a browser with JavaScript: it sets the time zone"
+                     : !s.server.isEmpty() && !s.server.startsWith("http://") ? "The address must start with http://" : "";
+        if (!error.isEmpty()) {
+            web.send(400, "text/html", page(s, networks, error));
             return;
         }
         saveSettings(s);

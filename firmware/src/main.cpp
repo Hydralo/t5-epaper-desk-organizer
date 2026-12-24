@@ -2,7 +2,7 @@
 //
 // Every minute the board wakes up and moves the digits of the clock. Every ten
 // minutes it reads one sensor from Home Assistant and draws the whole screen.
-// The rest of the time it sleeps.
+// The rest of the time it sleeps. Without Home Assistant it is just a clock.
 //
 // Button (GPIO21): a press shows the next page, holding it for 3 s opens setup.
 
@@ -10,6 +10,7 @@
 #include <HTTPClient.h>
 #include <WiFi.h>
 #include <esp_sleep.h>
+#include <esp_sntp.h>
 
 #include "board.h"
 #include "schedule.h"
@@ -23,6 +24,8 @@ static constexpr size_t MAX_DATA = 6000;
 // Survive deep sleep, but not a reset or a power cut.
 RTC_DATA_ATTR static char data[MAX_DATA + 1];       // the last answer of Home Assistant, JSON
 static constexpr Schedule FRESH_SCHEDULE;           // constexpr, or each wake-up would reset it
+RTC_DATA_ATTR static char problem[100];             // the last fetch failed because of this
+RTC_DATA_ATTR static uint32_t clockSetAt = 0;       // UTC
 RTC_DATA_ATTR static Schedule schedule = FRESH_SCHEDULE;
 RTC_DATA_ATTR static bool lowBatteryShown = false;
 RTC_DATA_ATTR static float volts = 0;
@@ -87,7 +90,7 @@ static bool connectWifi() {
 
 static uint32_t localSeconds() {
     uint32_t utc = Board::clock();
-    return utc ? utc + state.utcOffset * 60 : 0;
+    return utc ? utc + offsetAt(settings.zone.c_str(), utc) * 60 : 0;
 }
 
 // Sleep may end a moment early: 14:19:58 already counts as 14:20.
@@ -105,6 +108,24 @@ static uint32_t parseHttpDate(const String &text) {
     snprintf(iso, sizeof(iso), "%04d-%02d-%02dT%02d:%02d", year, (int)(found - MONTHS) / 3 + 1, day, hour, minute);
     Minutes m = parseTime(iso);
     return m == NEVER ? 0 : m * 60u + second;
+}
+
+static void setClock(uint32_t utc) {
+    if (!Board::setClock(utc)) log_w("no clock chip");
+    clockSetAt = utc;
+}
+
+// Asks a time server on the internet.
+static bool syncClock() {
+    sntp_set_sync_status(SNTP_SYNC_STATUS_RESET);
+    configTime(0, 0, "pool.ntp.org", "time.google.com");
+    bool ok = false;
+    for (uint32_t start = millis(); !ok && millis() - start < 10000; delay(20)) {
+        ok = sntp_get_sync_status() == SNTP_SYNC_STATUS_COMPLETED;
+    }
+    sntp_stop();
+    if (ok) setClock(time(nullptr));
+    return ok;
 }
 
 // --- data ------------------------------------------------------------------
@@ -127,28 +148,44 @@ static String download() {
 
     if (code < 0) return "Home Assistant does not answer";
     if (code == HTTP_CODE_UNAUTHORIZED) return "Home Assistant refused the token";
-    if (code == HTTP_CODE_NOT_FOUND) return String("Home Assistant has no\n") + SENSOR;
+    if (code == HTTP_CODE_NOT_FOUND) return String("no ") + SENSOR + " in Home Assistant";
     if (code != HTTP_CODE_OK) return "Home Assistant error " + String(code);
     if (body.length() > MAX_DATA) return "Too much data: " + String(body.length()) + " bytes";
     State fresh;
     if (!parseState(body.c_str(), fresh)) return "Home Assistant sent no JSON";
-    if (!fresh.ready) return String(SENSOR) + "\nis not ready yet";
-    if (!utc && !Board::clock()) return "Home Assistant did not tell the time";
+    if (!fresh.ready) return String(SENSOR) + " is not ready yet";
 
     memcpy(data, body.c_str(), body.length() + 1);
     state = fresh;
-    if (utc) Board::setClock(utc);
+    if (utc) setClock(utc);
     return "";
 }
 
+// The clock, the battery and the data. Returns what went wrong, in several
+// lines, and keeps a short version for the toast.
 static String fetch() {
     // The battery pin shares its converter with the radio: read it first.
     volts = Board::batteryVolts();
-    String error = connectWifi() ? download() : wifiError();
+    String error;
+    if (connectWifi()) {
+        if (settings.homeAssistant()) error = download();
+        uint32_t now = Board::clock();
+        if (!now || now - clockSetAt > 24 * 3600) {
+            if (!syncClock() && !now) error = "Cannot get the time from the internet";
+        }
+    } else {
+        error = wifiError();
+    }
     // The radio is the biggest consumer: off before the slow screen update.
     WiFi.disconnect(true);
     WiFi.mode(WIFI_OFF);
     if (!error.isEmpty()) log_w("%s", error.c_str());
+
+    int details = error.indexOf(" (");
+    String brief = details < 0 ? error : error.substring(0, details);
+    brief.replace("\n", ". ");
+    strlcpy(problem, brief.c_str(), sizeof(problem));
+    if (Board::clock()) schedule.fetched(state, localNow(), error.isEmpty(), settings.homeAssistant());
     return error;
 }
 
@@ -157,7 +194,9 @@ static String fetch() {
 static Screen screen(Minutes now) {
     Screen out(Board::frame(), state, now);
     out.battery = Board::batteryPercent(volts);
-    out.offline = schedule.offline();
+    out.homeAssistant = settings.homeAssistant();
+    // One lost connection is not worth a word, unless there is no data at all.
+    if (schedule.failures > 1 || !data[0]) out.problem = problem;
     return out;
 }
 
@@ -171,18 +210,15 @@ static void moveClock(Minutes now) {
     schedule.clockAt = now;
 }
 
-// Brings data and screen up to date.
+// Brings data and screen up to date. Needs the clock to be set.
 static void update() {
-    if (schedule.fetchDue(state, localNow())) {
-        bool ok = fetch().isEmpty();
-        schedule.fetched(state, localNow(), ok);
-    }
+    if (schedule.fetchDue(localNow())) fetch();
     Minutes now = localNow();
     switch (schedule.toDraw(state, now)) {
         case Schedule::ALL: {
             Clock clock = screen(now).draw(schedule.page);
             Board::show();
-            schedule.drawn(state, now, clock);
+            schedule.drawn(now, clock);
             break;
         }
         case Schedule::CLOCK: moveClock(now); break;
@@ -191,7 +227,7 @@ static void update() {
 }
 
 static void showError(const String &error) {
-    Board::message("No connection", error, "Server: " + settings.server, "Hold the button for setup");
+    Board::message("No connection", error, "", "Hold the button for setup");
 }
 
 // --- button ----------------------------------------------------------------
@@ -217,33 +253,32 @@ static void turnPage() {
     update();
 }
 
-// Stays awake for `ms` after the last press. Without data there are no pages,
-// only setup.
+// Stays awake for `ms` or 10 s after the last press. Before the clock is set
+// there are no pages, only setup.
 static void waitForButton(uint32_t ms) {
     for (uint32_t start = millis(); millis() - start < ms; delay(20)) {
         if (Board::buttonDown()) {
             if (heldFor3s()) setupPortal();
-            if (data[0]) {
+            if (Board::clock()) {
                 turnPage();
                 start = millis();
                 ms = 10000;
             }
         }
-        if (data[0]) update();
+        if (Board::clock()) update();
     }
 }
 
 // --- wake-ups --------------------------------------------------------------
 
-// After power-on, RESET or setup somebody is watching: say what is going on,
-// show errors at once and keep trying, so that fixing the server is enough.
+// After power-on, RESET or setup somebody is watching. Without the time there is
+// nothing to show: say what is going on and keep trying.
 static void firstRun() {
-    Board::message("Connecting", "Wi-Fi: " + settings.ssid, "Server: " + settings.server);
+    Board::message("Connecting", "Wi-Fi: " + settings.ssid);
     String shown;
     for (uint32_t start = millis(); millis() - start < 5 * 60000;) {
         String error = fetch();
-        if (error.isEmpty()) {
-            schedule.fetched(state, localNow(), true);
+        if (Board::clock()) {                       // other problems go to the toast
             // Keep the USB port up for a minute, so that new firmware can be
             // uploaded without the BOOT button.
             waitForButton(60000);
@@ -285,24 +320,20 @@ void setup() {
     bool pressed = cause == ESP_SLEEP_WAKEUP_EXT1;
     if (!settings.complete() || (pressed && heldFor3s())) setupPortal();
 
+    if (data[0]) parseState(data, state);
+
     if (cause == ESP_SLEEP_WAKEUP_UNDEFINED) {
         firstRun();
-    } else if (!data[0] || !parseState(data, state) || !Board::clock()) {
-        // Nothing to show yet: the error of the first run is on the screen.
-        if (fetch().isEmpty()) {
-            schedule.fetched(state, localNow(), true);
-            schedule.drawnAt = NEVER;
-            update();
-        }
+    } else if (!Board::clock()) {
+        fetch();                                    // the error is on the screen already
     } else if (pressed) {
         turnPage();
         waitForButton(10000);
-    } else {
-        update();
     }
+    if (!Board::clock()) Board::sleep(10 * 60);
+    update();
 
-    if (!data[0]) Board::sleep(10 * 60);
-    int32_t left = schedule.wakeAt(state, localNow()) * 60 - (int32_t)localSeconds();
+    int32_t left = schedule.wakeAt(localNow()) * 60 - (int32_t)localSeconds();
     Board::sleep(left > 1 ? left : 1);
 }
 

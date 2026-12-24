@@ -11,10 +11,8 @@ template:
           # --- settings -------------------------------------------------------
           lang: en                              # or ru
           refresh_minutes: "{{ 10 }}"           # full redraw; the clock moves every minute anyway
-          night: "{{ ['23:00', '07:00'] }}"     # pause; {{ none }} for no pause
+          night: "{{ ['23:00', '07:00'] }}"     # no updates then; {{ none }} for none
           # --------------------------------------------------------------------
-
-          utc_offset: "{{ (now().utcoffset().total_seconds() / 60) | int }}"
 
           # ha-bambulab, https://github.com/greghesp/ha-bambulab. A printer can
           # have any name, so its sensor is recognised by its list of states.

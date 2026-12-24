@@ -4,8 +4,7 @@
 #include <string>
 #include <vector>
 
-// Local time in minutes since 1970. The board never needs a time zone: Home
-// Assistant sends local times and its offset from UTC.
+// Local time in minutes since 1970.
 using Minutes = int32_t;
 constexpr Minutes NEVER = -1;
 constexpr int DAY = 24 * 60;
@@ -51,7 +50,6 @@ struct State {
     bool russian = false;
     int refreshMinutes = 10;
     int nightStart = -1, nightEnd = -1;     // minutes of the day, -1: no pause
-    int utcOffset = 0;                      // minutes
 
     bool isNight(Minutes now) const;
 };
@@ -62,6 +60,10 @@ bool parseState(const char *json, State &out);
 
 // "2026-12-22T14:20..." or "2026-12-22"; NEVER if it is something else.
 Minutes parseTime(const char *iso);
+
+// Minutes to add to UTC. `zone` lists when the offset changes, as the setup page
+// writes it: "-300 1773039600:-240 1793599200:-300". Empty means UTC.
+int offsetAt(const char *zone, uint32_t utc);
 
 struct Date {
     int year, month, day, weekday;          // month 1..12, weekday 0 = Monday

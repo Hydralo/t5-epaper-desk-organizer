@@ -9,16 +9,27 @@ to show are left out, and the rest of the screen takes their place.
 
 ## How it works
 
+The clock and the date are always there and need only Wi-Fi. Everything else
+comes from Home Assistant, and only what matters now takes space: no print, no
+printer block, and the calendar gets its place.
+
+A black bar at the bottom says what needs attention: Claude is waiting, the
+battery is low, Home Assistant is not set up or does not answer.
+
+| | |
+|---|---|
+| ![Only the clock](docs/screens/clock_only.png) | ![Calendar](docs/screens/quiet.png) |
+| ![Everything](docs/screens/day.png) | ![Calendar page](docs/screens/page_calendar.png) |
+
 Home Assistant collects the data into one sensor. The board reads it over Wi-Fi
 every 10 minutes and draws the screen itself. In between it sleeps and wakes up
 once a minute to move the digits of the clock, without Wi-Fi: the time comes
-from the clock chip on the board. If Home Assistant is out of reach, the clock
-goes on, the last data stays and the screen says "offline". At night the
-screen shows the plan for the next day and the board sleeps until morning.
+from the clock chip on the board. At night the radio rests, the clock goes on.
 
-A press of the button turns the page: main, calendar, printer, Claude. Pages
-without data are skipped, and after 3 minutes the main page returns. If there is
-nothing to turn, a press fetches fresh data.
+The dots at the bottom are pages: main, calendar, printer, Claude. A press of
+the button turns the page, and after 3 minutes the main page returns. Pages
+without data are skipped; if there are no others, a press fetches fresh data.
+The button is the third one on the board, next to RST and BOOT.
 
 Status: printer and calendar are ready in Home Assistant, mail and Claude have a
 place on the screen but no source yet. The enclosure is not here.
@@ -49,7 +60,7 @@ Calendar: every calendar in Home Assistant is shown, for example iCloud through
 the built-in CalDAV integration.
 
 The first lines of `desk_organizer.yaml` hold the settings: language, refresh
-rate and the night pause. The board picks them up at its next visit.
+rate and the night hours without updates. The board picks them up at its next visit.
 
 ## Firmware
 
@@ -58,15 +69,12 @@ For the LilyGO T5 4.7" S3 V2.3. In VS Code with PlatformIO:
 1. Open the `firmware` folder and wait until PlatformIO has set it up.
 2. Connect the board by USB, press RESET, then press Upload.
 3. The screen shows a Wi-Fi name and password. Join it from a phone and enter
-   your Wi-Fi (2.4 GHz), the Home Assistant address, such as
-   `http://192.168.1.10:8123`, and the token.
+   your Wi-Fi (2.4 GHz). The time zone comes from the phone. The Home Assistant
+   address, such as `http://192.168.1.10:8123`, and the token can wait.
 
 Hold the button for 3 seconds to open the setup again. The USB port disappears
 while the board sleeps: press RESET and it is back for a minute. If Upload still
 fails, hold BOOT, press RESET, release BOOT and try again.
-
-If the screen says "offline" for long, press RESET: the board then shows the
-reason, such as a refused token.
 
 Limits: the board talks plain HTTP, so keep it in the home network. The Wi-Fi
 password and the token are stored in the board's flash unencrypted; that is why

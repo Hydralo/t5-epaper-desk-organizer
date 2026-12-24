@@ -20,10 +20,11 @@ public:
     Screen(uint8_t *frame, const State &state, Minutes now) : px(frame), s(state), now(now) {}
 
     int battery = -1;                       // percent, shown when low
-    bool offline = false;
+    bool homeAssistant = true;              // is it set up?
+    std::string problem;                    // why the data is old, if it is
 
     bool has(Page page) const;              // is there anything to show on it?
-    Clock draw(Page page);                  // at night the main page is another one
+    Clock draw(Page page);                  // returns where the clock is, if there is one
 
     // Dots of a clock that are black at `shown` but not at `other`, as an image
     // of clock.width() x clock.height(). False if there are none.
@@ -31,9 +32,9 @@ public:
 
 private:
     struct Span { int x0, x1; };
-    struct Block { int height; void (Screen::*draw)(int, Span); };
     struct Mail { std::string name, count; };
-    using MailLines = std::vector<std::vector<Mail>>;
+    struct Toast { std::string title, text, time; };
+    using Block = void (Screen::*)(int top, int bottom, Span);
     using Events = std::vector<const Event *>;
 
     uint8_t *px;
@@ -43,36 +44,29 @@ private:
     void fill(int x0, int y0, int x1, int y1, int level);
     void frameRect(int x0, int y0, int x1, int y1, int width);
     int text(int x, int y, const std::string &str, const Font &font, int level = 0, bool right = false, int width = 0);
-    void rule(int y, Span span);
     void bar(int x0, int y, int x1, int percent, int height = 17);
 
     const char *t(int id) const;
-    std::string date(Minutes day, bool shortDay = false) const;
+    std::string weekday(Minutes at) const;
+    std::string date(Minutes at) const;
     std::string when(Minutes at) const;
     std::string clockText(Minutes at) const;
 
     Clock clock(int pitch);
-    int lowBattery(int right, int y);
-    int status(int right, int y);
     std::vector<Block> blocks() const;
-    void printing(int y, Span span);
-    void printEnded(int y, Span span);
-    void printerNoData(int y, Span span);
-    void claudeNoData(int y, Span span);
-    void noData(int y, Span span, const char *name);
-    void limits(int y, Span span);
-    void attention();
-    MailLines mailLines(int width, size_t limit) const;
-    int mailWidth(const Mail &box) const;
-    void mail(int x, int y, const MailLines &lines);
+    void calendar(int top, int bottom, Span span);
+    void printer(int top, int bottom, Span span);
+    void limits(int top, int bottom, Span span);
+    int eventRows(int y, int bottom, Span span, const Events &events, bool wrap, bool live, bool paint);
     Events eventsOn(Minutes day) const;
-    void agenda(int bottom);
-    void eventList(int y, int bottom, const Events &events);
+    std::vector<Mail> newMail() const;
+    void mailColumn(int y, Span span);
+    void mailLine(int y, Span span);
+    Toast toast() const;
+    void drawToast(const Toast &toast);
+    void pageDots(Page current);
 
     Clock mainPage();
-    Clock twoColumns();
-    Clock wide();
-    void nightPage();
     void calendarPage();
     void printerPage();
     void claudePage();

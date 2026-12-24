@@ -1,5 +1,5 @@
 // Draws a page on a computer, with the same code as the board:
-//   preview state.json out.pgm [main|calendar|printer|claude] [now] [battery] [offline]
+//   preview state.json out.pgm [main|calendar|printer|claude] [now] [battery] [no-ha | problem]
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
@@ -10,7 +10,7 @@
 #include "../src/screen.h"
 
 int main(int argc, char **argv) {
-    if (argc < 3) return fprintf(stderr, "usage: preview state.json out.pgm [page] [now] [battery] [offline]\n"), 2;
+    if (argc < 3) return fprintf(stderr, "usage: preview state.json out.pgm [page] [now] [battery] [no-ha | problem]\n"), 2;
     std::stringstream json;
     json << std::ifstream(argv[1]).rdbuf();
     State state;
@@ -25,7 +25,10 @@ int main(int argc, char **argv) {
     static uint8_t frame[FRAME_BYTES];
     Screen screen(frame, state, now);
     if (argc > 5) screen.battery = atoi(argv[5]);
-    screen.offline = argc > 6;
+    if (argc > 6) {
+        if (strcmp(argv[6], "no-ha")) screen.problem = argv[6];
+        else screen.homeAssistant = false;
+    }
     screen.draw((Page)page);
 
     FILE *out = fopen(argv[2], "wb");

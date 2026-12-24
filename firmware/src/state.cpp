@@ -29,6 +29,15 @@ Minutes parseTime(const char *iso) {
     return daysFrom(y, m, d) * DAY + hour * 60 + minute;
 }
 
+int offsetAt(const char *zone, uint32_t utc) {
+    int offset = 0, used = 0;
+    if (sscanf(zone, "%d%n", &offset, &used) != 1) return 0;
+    unsigned from;
+    int next;
+    for (zone += used; sscanf(zone, " %u:%d%n", &from, &next, &used) == 2 && utc >= from; zone += used) offset = next;
+    return offset;
+}
+
 static int parseClock(const char *text) {
     int hour, minute;
     if (!text || sscanf(text, "%2d:%2d", &hour, &minute) != 2) return -1;
@@ -99,7 +108,6 @@ bool parseState(const char *json, State &out) {
     if (out.refreshMinutes < 1 || out.refreshMinutes > 240) out.refreshMinutes = 10;
     out.nightStart = parseClock(a["night"][0]);
     out.nightEnd = parseClock(a["night"][1]);
-    out.ready = a["utc_offset"].is<int>();
-    out.utcOffset = a["utc_offset"] | 0;
+    out.ready = str(doc["state"]) == "ok";
     return true;
 }
