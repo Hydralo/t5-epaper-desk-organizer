@@ -74,7 +74,7 @@ private:
     Events eventsOn(Minutes day) const;
     std::vector<Mail> newMail() const;
     void mailColumn(int y, Span span);
-    void mailLine(int y, Span span);
+    void mailLine(int y, Span span, bool left);
     Toast toast() const;
     void pageDots(Page current);
 

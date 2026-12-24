@@ -32,7 +32,7 @@ the button turns the page, and after 3 minutes the main page returns. Pages
 without data are skipped; if there are no others, a press fetches fresh data.
 The button is the third one on the board, next to RST and BOOT.
 
-Status: printer and calendar are ready in Home Assistant, mail and Claude have a
+Status: printer, calendar and mail are ready in Home Assistant, Claude has a
 place on the screen but no source yet. The enclosure is not here.
 
 ## Home Assistant
@@ -62,6 +62,11 @@ the printer's own holder is shown when it is in use or there is no AMS.
 
 Calendar: every calendar in Home Assistant is shown, for example iCloud through
 the built-in CalDAV integration.
+
+Mail: add each mailbox with the built-in
+[IMAP](https://www.home-assistant.io/integrations/imap/) integration; Gmail needs
+an app password. The screen shows the number of unread mails under the name of the
+mailbox's device in Home Assistant, so rename the device to something short.
 
 The first lines of `desk_organizer.yaml` hold the settings: language, refresh
 rate and the night hours without updates. The board picks them up at its next visit.

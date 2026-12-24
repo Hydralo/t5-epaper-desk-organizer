@@ -47,6 +47,18 @@ template:
 
           calendar: "{{ state_attr('sensor.desk_organizer_calendar', 'events') or [] }}"
 
+          # Every mailbox added with the IMAP integration, with its number of unread
+          # mails. The name on the screen is the name of its device in Home Assistant.
+          mail: >
+            {% set ns = namespace(accounts=[]) %}
+            {% for box in states.sensor | selectattr('entity_id', 'in', integration_entities('imap')) %}
+              {% set device = device_id(box.entity_id) %}
+              {% set address = device_attr(device, 'name') | regex_replace('^IMAP \\((.*)\\)$', '\\1') %}
+              {% set ns.accounts = ns.accounts + [dict(name=(device_attr(device, 'name_by_user') or address)[:24],
+                                                       unread=box.state | int(none))] %}
+            {% endfor %}
+            {{ dict(accounts=ns.accounts | sort(attribute='name')) if ns.accounts else none }}
+
           errors: "{{ ['calendar'] if states.calendar | selectattr('state', 'eq', 'unavailable') | list else [] }}"
 
       # What is loaded into the printer: every AMS of any kind with its slots, and

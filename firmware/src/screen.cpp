@@ -367,15 +367,15 @@ void Screen::mailColumn(int y, Span c) {
     }
 }
 
-// The same in one line, against the right edge.
-void Screen::mailLine(int y, Span c) {
+// The same in one line, against the right edge or the left one.
+void Screen::mailLine(int y, Span c, bool left) {
     std::vector<Mail> boxes = newMail();
     auto width = [](const Mail &m) { return textWidth(m.name, medium26) + 8 + textWidth(m.count, bold28); };
     size_t fits = 0;
     int used = 60;                                  // for "+N"
     for (Mail &m : boxes) m.name = fit(m.name, medium26, 180);
     while (fits < boxes.size() && used + width(boxes[fits]) <= c.x1 - c.x0) used += width(boxes[fits++]) + 24;
-    int x = c.x1;
+    int x = left ? c.x0 + used - 24 - (fits < boxes.size() ? 0 : 60) : c.x1;
     if (fits < boxes.size()) x -= text(x, y, format("+%d", (int)(boxes.size() - fits)), medium26, GRAY, true) + 24;
     while (fits--) {
         text(x, y, boxes[fits].count, bold28, BLACK, true);
@@ -484,7 +484,9 @@ Clock Screen::mainPage() {
     if (list.empty()) {
         Clock face = clock(36);
         int x = M + text(M, 346, weekday(now) + ", " + date(now), bold44);
-        mailLine(346, {x + 40, W - M});
+        // Several mailboxes do not fit beside the date.
+        if (newMail().size() < 2) mailLine(346, {x + 40, W - M}, false);
+        else mailLine(406, {M, W - M}, true);
         return face;
     }
 
