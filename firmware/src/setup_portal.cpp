@@ -101,7 +101,9 @@ void runSetupPortal(const Settings &current) {
         if (s.token.isEmpty() && s.server == current.server) s.token = current.token;
         String error = s.ssid.isEmpty() ? "Enter the Wi-Fi name"
                      : s.zone.isEmpty() ? "Open this page in a browser with JavaScript: it sets the time zone"
-                     : !s.server.isEmpty() && !s.server.startsWith("http://") ? "The address must start with http://" : "";
+                     : !s.server.isEmpty() && !s.server.startsWith("http://") ? "The address must start with http://"
+                     : s.token.isEmpty() && !s.server.isEmpty() && !current.token.isEmpty()
+                           ? "The address is new: enter the token again, or clear the address to go without Home Assistant" : "";
         if (!error.isEmpty()) {
             web.send(400, "text/html", page(s, networks, error));
             return;

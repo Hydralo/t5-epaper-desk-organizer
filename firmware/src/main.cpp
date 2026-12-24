@@ -7,6 +7,7 @@
 // Button (GPIO21): a press shows the next page, holding it for 3 s opens setup.
 
 #include <Arduino.h>
+#include <ESPmDNS.h>
 #include <HTTPClient.h>
 #include <WiFi.h>
 #include <esp_sleep.h>
@@ -130,13 +131,22 @@ static bool syncClock() {
 
 // --- data ------------------------------------------------------------------
 
+// The router does not know names such as homeassistant.local: ask the network.
+static String resolveLocal(const String &server) {
+    int from = server.indexOf("://") + 3, end = server.indexOf(".local", from);
+    if (end < 0 || !MDNS.begin("desk-organizer")) return server;
+    IPAddress ip = MDNS.queryHost(server.substring(from, end), 3000);
+    MDNS.end();
+    return ip == IPAddress() ? server : server.substring(0, from) + ip.toString() + server.substring(end + 6);
+}
+
 // Reads the sensor. Returns an error to show, or "" if all is well; the old
 // data stays in place after an error.
 static String download() {
     HTTPClient http;
     http.setConnectTimeout(5000);
     http.setTimeout(10000);
-    if (!http.begin(settings.server + "/api/states/" + SENSOR)) return "Bad Home Assistant address";
+    if (!http.begin(resolveLocal(settings.server) + "/api/states/" + SENSOR)) return "Bad Home Assistant address";
     const char *wanted[] = {"Date"};
     http.collectHeaders(wanted, 1);
     http.addHeader("Authorization", "Bearer " + settings.token);
