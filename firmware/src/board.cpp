@@ -2,7 +2,10 @@
 
 #include <Wire.h>
 #include <driver/rtc_io.h>
+#include <esp_ipc_isr.h>
+#include <esp_rom_sys.h>
 #include <esp_sleep.h>
+#include <soc/gpio_reg.h>
 #include <soc/rtc_cntl_reg.h>
 #include <sys/time.h>
 
@@ -12,6 +15,7 @@
 static constexpr gpio_num_t BUTTON = GPIO_NUM_21;
 static constexpr int BATTERY_ADC = 14;              // behind a 1:2 divider
 
+static constexpr gpio_num_t SHIFT_DATA = GPIO_NUM_13, SHIFT_CLOCK = GPIO_NUM_12, SHIFT_STROBE = GPIO_NUM_0;
 static constexpr int CLOCK_ADDRESS = 0x51, SDA_PIN = 18, SCL_PIN = 17;      // PCF8563
 
 static uint8_t *buffer = nullptr;
@@ -20,15 +24,36 @@ static volatile bool pressSeen = false;             // also while the board was 
 
 static void IRAM_ATTR onPress() { pressSeen = true; }
 
-static bool powered = false;                        // the screen, the clock chip and the battery divider
+static bool powered = false;                        // the screen and the pull-ups of the clock's bus
 
-// The inrush can pull the supply down far enough to restart the board. So: a
-// slow processor meanwhile, and once per wake-up rather than for every step.
+// Connects the supply of the screen. Its empty capacitors (22 uF) take their
+// charge from those of the processor (54 uF), so 3.3 V must fall to about 2.4 V
+// until the regulator catches up. That is the limit of the brownout detector, which
+// restarts the board every now and then. The dip is harmless as long as nobody
+// reads the flash meanwhile: hence IRAM, no interrupts and the other core stopped.
+static void IRAM_ATTR connectScreen() {
+    static portMUX_TYPE lock = portMUX_INITIALIZER_UNLOCKED;
+    portENTER_CRITICAL(&lock);
+    esp_ipc_isr_stall_other_cpu();
+    CLEAR_PERI_REG_MASK(RTC_CNTL_BROWN_OUT_REG, RTC_CNTL_BROWN_OUT_ENA);
+    // The same bits as epd_init() sends: only the supply and STV.
+    REG_WRITE(GPIO_OUT_W1TC_REG, BIT(SHIFT_STROBE));
+    for (int bit = 7; bit >= 0; bit--) {
+        REG_WRITE(GPIO_OUT_W1TC_REG, BIT(SHIFT_CLOCK));
+        REG_WRITE(bit == 5 || bit == 4 ? GPIO_OUT_W1TS_REG : GPIO_OUT_W1TC_REG, BIT(SHIFT_DATA));
+        REG_WRITE(GPIO_OUT_W1TS_REG, BIT(SHIFT_CLOCK));
+    }
+    REG_WRITE(GPIO_OUT_W1TS_REG, BIT(SHIFT_STROBE));
+    esp_rom_delay_us(2000);
+    SET_PERI_REG_MASK(RTC_CNTL_BROWN_OUT_REG, RTC_CNTL_BROWN_OUT_ENA);
+    esp_ipc_isr_release_other_cpu();
+    portEXIT_CRITICAL(&lock);
+}
+
 static void powerOn() {
     if (powered) return;
-    setCpuFrequencyMhz(80);
+    connectScreen();
     epd_poweron();
-    setCpuFrequencyMhz(240);
     powered = true;
 }
 
@@ -126,8 +151,8 @@ void Board::forgetPress() {
 static uint8_t toBcd(int v) { return v / 10 << 4 | v % 10; }
 static int fromBcd(uint8_t v) { return (v >> 4) * 10 + (v & 15); }
 
-// The clock chip and its bus get power together with the screen. Without it
-// every request would hang for a second.
+// The pull-ups of this bus are on the supply of the screen. Without it every
+// request would hang for a second.
 static void openClockBus() {
     powerOn();
     delay(10);
@@ -184,6 +209,8 @@ void Board::begin() {
     rtc_gpio_deinit(BUTTON);
     pinMode(BUTTON, INPUT_PULLUP);
     attachInterrupt(BUTTON, onPress, FALLING);
+    for (gpio_num_t pin : {SHIFT_DATA, SHIFT_CLOCK, SHIFT_STROBE}) gpio_set_direction(pin, GPIO_MODE_OUTPUT);
+    connectScreen();                                // epd_init() would do it anyway, but roughly
     epd_init();
     // The processor's own clock drifts in deep sleep: correct it by the chip.
     if (uint32_t utc = readClockChip()) setClock(utc);
