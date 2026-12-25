@@ -1,0 +1,72 @@
+[← Back to the README](../README.md)
+
+# Manual
+
+[The button](#the-button) · [Settings](#settings) · [Main page](#main-page) · [Notifications](#notifications) · [Updates](#updates) · [Before giving it away](#before-giving-it-away) · [Buttons for a case](#buttons-for-a-case)
+
+## The button
+
+It is the third one on the board, next to RST and BOOT.
+
+| | On the pages | In the menu |
+|---|---|---|
+| **Short press** | next page, or the notifications while there is a black bar | next line |
+| **Hold** | 3 seconds: open the menu | 1 second: choose the line |
+
+A short press turns the page: main, calendar, printer, mail, weather, Claude. Pages with nothing to show are skipped. The main page returns after 3 minutes. If there is only one page, a press fetches fresh data.
+
+The menu installs a new version, fetches fresh data, switches the colors, the language and the pause at night, turns the picture upside down, and opens the settings.
+
+## Settings
+
+What needs typing is on a page for a phone or a computer: Wi-Fi, the city, mailboxes, Claude, Home Assistant. Choose **Settings** in the menu and scan the QR code. The list has four groups and shows what everything is set to; tap a line to change it, then press **Save and restart**.
+
+- **Screen**: the layout of the main page, the language, the clock and the colors.
+- **Widgets**: the calendar, the printer, mail, the weather and Claude. Each has its own switch and settings. One that is off appears nowhere, and the board does not ask for its data.
+- **Connections**: Wi-Fi and Home Assistant.
+- **Device**: the time zone, how often to get new data, and **About** with updates from a file and the journal.
+
+<img src="settings.png" alt="The settings page on a phone: the list with its four groups, a new mailbox, and the settings of Claude" width="800">
+
+## Main page
+
+The clock and the date are always there. What is below is up to you: choose **Settings**, then **Layout**, one of five divisions and what goes where. The picture on top is drawn by the board from your own data.
+
+**Automatic** is the default. Only widgets with something to show appear. The calendar comes first and takes the free room; without it, the weather does. Then come the printer and Claude, and mail if something is unread.
+
+<img src="layouts.png" alt="The settings of the main page on a phone, next to eight examples with the calendar, the printer, mail and weather in different sizes" width="800">
+
+A widget says more in a larger place: the printer adds the layer, the temperatures and the spool, mail adds the senders and then the subjects. Only the calendar, the weather and mail that the board reads itself have more to say in a wide place, so only they get one. They also take the room of a place with nothing to show. If there is none of them, it stays empty.
+
+## Notifications
+
+A black bar at the bottom of the main page tells the most urgent thing and how many more there are: the battery is low, a source does not answer, a print has finished, a new version is out. A press opens the list, four on a page, and the next press goes on or back to the main page. The bell to the left of the page dots is there as long as the list has something in it.
+
+<img src="screens/page_notices.png" alt="The list of notifications: a low battery, a finished print and a new version" width="480">
+
+Only what was on the screen counts as read. An event is then gone. A problem leaves the bar but stays in the list until it is solved, and is told again if it comes back. New mail is not in this list, it has a page of its own.
+
+## Updates
+
+Once a day the board looks for a new version among the [releases](https://github.com/Hydralo/t5-epaper-desk-organizer/releases) and says so on the screen once. It never installs anything by itself: choose **Install** in the menu or on the settings page. You can also choose a `firmware.bin` there. The window that a phone opens by itself after joining the Wi-Fi cannot choose files: open http://192.168.4.1 in a browser, on the phone or on a computer. The settings stay, and the screen shows how far it is.
+
+A new version is on trial until it has joined your Wi-Fi and drawn the screen. If it crashes, hangs or fails to do so, the board goes back to the version before. The screen says how it went.
+
+<img src="screens/install.png" alt="An update at 70 percent, with the remark: Reticulating splines" width="480">
+
+## Before giving it away
+
+**Erase everything** wipes all passwords, the token and the settings from the board. It is at the end of **About** in the settings.
+
+## Buttons for a case
+
+The button on the board is enough. Three more are optional: connect each between its pin and GND, and the menu shows what they do as soon as one of them is pressed. The button on the board keeps working.
+
+| Button | Pin | On the pages | In the menu |
+|---|---|---|---|
+| Left | IO15, connector P5 | previous page | up |
+| Middle | IO10, pin header | menu, or opens the notifications | choose |
+| Right | IO16, connector P5 | next page | down |
+
+> [!NOTE]
+> This wiring comes from the schematic and has not been tried on a board yet. Leave the memory card slot empty: it shares two of the pins.

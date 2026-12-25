@@ -198,7 +198,7 @@ stop() {
 }
 
 install() {
-    [ "$(uname)" = Darwin ] || fail "Only for macOS. Elsewhere see the README."
+    [ "$(uname)" = Darwin ] || fail "Only for macOS. Elsewhere see docs/claude.md on GitHub."
     echo "Installing"
     command -v jq > /dev/null || broken "jq" "jq is not installed. It is part of macOS 15 and later, or: brew install jq"
     command -v claude > /dev/null || broken "Claude Code" "The claude command is not installed: https://code.claude.com"

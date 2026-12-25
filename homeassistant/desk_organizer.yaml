@@ -1,5 +1,5 @@
 # Collects everything the desk organizer shows into sensor.desk_organizer.
-# The board reads only this sensor. How to install it: see README.md.
+# The board reads only this sensor. How to install it: see docs/home-assistant.md.
 
 template:
   - sensor:
