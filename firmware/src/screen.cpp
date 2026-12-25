@@ -6,6 +6,8 @@
 
 #include <algorithm>
 
+#include "version.h"
+
 static constexpr int M = 28;                        // margin, leaves room for the bezel
 static constexpr int GAP = 32, COLUMN = (W - 2 * M - 2 * GAP) / 3;
 static constexpr int FOOT_Y = 519;                  // middle of the line with the pages and the power
@@ -16,12 +18,12 @@ enum { TODAY, TOMORROW, ALL_DAY, MORE, PRINTER, PREPARING, PAUSED, FAILED, FINIS
        RESETS, CALENDAR, MAIL, NOTHING, WAITING, BATTERY, CHARGE, NOT_UPDATED, NO_DATA,
        ALSO_TOMORROW, NOT_PRINTING, EMPTY, NOZZLE, BED, CHAMBER, HUMIDITY, DRYING,
        HOLDER, GRAMS, FEELS, WIND, CREDIT, ONLY_CLOCK, ADD_SOURCES,
-       IS_OUT, INSTALL_IT, NOT_INSTALLED, OLD_IS_BACK, DID_NOT_WORK, INSTALLED, WORKS, HIDE,
+       IS_OUT, INSTALL_IT, NOT_INSTALLED, OLD_IS_BACK, DID_NOT_WORK, INSTALLED, WORKS, A_NEW_ONE,
        MENU, VERSION_NOW, INSTALL_NOW, GET_DATA, UPDATED_AT, UPDATING, SETTINGS, ON_PHONE, COLORS, LIGHT_COLORS, DARK_COLORS,
        NIGHT_PAUSE, OFF, ON, SCREEN_LANGUAGE, THIS_LANGUAGE, UPSIDE_DOWN, GO_BACK, PRESS, HOLD,
        INSTALLING, KEEP_CABLE, CHECKING,
        UNREAD, NO_SUBJECT, MAIL_CONNECTED,
-       CASE_ADD_SOURCES, CASE_INSTALL_IT, CASE_HIDE, CHOOSE };
+       CASE_ADD_SOURCES, CASE_INSTALL_IT, NOTICES, NO_MAIL, CHOOSE };
 
 static const char *const EN[] = {
     "Today", "Tomorrow", "all day", "+%d more", "Printer", "Preparing", "Paused", "Print failed", "Print finished",
@@ -31,13 +33,13 @@ static const char *const EN[] = {
     "humidity %d%%", "drying, %d:%02d left", "External", "%d g",
     "feels like %s", "wind %d %s", "Weather data by Open-Meteo.com", "Only the clock", "hold the button for 3 s to add more",
     "Version %s", "is out, hold the button for 3 s to install it", "Not installed", "The old version is back", "%s did not work",
-    "Updated", "version %s works", "button hides this",
+    "Updated", "version %s works", "The new version",
     "Menu", "version %s", "Install version %s", "Get new data now", "updated at %s", "updating…", "Settings", "on a phone or a computer",
     "Colors", "black on white", "white on black", "No updates at night", "off", "on", "Language", "English", "Upside down", "Back",
     "Press: next", "Hold: choose",
     "Installing %s", "Leave the cable in if there is one. The board restarts by itself.", "Checking every single byte",
     "%d unread", "No subject", "Mail works",
-    "add more in the settings", "is out, install it from the menu", "middle button hides this", "choose"};
+    "add more in the settings", "is out, install it from the menu", "Notifications", "Mail not updated", "choose"};
 
 static const char *const RU[] = {
     "Сегодня", "Завтра", "день", "ещё %d", "Принтер", "Подготовка", "Пауза", "Ошибка печати", "Печать готова",
@@ -47,13 +49,13 @@ static const char *const RU[] = {
     "влажность %d%%", "сушка, ещё %d:%02d", "Внешняя", "%d г",
     "ощущается %s", "ветер %d %s", "Weather data by Open-Meteo.com", "Только часы", "держи кнопку 3 с, чтобы добавить ещё",
     "Версия %s", "вышла, держи кнопку 3 с, чтобы установить", "Не установлено", "Вернулась старая версия", "%s не заработала",
-    "Обновлено", "версия %s работает", "кнопка скроет",
+    "Обновлено", "версия %s работает", "Новая версия",
     "Меню", "версия %s", "Установить версию %s", "Обновить данные", "обновлено в %s", "обновляю…", "Настройки", "с телефона или компьютера",
     "Цвета", "чёрным по белому", "белым по чёрному", "Ночью не обновлять", "выкл", "вкл", "Язык", "Русский", "Вверх ногами", "Назад",
     "Нажать: дальше", "Держать: выбрать",
     "Установка %s", "Кабель, если он подключён, не вынимай. Плата перезапустится сама.", "Проверяю каждый байт",
     "непрочитанных: %d", "Без темы", "Почта подключена",
-    "добавь ещё в настройках", "вышла, установи её из меню", "средняя кнопка скроет", "выбрать"};
+    "добавь ещё в настройках", "вышла, установи её из меню", "Уведомления", "Почта не обновлена", "выбрать"};
 
 // Something to read while an update runs. Not to be taken seriously.
 static const char *const MOODS_EN[] = {
@@ -570,31 +572,147 @@ Screen::Events Screen::eventsOn(Minutes at) const {
 
 // --- toast and page dots ---------------------------------------------------
 
-// What the owner should know or do. One at a time, the most urgent first.
-bool Screen::showsNews() const { return news != NO_NEWS && !s.waiting && !(battery >= 0 && battery <= 20); }
+struct Screen::Item {
+    Notice what;
+    Icon icon;
+    std::string title, text;
+    Minutes at;
+    bool read;
+};
 
+static constexpr int ITEMS = 4;                     // on one page
+
+NoticeSet Screen::problems() const {
+    NoticeSet out = 0;
+    if (s.waiting) out |= bitOf(Notice::CLAUDE_WAITS);
+    if (battery >= 0 && battery <= 20) out |= bitOf(Notice::LOW_BATTERY);
+    if (!connected) out |= bitOf(Notice::ONLY_CLOCK);
+    if (!problem.empty()) out |= bitOf(Notice::OLD_DATA);
+    if (s.calendarError || s.printerError || s.mailError || s.claudeError) out |= bitOf(Notice::NO_ANSWER);
+    if (!mailProblem.empty()) out |= bitOf(Notice::MAIL_FAILS);
+    return out;
+}
+
+std::vector<Screen::Item> Screen::items() const {
+    std::vector<Item> out;
+    const NoticeSet all = problems() | notices.there;
+    for (int i = 0; i < static_cast<int>(Notice::COUNT); i++) {
+        const Notice what = static_cast<Notice>(i);
+        if (!(all & bitOf(what))) continue;
+        Item item{what, ICON_ALERT, "", "", NEVER, !!(notices.read & bitOf(what))};
+        int value = 0;
+        if (i >= Notices::FIRST && i < Notices::FIRST + Notices::EVENTS) {
+            item.at = notices.at[i - Notices::FIRST];
+            value = notices.value[i - Notices::FIRST];
+        }
+        const std::string version = value ? versionText(value) : t(A_NEW_ONE);
+        switch (what) {
+            case Notice::CLAUDE_WAITS:
+                item.icon = ICON_TERMINAL;
+                item.title = t(WAITING);
+                item.text = s.waitingProject.empty() ? s.waitingMessage : s.waitingProject + ": " + s.waitingMessage;
+                item.at = s.waitingSince;
+                break;
+            case Notice::LOW_BATTERY:
+                item.title = format(t(BATTERY), battery);
+                item.text = t(CHARGE);
+                break;
+            case Notice::OLD_DATA:
+                item.title = t(NOT_UPDATED);
+                item.text = problem;
+                break;
+            case Notice::NO_ANSWER: {
+                item.title = t(NO_DATA);
+                const std::pair<bool, const char *> sources[] = {
+                    {s.calendarError, t(CALENDAR)}, {s.printerError, t(PRINTER)}, {s.mailError, t(MAIL)}, {s.claudeError, "Claude"}};
+                for (const auto &source : sources) {
+                    if (source.first) item.text += (item.text.empty() ? "" : ", ") + std::string(source.second);
+                }
+                break;
+            }
+            case Notice::MAIL_FAILS:
+                item.title = t(NO_MAIL);
+                item.text = mailProblem;
+                break;
+            case Notice::PRINT_FAILED:
+            case Notice::PRINT_DONE: {
+                const bool failed = what == Notice::PRINT_FAILED;
+                item.icon = ICON_PRINTER;
+                item.title = t(failed ? FAILED : FINISHED);
+                if (s.printer.status == (failed ? Printer::FAILED : Printer::FINISHED)) item.text = s.printer.job;
+                break;
+            }
+            case Notice::NOT_INSTALLED:
+                item.title = t(NOT_INSTALLED);
+                item.text = updateProblem;
+                break;
+            case Notice::WENT_BACK:
+                item.title = t(OLD_IS_BACK);
+                item.text = format(t(DID_NOT_WORK), version.c_str());
+                break;
+            case Notice::NEW_VERSION:
+                item.icon = ICON_DOWNLOAD;
+                item.title = format(t(IS_OUT), version.c_str());
+                item.text = t(caseButtons ? CASE_INSTALL_IT : INSTALL_IT);
+                break;
+            case Notice::UPDATED:
+                item.icon = ICON_DOWNLOAD;
+                item.title = t(INSTALLED);
+                item.text = format(t(WORKS), version.c_str());
+                break;
+            case Notice::MAIL_WORKS:
+                item.icon = ICON_MAIL;
+                item.title = t(MAIL_CONNECTED);
+                item.text = format(t(UNREAD), value);
+                break;
+            default:
+                item.title = t(ONLY_CLOCK);
+                item.text = t(caseButtons ? CASE_ADD_SOURCES : ADD_SOURCES);
+        }
+        out.push_back(item);
+    }
+    return out;
+}
+
+bool Screen::hasUnread() const { return (problems() | notices.there) & ~notices.read; }
+
+int Screen::parts() const { return (items().size() + ITEMS - 1) / ITEMS; }
+
+NoticeSet Screen::onPart() const {
+    const std::vector<Item> all = items();
+    NoticeSet out = 0;
+    for (size_t i = part * ITEMS; i < all.size() && i < (part + 1u) * ITEMS; i++) out |= bitOf(all[i].what);
+    return out;
+}
+
+// The most urgent one that has not been read, and how many more there are.
 Screen::Toast Screen::toast() const {
-    const char *hide = t(caseButtons ? CASE_HIDE : HIDE);
-    if (s.waiting) {
-        std::string what = s.waitingProject.empty() ? s.waitingMessage : s.waitingProject + ": " + s.waitingMessage;
-        return {t(WAITING), what, s.waitingSince == NEVER ? "" : when(s.waitingSince), ICON_TERMINAL};
+    Toast out;
+    int more = 0;
+    for (const Item &item : items()) {
+        if (item.read) continue;
+        if (out.title.empty()) out = {item.title, item.text, item.at == NEVER ? "" : when(item.at), item.icon};
+        else more++;
     }
-    if (battery >= 0 && battery <= 20) return {format(t(BATTERY), battery), t(CHARGE), ""};
-    if (news == UPDATE_FAILED) return {t(NOT_INSTALLED), newsText, hide};
-    if (news == UPDATE_UNDONE) return {t(OLD_IS_BACK), format(t(DID_NOT_WORK), newsText.c_str()), hide};
-    if (news == UPDATED) return {t(INSTALLED), format(t(WORKS), newsText.c_str()), hide, ICON_DOWNLOAD};
-    if (news == MAIL_WORKS) return {t(MAIL_CONNECTED), format(t(UNREAD), atoi(newsText.c_str())), hide, ICON_MAIL};
-    if (news == NEW_VERSION) return {format(t(IS_OUT), newsText.c_str()), t(caseButtons ? CASE_INSTALL_IT : INSTALL_IT), "", ICON_DOWNLOAD};
-    if (!connected) return {t(ONLY_CLOCK), t(caseButtons ? CASE_ADD_SOURCES : ADD_SOURCES), ""};
-    if (!problem.empty()) return {t(NOT_UPDATED), problem, ""};
-    std::string silent;
-    const std::pair<bool, const char *> sources[] = {
-        {s.calendarError, t(CALENDAR)}, {s.printerError, t(PRINTER)}, {s.mailError, t(MAIL)}, {s.claudeError, "Claude"}};
-    for (const auto &source : sources) {
-        if (source.first) silent += (silent.empty() ? "" : ", ") + std::string(source.second);
+    if (more) out.time = format(t(MORE), more);
+    return out;
+}
+
+// What has been read already is less bold.
+void Screen::noticesPage() {
+    const std::vector<Item> all = items();
+    const size_t from = part * ITEMS, to = std::min(from + ITEMS, all.size());
+    std::string count = std::to_string(all.size());
+    if (all.size() > ITEMS) count = (from + 1 < to ? std::to_string(from + 1) + "–" : "") + std::to_string(to) + " / " + count;
+    title(ICON_BELL, t(NOTICES), count);
+    int y = 156;
+    for (size_t i = from; i < to; i++, y += 92) {
+        const Item &item = all[i];
+        icon(M + 6, y - 22, item.icon, 3);
+        const int w = item.at == NEVER ? 0 : text(W - M, y, when(item.at), medium26, GRAY, true) + 24;
+        text(M + 66, y, item.title, item.read ? medium26 : bold26, BLACK, false, W - 2 * M - 66 - w);
+        text(M + 66, y + 34, item.text, medium26, item.read ? GRAY : BLACK, false, W - 2 * M - 66);
     }
-    if (!silent.empty()) return {t(NO_DATA), silent, ""};
-    return {};
 }
 
 void Screen::drawToast(const Toast &toast) {
@@ -613,13 +731,25 @@ void Screen::drawToast(const Toast &toast) {
 // The line at the bottom: where we are, and what the board runs on.
 void Screen::foot(Page current) {
     std::vector<Page> pages;
-    for (int p = 0; p < PAGE_COUNT; p++) {
+    for (int p = 0; p < PAGE_NOTICES; p++) {
         if (p == current || has((Page)p)) pages.push_back((Page)p);
     }
     const int size = 12, step = 24;
     int x = W / 2 - ((int)pages.size() * step - size) / 2, y = FOOT_Y - size / 2;
+    // The notices are no page like the others: they come and go. A bell to the left, which moves nothing.
+    if (has(PAGE_NOTICES)) {
+        static const char *const BELL[2][8] = {
+            {"...##...", "..#..#..", ".#....#.", ".#....#.", ".#....#.", "########", "........", "...##..."},
+            {"...##...", "..####..", ".######.", ".######.", ".######.", "########", "........", "...##..."}};
+        const int left = x - 40;
+        for (int r = 0; r < 8; r++) {
+            for (int c = 0; c < 8; c++) {
+                if (BELL[current == PAGE_NOTICES][r][c] == '#') fill(left + c * 2, FOOT_Y - 8 + r * 2, left + c * 2 + 2, FOOT_Y - 6 + r * 2, BLACK);
+            }
+        }
+    }
     for (Page p : pages) {
-        if (pages.size() < 2) break;
+        if (pages.size() < 2 && !has(PAGE_NOTICES)) break;
         if (p == current) fill(x, y, x + size, y + size, BLACK);
         else frameRect(x, y, x + size, y + size, 2);
         x += step;
@@ -647,6 +777,7 @@ bool Screen::has(Page page) const {
         case PAGE_MAIL: return !s.letters.empty();
         case PAGE_WEATHER: return s.weather.known(now);
         case PAGE_CLAUDE: return s.hasLimits || s.waiting;
+        case PAGE_NOTICES: return problems() | notices.there;
         default: return page == PAGE_MAIN;
     }
 }
@@ -661,6 +792,7 @@ Clock Screen::draw(Page page) {
         case PAGE_MAIL: return mailPage(), none;
         case PAGE_WEATHER: return weatherPage(), none;
         case PAGE_CLAUDE: return claudePage(), none;
+        case PAGE_NOTICES: return noticesPage(), none;
         default: return mainPage();
     }
 }
@@ -896,7 +1028,10 @@ void Screen::claudePage() {
             bar(M, y + 104, W - M, both[i]->percent, 24, 40);
         }
     }
-    if (s.waiting) drawToast(toast());
+    if (s.waiting) {                                // the most urgent of all
+        const Item first = items()[0];
+        drawToast({first.title, first.text, first.at == NEVER ? "" : when(first.at), first.icon});
+    }
 }
 
 void Screen::drawMessage(Icon what, const std::string &name, const std::string &str) {

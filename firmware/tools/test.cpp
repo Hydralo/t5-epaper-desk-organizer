@@ -162,6 +162,7 @@ static void testSchedule() {
     // Pages: main, calendar, printer, main. Claude has nothing to show.
     Minutes now = at("2026-12-23T11:31");
     State today = s;
+    today.waiting = today.calendarError = today.printerError = today.mailError = today.claudeError = false;
     today.calendar[0].start += DAY;
     today.calendar[0].end += DAY;
     Screen screen(frame, today, now);
@@ -180,23 +181,99 @@ static void testSchedule() {
     p.fetchDue(now);
     CHECK(p.page == PAGE_MAIN && p.toDraw(today, now) == Schedule::ALL);
 
-    // A press hides news only if it is what the bar shows.
-    Screen bar(frame, today, now);
-    CHECK(!bar.showsNews());
-    bar.news = Screen::UPDATED;
-    CHECK(bar.showsNews());
-    bar.news = Screen::MAIL_WORKS;
-    bar.newsText = "49995";
-    bar.draw(PAGE_MAIN);
-    bar.battery = 10;
-    CHECK(!bar.showsNews());
-
     // Nothing but the clock: a press asks for fresh data.
     State empty;
     Schedule q;
     q.fetchAt = now + 9;
     q.turnPage(Screen(frame, empty, now), now);
     CHECK(q.page == PAGE_MAIN && q.fetchDue(now) && q.toDraw(empty, now) == Schedule::ALL);
+}
+
+static void testNotices() {
+    const Minutes now = at("2026-12-22T14:20");
+    State s;
+    parseState(DATA, s);
+    const State quiet = s;
+    s.waiting = s.calendarError = s.printerError = s.mailError = s.claudeError = false;
+    Screen screen(frame, s, now);
+    CHECK(!screen.hasUnread() && !screen.has(PAGE_NOTICES) && screen.parts() == 0);
+
+    // An event is over once it was read and the list closed, a problem lasts.
+    Notices &n = screen.notices;
+    n.add(Notice::UPDATED, now, 300);
+    screen.problem = "no Wi-Fi";
+    CHECK(screen.hasUnread() && screen.has(PAGE_NOTICES) && screen.parts() == 1);
+    CHECK(screen.onPart() == (bitOf(Notice::UPDATED) | bitOf(Notice::OLD_DATA)));
+    n.read |= screen.onPart();
+    CHECK(!screen.hasUnread() && screen.has(PAGE_NOTICES));
+    n.dropRead();
+    n.problemsNow(screen.problems());
+    CHECK(!n.has(Notice::UPDATED) && !screen.hasUnread() && screen.has(PAGE_NOTICES));
+    screen.problem = "";                            // it goes and comes back
+    n.problemsNow(screen.problems());
+    CHECK(!screen.has(PAGE_NOTICES));
+    screen.problem = "no Wi-Fi";
+    CHECK(screen.hasUnread());
+
+    // What was read once is told again if it happens again.
+    n.add(Notice::NEW_VERSION, now, 300);
+    n.read |= bitOf(Notice::NEW_VERSION);
+    n.add(Notice::NEW_VERSION, now, 301);
+    CHECK(!(n.read & bitOf(Notice::NEW_VERSION)));
+
+    // A print that ended while the board looked, and one that had ended before.
+    Notices p;
+    Printer job;
+    auto becomes = [&](Printer::Status status) { job.status = status; p.watch(job, now); };
+    becomes(Printer::FINISHED);
+    CHECK(!p.there);
+    becomes(Printer::PRINTING);
+    becomes(Printer::NONE);                         // Home Assistant restarts
+    job.doneAt = now - 32;
+    becomes(Printer::FINISHED);
+    CHECK(p.has(Notice::PRINT_DONE) && p.at[(int)Notice::PRINT_DONE - Notices::FIRST] == now - 32);
+    p.read |= bitOf(Notice::PRINT_DONE);
+    p.dropRead();
+    becomes(Printer::FINISHED);
+    CHECK(!p.there);
+    becomes(Printer::PAUSED);
+    becomes(Printer::FAILED);
+    CHECK(p.there == bitOf(Notice::PRINT_FAILED));
+
+    // Everything at once: each is on exactly one part, and all parts stay in the frame.
+    State all = quiet;
+    all.waiting = all.printerError = all.mailError = true;
+    all.waitingMessage = std::string(200, 'W');
+    for (int mix = 0; mix < 8; mix++) {
+        all.options.russian = mix & 1;
+        all.options.hours12 = mix & 2;
+        Screen full(frame, all, now);
+        full.caseButtons = mix & 4;
+        full.connected = false;
+        full.battery = 3;
+        full.problem = full.mailProblem = full.updateProblem = std::string(120, 'M');
+        for (int i = 0; i < Notices::EVENTS; i++) full.notices.add((Notice)(Notices::FIRST + i), mix & 4 ? now - i * DAY : NEVER, i % 2 * 9999);
+        CHECK(full.parts() == ((int)Notice::COUNT + 3) / 4);
+        NoticeSet seen = 0;
+        for (full.part = 0; full.part < full.parts(); full.part++) {
+            CHECK(!(seen & full.onPart()));
+            seen |= full.onPart();
+            full.draw(PAGE_NOTICES);
+            full.notices.read |= full.onPart();
+            full.draw(PAGE_NOTICES);
+        }
+        CHECK(seen == (1 << (int)Notice::COUNT) - 1 && !full.hasUnread());
+        full.notices.read = 0;
+        full.draw(PAGE_MAIN);
+        full.draw(PAGE_CLAUDE);
+    }
+
+    // It is to the left of the main page.
+    Schedule q;
+    q.turnPage(screen, now, -1);
+    CHECK(q.page == PAGE_NOTICES);
+    q.turnPage(screen, now);
+    CHECK(q.page == PAGE_MAIN);
 }
 
 // Mail comes every 10 minutes, the rest once an hour.
@@ -271,7 +348,7 @@ static void testJournal() {
         CHECK(lastEntries(flash, 10).size() == 2);
     }
 
-    CHECK(versionCode("0.2.2") == 202 && versionCode("1.10.3") == 11003 && versionCode("The new version") == 0);
+    CHECK(versionCode("0.2.2") == 202 && versionCode("1.10.3") == 11003 && versionCode("The new version") == 0 && versionText(11003) == "1.10.3");
     CHECK(describe({0, 0, STARTED, 0, 4, 202}) == "Start of version 0.2.2: crash (4)");
     CHECK(describe({0, 0, FETCH_FAILED, 0, FROM_HOME, 401}) == "Home Assistant failed, code 401");
     CHECK(mailReason(WRONG_PASSWORD) == 2 && mailReason("mail.example.org does not answer") == 1 && mailReason("anything") == 0);
@@ -471,6 +548,7 @@ int main() {
     testMail();
     testMenu();
     testVersions();
+    testNotices();
     testOccasions();
     testJournal();
     testZone();

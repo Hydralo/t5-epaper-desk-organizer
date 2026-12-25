@@ -10,6 +10,17 @@ static bool parse(const std::string &text, int (&out)[3]) {
     return sscanf(s, "%4d.%4d.%4d%n", &out[0], &out[1], &out[2], &used) == 3 && !s[used];
 }
 
+int versionCode(const std::string &version) {
+    int part[3];
+    return parse(version, part) ? part[0] * 10000 + part[1] * 100 + part[2] : 0;
+}
+
+std::string versionText(int code) {
+    char text[40];
+    snprintf(text, sizeof(text), "%d.%d.%d", code / 10000, code / 100 % 100, code % 100);
+    return text;
+}
+
 bool newer(const std::string &a, const std::string &b) {
     int x[3], y[3];
     if (!parse(a, x) || !parse(b, y)) return false;

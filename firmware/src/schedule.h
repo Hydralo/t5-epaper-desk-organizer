@@ -14,6 +14,8 @@ struct Schedule {
     Clock clock{0, 0, 0, false};
     Page drawnPage = PAGE_MAIN;
 
+    static constexpr int PAGE_MINUTES = 3;  // any other page than the main one
+
     enum Draw { NOTHING, CLOCK, ALL };
 
     // Is it time for a source that was last read at `at`? With another one coming

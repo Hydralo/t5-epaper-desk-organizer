@@ -126,11 +126,21 @@ What needs typing is on a page for a phone or a computer: Wi-Fi, the city, mailb
 
 <img src="docs/settings.png" alt="The settings page on a phone: Wi-Fi, weather, mail, Home Assistant, time, updates, screen and firmware update" width="800">
 
+### Notifications
+
+A black bar at the bottom of the main page tells the most urgent thing and how many more there are: the battery is low, a source does not answer, a print has finished, a new version is out. A press opens the list, four on a page, and the next press goes on or back to the main page. The bell to the left of the page dots is there as long as the list has something in it.
+
+<img src="docs/screens/page_notices.png" alt="The list of notifications: a low battery, a finished print and a new version" width="480">
+
+Only what was on the screen counts as read. An event is then gone. A problem leaves the bar but stays in the list until it is solved, and is told again if it comes back. New mail is not in this list, it has a page of its own.
+
+### Pages
+
 A short press turns the page: main, calendar, printer, mail, weather. The main page returns after 3 minutes. If there is only one page, a press fetches fresh data.
 
 **Update.** Once a day the board looks for a new version among the [releases](https://github.com/Hydralo/t5-epaper-desk-organizer/releases) and says so on the screen once. It never installs anything by itself: choose **Install** in the menu or on the settings page. You can also choose a `firmware.bin` there. The window that a phone opens by itself after joining the Wi-Fi cannot choose files: open http://192.168.4.1 in a browser, on the phone or on a computer. The settings stay, and the screen shows how far it is.
 
-A new version is on trial until it has joined your Wi-Fi and drawn the screen. If it crashes, hangs or fails to do so, the board goes back to the version before. The screen says how it went. A press of the button hides that message and does nothing else. "Updated" also goes away with the next fresh data.
+A new version is on trial until it has joined your Wi-Fi and drawn the screen. If it crashes, hangs or fails to do so, the board goes back to the version before. The screen says how it went.
 
 <img src="docs/screens/install.png" alt="An update at 70 percent, with the remark: Reticulating splines" width="480">
 
@@ -151,7 +161,7 @@ The button on the board is enough. Three more are optional: connect each between
 | Button | Pin | On the pages | In the menu |
 |---|---|---|---|
 | Left | IO15, connector P5 | previous page | up |
-| Middle | IO10, pin header | menu, or hides a message | choose |
+| Middle | IO10, pin header | menu, or opens the notifications | choose |
 | Right | IO16, connector P5 | next page | down |
 
 > [!NOTE]
@@ -170,8 +180,6 @@ flowchart LR
 ```
 
 The board wakes up once a minute to move the digits of the clock, with the time from the clock chip and Wi-Fi off. Every 10 minutes it reads one sensor from Home Assistant, every 30 minutes it asks for the forecast and looks for mail, and it draws the whole screen. The rest of the time it sleeps.
-
-A black bar at the bottom says when something needs attention: the battery is low, Home Assistant does not answer, or one of the sources fails.
 
 ### Security
 
@@ -194,19 +202,20 @@ The layout does not depend on the board, so it can be changed and tested on a co
 ```sh
 cd firmware
 JSON=.pio/libdeps/T5-ePaper-S3/ArduinoJson/src
-CORE="src/screen.cpp src/state.cpp src/weather.cpp src/fonts.cpp"
+CORE="src/screen.cpp src/state.cpp src/weather.cpp src/fonts.cpp src/version.cpp src/notices.cpp"
 
 # draw a page into a picture
 c++ -std=c++17 -I$JSON -o preview tools/preview.cpp $CORE
 ./preview tools/states/desk.json desk.pgm main
 
 # run the tests
-c++ -std=c++17 -I$JSON -o test tools/test.cpp src/schedule.cpp src/version.cpp src/mail.cpp src/journal.cpp $CORE && ./test
+c++ -std=c++17 -I$JSON -o test tools/test.cpp src/schedule.cpp src/mail.cpp src/journal.cpp $CORE && ./test
 ```
 
 | Path | What is there |
 |---|---|
 | `firmware/src/screen.cpp` | everything that is drawn |
+| `firmware/src/notices.cpp` | what has happened and what was read |
 | `firmware/src/icons.h` | the icons, as text |
 | `firmware/src/weather.cpp` | the forecast of Open-Meteo |
 | `firmware/src/mail.cpp` | reads mailboxes over IMAP |

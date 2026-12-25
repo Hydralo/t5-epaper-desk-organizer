@@ -26,6 +26,7 @@
 #include "guard.h"
 #include "journal.h"
 #include "mail.h"
+#include "notices.h"
 #include "progress.h"
 #include "schedule.h"
 #include "settings.h"
@@ -48,9 +49,10 @@ RTC_DATA_ATTR static Letters letters = NO_LETTERS;
 RTC_DATA_ATTR static uint8_t mailFailures[MAX_MAILBOXES];       // in a row
 RTC_DATA_ATTR static char mailProblem[80];
 RTC_DATA_ATTR static char problem[100];             // the last fetch failed because of this
-RTC_DATA_ATTR static Screen::News news = Screen::NO_NEWS;       // until a button is pressed
-RTC_DATA_ATTR static char newsText[100];
-RTC_DATA_ATTR static uint32_t newsSince = 0;                    // 0 until the clock is set
+static constexpr Notices NO_NOTICES;
+RTC_DATA_ATTR static Notices notices = NO_NOTICES;
+RTC_DATA_ATTR static uint8_t noticePart = 0;        // see Screen::part
+RTC_DATA_ATTR static char updateProblem[60];
 RTC_DATA_ATTR static uint32_t updateCheckedAt = 0;  // UTC
 RTC_DATA_ATTR static uint32_t clockSetAt = 0;       // UTC
 RTC_DATA_ATTR static Schedule schedule = FRESH_SCHEDULE;
@@ -236,6 +238,7 @@ static String download() {
     if (utc) setClock(utc);
     homeAt = localNow();
     schedule.drawnAt = NEVER;
+    notices.watch(state.printer, homeAt);
     return "";
 }
 
@@ -284,14 +287,10 @@ static String downloadWeather() {
     return "";
 }
 
-static void tell(Screen::News what, const String &text) {
-    news = what;
-    strlcpy(newsText, text.c_str(), sizeof(newsText));
-    newsSince = Board::clock();
+static void tell(Notice what, int value = 0) {
+    notices.add(what, Board::clock() ? localNow() : NEVER, value);
+    schedule.drawnAt = NEVER;
 }
-
-// Worth reading, but not worth staying for long.
-static bool goodNews() { return news == Screen::UPDATED || news == Screen::MAIL_WORKS; }
 
 static bool mailDue(int every) {
     return !letters.at || Schedule::due(letters.at / 60, Board::clock() / 60, settings.mailMinutes, every);
@@ -371,10 +370,10 @@ static void downloadMail() {
     strlcpy(mailProblem, problems.c_str(), sizeof(mailProblem));
     letters = fresh;
     showMail();
-    if (settings.mailNew && problems.isEmpty() && news == Screen::NO_NEWS) {
+    if (settings.mailNew && problems.isEmpty()) {
         int unread = 0;
         for (size_t i = 0; i < settings.mail.size(); i++) unread += letters.unread[i];
-        tell(Screen::MAIL_WORKS, String(unread));
+        tell(Notice::MAIL_WORKS, unread);
         settings.mailNew = false;
         saveMailNew(false);
     }
@@ -389,7 +388,7 @@ static void checkForUpdate() {
     std::string latest = latestRelease(body.c_str());
     if (latest.empty()) return;
     Updater::noteLatest(latest.c_str());
-    if (Updater::worthNews() && news == Screen::NO_NEWS) tell(Screen::NEW_VERSION, Updater::available());
+    if (Updater::worthNews() && !notices.has(Notice::NEW_VERSION)) tell(Notice::NEW_VERSION, versionCode(Updater::available().c_str()));
 }
 
 static void checkBattery();
@@ -430,9 +429,9 @@ static String fetch() {
     String error;
     online = connectWifi();
     if (online) {
-        if (goodNews()) {                           // it has been read by now, or nobody is there to read it
-            news = Screen::NO_NEWS;
-            schedule.drawnAt = NEVER;
+        for (Notice good : {Notice::UPDATED, Notice::MAIL_WORKS}) {     // worth reading, but not worth staying for long
+            if (notices.has(good)) schedule.drawnAt = NEVER;
+            notices.forget(good);
         }
         if (settings.homeAssistant() && Schedule::due(homeAt, localNow(), settings.options.refreshMinutes, every)) error = download();
         if (settings.weather.length() && weatherDue(localNow())) {
@@ -468,25 +467,17 @@ static String fetch() {
 
 // --- screen ----------------------------------------------------------------
 
-// How an update went is worth a day. A new version stays until a button is pressed.
-static void dropOldNews() {
-    uint32_t now = Board::clock();
-    if (!now || news == Screen::NO_NEWS || news == Screen::NEW_VERSION) return;
-    if (!newsSince) newsSince = now;
-    if (now - newsSince >= (goodNews() ? 3600 : 24 * 3600)) news = Screen::NO_NEWS;
-}
-
 static Screen screen(Minutes now) {
-    dropOldNews();
     Screen out(Board::frame(), state, now);
     out.battery = Board::batteryPercent(volts);
-    out.news = news;
-    out.newsText = newsText;
+    out.notices = notices;
+    out.part = noticePart;
+    out.updateProblem = updateProblem;
     out.caseButtons = settings.caseButtons;
     out.connected = settings.homeAssistant() || settings.weather.length() || settings.readsMail();
     // One lost connection is not worth a word, unless there is no data at all.
     if (schedule.failures > 1 || (settings.homeAssistant() && !data[0])) out.problem = problem;
-    else if (settings.readsMail()) out.problem = mailProblem;
+    if (settings.readsMail()) out.mailProblem = mailProblem;
     return out;
 }
 
@@ -500,14 +491,33 @@ static void moveClock(Minutes now) {
     schedule.clockAt = now;
 }
 
+static void versionSeen() {
+    if (!notices.has(Notice::NEW_VERSION)) return;
+    Updater::newsSeen();
+    notices.forget(Notice::NEW_VERSION);
+}
+
+// The list of notices is not on the screen any more: what was read in it is over.
+static void forgetRead() {
+    if (notices.read & bitOf(Notice::NEW_VERSION)) versionSeen();
+    notices.dropRead();
+    NoticeSet now = screen(localNow()).problems();
+    const int percent = Board::batteryPercent(volts);
+    if (percent >= 0 && percent < 30) now |= bitOf(Notice::LOW_BATTERY);     // it wavers around the limit
+    notices.problemsNow(now);
+}
+
 // Brings data and screen up to date. Needs the clock to be set.
 static void update() {
     if (schedule.fetchDue(localNow())) fetch();
     Minutes now = localNow();
     switch (schedule.toDraw(state, now)) {
         case Schedule::ALL: {
-            Clock clock = screen(now).draw(schedule.page);
+            if (schedule.page != PAGE_NOTICES) forgetRead();
+            Screen shown = screen(now);
+            Clock clock = shown.draw(schedule.page);
             Board::show();
+            if (schedule.page == PAGE_NOTICES) notices.read |= shown.onPart();
             schedule.drawn(now, clock);
             break;
         }
@@ -539,13 +549,8 @@ static void waitForRelease() {
     Board::forgetPress();
 }
 
-static void newsSeen() {
-    if (news == Screen::NEW_VERSION) Updater::newsSeen();
-    news = Screen::NO_NEWS;
-}
-
 [[noreturn]] static void setupPortal() {
-    newsSeen();
+    versionSeen();                                  // it is offered there
     Board::message(ICON_GEAR, "Setup", "Starting, you can release the button.");
     runSetupPortal(settings);                       // restarts once saved
     Board::message(ICON_GEAR, "Setup is off", "Press the button to open it again.");
@@ -571,7 +576,7 @@ static void noteButton(Button button) {
 
 // Closes by itself after a minute.
 static void runMenu() {
-    newsSeen();
+    versionSeen();                                  // it is the first line
     Screen::Menu menu;
     menu.version = VERSION;
     menu.newVersion = Updater::available().c_str();
@@ -651,32 +656,44 @@ static void openMenu() {
 }
 
 static void turnPage(int step) {
-    newsSeen();
+    noticePart = 0;
     schedule.turnPage(screen(localNow()), localNow(), step);
     if (schedule.fetchDue(localNow())) askAll();    // there is no other page
     log_i("button: page %d", (int)schedule.page);
     update();
 }
 
-static bool newsOnScreen() { return schedule.drawnPage == PAGE_MAIN && screen(localNow()).showsNews(); }
+static void showPage(Page page, int part) {
+    schedule.page = page;
+    schedule.pageUntil = localNow() + Schedule::PAGE_MINUTES;
+    schedule.drawnAt = NEVER;
+    noticePart = part;
+    update();
+}
 
-// `held` only matters for the button of the board. A press that hides a message
-// does nothing else, as the message says. The arrows still turn the page. Before the clock is set there
-// are no pages, only setup.
+// `held` only matters for the button of the board. While there is a bar at the
+// bottom of the main page, a press opens the notices. From there it goes on to
+// the rest of them and then back. Before the clock is set there are no pages, only setup.
 static void act(Button button, bool held) {
     noteButton(button);
     if (button != BOARD_BUTTON) Board::forgetPress();
-    const bool hides = Board::clock() && button != PREVIOUS_BUTTON && button != NEXT_BUTTON && newsOnScreen();
-    if (held || (button == SELECT_BUTTON && !hides)) {
+    const bool arrow = button == PREVIOUS_BUTTON || button == NEXT_BUTTON;
+    const int step = button == PREVIOUS_BUTTON ? -1 : 1;
+    if (held || (!Board::clock() && button == SELECT_BUTTON)) {
         openMenu();
     } else if (!Board::clock()) {
         return;
-    } else if (hides) {
-        newsSeen();
-        schedule.drawnAt = NEVER;
-        update();
+    } else if (schedule.drawnPage == PAGE_NOTICES && schedule.page == PAGE_NOTICES) {
+        const int part = noticePart + step;
+        if (part >= 0 && part < screen(localNow()).parts()) showPage(PAGE_NOTICES, part);
+        else if (step > 0) showPage(PAGE_MAIN, 0);
+        else turnPage(step);
+    } else if (!arrow && schedule.drawnPage == PAGE_MAIN && screen(localNow()).hasUnread()) {
+        showPage(PAGE_NOTICES, 0);
+    } else if (button == SELECT_BUTTON) {
+        openMenu();
     } else {
-        turnPage(button == PREVIOUS_BUTTON ? -1 : 1);
+        turnPage(step);
     }
 }
 
@@ -711,8 +728,8 @@ static void installUpdate(const String &version) {
     WiFi.mode(WIFI_OFF);
     if (error.isEmpty()) ESP.restart();
     Journal::write(NOT_INSTALLED, 0, versionCode(version.c_str()));
-    tell(Screen::UPDATE_FAILED, error);
-    schedule.drawnAt = NEVER;
+    strlcpy(updateProblem, error.c_str(), sizeof(updateProblem));
+    tell(Notice::NOT_INSTALLED);
 }
 
 // After power-on, RESET or setup somebody is watching. Without the time there is
@@ -731,7 +748,7 @@ static void firstRun() {
         String error = fetch();
         // A new version has to show that it can draw and be replaced by another one.
         if (Updater::onTrial() && online && Board::clock()) {
-            tell(Screen::UPDATED, VERSION);
+            tell(Notice::UPDATED, versionCode(VERSION));
             update();
             Updater::confirm();
         }
@@ -830,7 +847,7 @@ void setup() {
 
     if (cause == ESP_SLEEP_WAKEUP_UNDEFINED) {
         String undone = Updater::takeUndone(), version = Updater::takeRequest();
-        if (!undone.isEmpty()) tell(Screen::UPDATE_UNDONE, undone);
+        if (!undone.isEmpty()) tell(Notice::WENT_BACK, versionCode(undone.c_str()));
         if (!version.isEmpty()) installUpdate(version);
     }
 

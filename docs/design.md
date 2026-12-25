@@ -12,7 +12,7 @@ Everything on the screen grows out of one thing: the square cell of the clock.
 | **Block heading** | Icon, name in gray, on the right the one thing worth knowing about it. | `heading()` |
 | **Page title** | The same, larger, with a line below. | `title()` |
 | **Menu** | One line per choice: icon, name, on the right the value it has now. One level, no submenus. | `drawMenu()` |
-| **Bottom line** | Pages in the middle, power on the right. Nothing else goes there. | `foot()` |
+| **Bottom line** | Pages in the middle, power on the right. A bell to the left of the pages while there are notifications: outlined, filled when they are open. It never moves the pages. Nothing else goes there. | `foot()` |
 
 **Text.** Inter in five styles: title 44 bold, date 32, value 26 bold, text 26, label 24 in gray. Rows are 40 px apart, 36 if it is tight.
 

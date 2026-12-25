@@ -1,7 +1,5 @@
 #include "schedule.h"
 
-static constexpr int PAGE_MINUTES = 3;
-
 static Minutes nightEnds(const State &s, Minutes now) {
     Minutes end = now / DAY * DAY + s.options.nightEnd;
     return end > now ? end : end + DAY;

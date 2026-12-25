@@ -2,12 +2,15 @@
 #include <functional>
 
 #include "fonts.h"
+#include "notices.h"
 #include "state.h"
 
 constexpr int W = 960, H = 540;
 constexpr int FRAME_BYTES = W / 2 * H;      // two pixels per byte, the left one in the low half
 
-enum Page { PAGE_MAIN, PAGE_CALENDAR, PAGE_PRINTER, PAGE_MAIL, PAGE_WEATHER, PAGE_CLAUDE, PAGE_COUNT };
+enum Page { PAGE_MAIN, PAGE_CALENDAR, PAGE_PRINTER, PAGE_MAIL, PAGE_WEATHER, PAGE_CLAUDE,
+            PAGE_NOTICES,                       // the last one, so it is to the left of the main page
+            PAGE_COUNT };
 
 struct Area { int x, y, w, h; };
 constexpr Area TOAST{28, 446, W - 56, 56};
@@ -29,10 +32,15 @@ public:
     bool connected = true;                  // is there anything set up but the clock?
     bool caseButtons = false;               // three of them, or the one on the board
     std::string problem;                    // why the data is old, if it is
-    enum News { NO_NEWS, NEW_VERSION, UPDATE_FAILED, UPDATE_UNDONE, UPDATED, MAIL_WORKS } news = NO_NEWS;
-    std::string newsText;                   // the version, why it failed or how many unread
+    std::string mailProblem;                // which mailbox fails and why
+    std::string updateProblem;              // why a new version was not installed
+    Notices notices;                        // what has happened
+    int part = 0;                           // which part of a long list of notices
 
-    bool showsNews() const;                 // on the main page, or is something more urgent there?
+    NoticeSet problems() const;             // that there are now
+    bool hasUnread() const;                 // then the main page has a bar at the bottom
+    int parts() const;                      // of the list of notices, 0: there are none
+    NoticeSet onPart() const;               // which ones `part` shows
     bool has(Page page) const;              // is there anything to show on it?
     Clock draw(Page page);                  // returns where the clock is, if there is one
 
@@ -115,6 +123,8 @@ private:
     Events eventsOn(Minutes day) const;
     std::vector<Mailbox> mailboxes() const;
     std::vector<Mail> newMail() const;
+    struct Item;
+    std::vector<Item> items() const;        // the notices, the most urgent first
     Toast toast() const;
     void foot(Page current);
 
@@ -125,5 +135,6 @@ private:
     void spool(int x0, int y0, int x1, int y1, const Slot &slot);
     void mailPage();
     void weatherPage();
+    void noticesPage();
     void claudePage();
 };

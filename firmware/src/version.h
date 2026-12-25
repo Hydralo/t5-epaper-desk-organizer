@@ -1,8 +1,12 @@
 #pragma once
 #include <string>
 
-constexpr char VERSION[] = "0.2.2";                 // a release has the tag v0.2.1
+constexpr char VERSION[] = "0.3.0";                 // a release has the tag v0.3.0
 constexpr char REPOSITORY[] = "Hydralo/t5-epaper-desk-organizer";
+
+// "1.2.3" as one number and back. 0: not such a version, for example one from a file.
+int versionCode(const std::string &version);
+std::string versionText(int code);
 
 // Is version `a` later than `b`? Both like "1.2.3", with or without a "v".
 bool newer(const std::string &a, const std::string &b);

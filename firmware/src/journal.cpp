@@ -1,5 +1,7 @@
 #include "journal.h"
 
+#include "version.h"
+
 #include <stdio.h>
 #include <string.h>
 
@@ -62,18 +64,7 @@ std::vector<Entry> lastEntries(const JournalFlash &flash, size_t most) {
     return all;
 }
 
-int versionCode(const std::string &version) {
-    int major = 0, minor = 0, patch = 0;
-    if (sscanf(version.c_str(), "%4d.%2d.%2d", &major, &minor, &patch) != 3) return 0;
-    return major * 10000 + minor * 100 + patch;
-}
-
-static std::string versionName(int code) {
-    if (!code) return "a version from a file";
-    char text[40];
-    snprintf(text, sizeof(text), "version %d.%d.%d", code / 10000, code / 100 % 100, code % 100);
-    return text;
-}
+static std::string versionName(int code) { return code ? "version " + versionText(code) : "a version from a file"; }
 
 // As in mail.cpp. The order is in the flash: only add at the end.
 static const char *const MAIL_REASONS[] = {

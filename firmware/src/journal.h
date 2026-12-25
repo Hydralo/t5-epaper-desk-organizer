@@ -56,8 +56,6 @@ void addEntry(const JournalFlash &flash, uint32_t at, Incident event, int a, int
 std::vector<Entry> lastEntries(const JournalFlash &flash, size_t most);     // the newest first
 std::string describe(const Entry &entry);
 
-// "1.2.3" as one number and back.
-int versionCode(const std::string &version);
 // Which of the known faults this is. Of the text itself nothing is kept.
 int mailReason(const std::string &error);
 
