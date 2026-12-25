@@ -60,6 +60,9 @@ public:
     };
     void drawMenu(const Menu &menu);
 
+    // How far an update is. `mood` picks one of the remarks, any number will do.
+    void drawInstall(const std::string &version, int percent, unsigned mood);
+
     // How to join the board's own network; `qr` tells which modules are black.
     void drawSetup(const std::string &network, const std::string &password, const std::string &address,
                    int qrSize, const std::function<bool(int x, int y)> &qr);

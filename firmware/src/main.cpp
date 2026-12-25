@@ -18,6 +18,7 @@
 #include <soc/reset_reasons.h>
 
 #include "board.h"
+#include "progress.h"
 #include "schedule.h"
 #include "settings.h"
 #include "setup_portal.h"
@@ -487,12 +488,12 @@ static void waitForButton(uint32_t ms) {
 
 // The owner has asked for it, in the menu or on the settings page. Restarts if all is well.
 static void installUpdate(const String &version) {
-    Board::message(ICON_DOWNLOAD, "Installing version " + version, "This takes a minute or two.\nLeave the cable in if there is one.");
+    Progress progress(version, settings.options);
     String error;
     int percent = Board::batteryPercent(volts);
     if (percent >= 0 && percent < 20) error = "Charge the battery first";
     else if (!connectWifi()) error = "No Wi-Fi";
-    else error = Updater::install(version);
+    else error = Updater::install(version, [&](int percent) { progress.show(percent); });
     WiFi.disconnect(true);
     WiFi.mode(WIFI_OFF);
     if (error.isEmpty()) ESP.restart();

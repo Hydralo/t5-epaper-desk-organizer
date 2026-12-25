@@ -61,7 +61,7 @@ String finish() {
 
 void abandon() { Update.abort(); }
 
-String install(const String &version) {
+String install(const String &version, const std::function<void(int)> &progress) {
     WiFiClientSecure tls;
     tls.setCACertBundle(CERTIFICATES);
     tls.setHandshakeTimeout(15);
@@ -84,6 +84,7 @@ String install(const String &version) {
         if (!got) error = "The connection broke";
         else error = write(piece, got, done == 0);
         done += got;
+        if (error.isEmpty()) progress(int64_t(done) * 100 / size);
     }
     http.end();
     if (error.isEmpty()) {

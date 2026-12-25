@@ -137,6 +137,7 @@ void Board::showChange(const uint8_t *before) {
     if (top == H) return;
     while (!memcmp(before + (bottom - 1) * ROW, buffer + (bottom - 1) * ROW, ROW)) bottom--;
     const size_t size = (bottom - top) * ROW;
+    bool lighter = false;
     auto *white = static_cast<uint8_t *>(ps_malloc(size)), *ink = static_cast<uint8_t *>(ps_malloc(size));
     if (white && ink) {
         for (size_t i = 0; i < size; i++) {
@@ -145,7 +146,10 @@ void Board::showChange(const uint8_t *before) {
             white[i] = ink[i] = 0xFF;               // leaves both pixels alone
             for (uint8_t half : {0x0F, 0xF0}) {
                 if ((is & half) == (was & half)) continue;
-                if ((is & half) > (was & half)) white[i] &= ~half;
+                if ((is & half) > (was & half)) {
+                    white[i] &= ~half;
+                    lighter = true;
+                }
                 ink[i] = (ink[i] & ~half) | (is & half);
             }
         }
@@ -155,7 +159,7 @@ void Board::showChange(const uint8_t *before) {
         }
         Rect_t area = {.x = 0, .y = rotated ? H - bottom : top, .width = W, .height = bottom - top};
         powerOn();
-        epd_draw_image(area, white, WHITE_ON_WHITE);
+        if (lighter) epd_draw_image(area, white, WHITE_ON_WHITE);
         epd_draw_image(area, ink, BLACK_ON_WHITE);
         Board::rest();
     }

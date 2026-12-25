@@ -18,7 +18,8 @@ enum { TODAY, TOMORROW, ALL_DAY, MORE, PRINTER, PREPARING, PAUSED, FAILED, FINIS
        HOLDER, GRAMS, FEELS, WIND, CREDIT, ONLY_CLOCK, ADD_SOURCES,
        IS_OUT, INSTALL_IT, NOT_INSTALLED, OLD_IS_BACK, DID_NOT_WORK, INSTALLED, WORKS, HIDE,
        MENU, VERSION_NOW, INSTALL_NOW, GET_DATA, UPDATED_AT, ONE_MOMENT, SETTINGS, ON_PHONE, COLORS, LIGHT_COLORS, DARK_COLORS,
-       NIGHT_PAUSE, OFF, ON, SCREEN_LANGUAGE, THIS_LANGUAGE, UPSIDE_DOWN, GO_BACK, PRESS, HOLD };
+       NIGHT_PAUSE, OFF, ON, SCREEN_LANGUAGE, THIS_LANGUAGE, UPSIDE_DOWN, GO_BACK, PRESS, HOLD,
+       INSTALLING, KEEP_CABLE, CHECKING };
 
 static const char *const EN[] = {
     "Today", "Tomorrow", "all day", "+%d more", "Printer", "Preparing", "Paused", "Print failed", "Print finished",
@@ -31,7 +32,8 @@ static const char *const EN[] = {
     "Updated", "version %s works", "button hides this",
     "Menu", "version %s", "Install version %s", "Get new data now", "updated at %s", "one moment", "Settings", "on a phone or a computer",
     "Colors", "black on white", "white on black", "No updates at night", "off", "on", "Language", "English", "Upside down", "Back",
-    "Press: next", "Hold: choose"};
+    "Press: next", "Hold: choose",
+    "Installing %s", "Leave the cable in if there is one. The board restarts by itself.", "Checking every single byte"};
 
 static const char *const RU[] = {
     "Сегодня", "Завтра", "день", "ещё %d", "Принтер", "Подготовка", "Пауза", "Ошибка печати", "Печать готова",
@@ -44,7 +46,22 @@ static const char *const RU[] = {
     "Обновлено", "версия %s работает", "кнопка скроет",
     "Меню", "версия %s", "Установить версию %s", "Обновить данные", "обновлено в %s", "минуту", "Настройки", "с телефона или компьютера",
     "Цвета", "чёрным по белому", "белым по чёрному", "Ночью не обновлять", "выкл", "вкл", "Язык", "Русский", "Вверх ногами", "Назад",
-    "Нажать: дальше", "Держать: выбрать"};
+    "Нажать: дальше", "Держать: выбрать",
+    "Установка %s", "Кабель, если он подключён, не вынимай. Плата перезапустится сама.", "Проверяю каждый байт"};
+
+// Something to read while an update runs. Not to be taken seriously.
+static const char *const MOODS_EN[] = {
+    "Asking GitHub nicely", "Reticulating splines", "Herding electrons", "Counting ones, then zeros",
+    "Teaching pixels to hold still", "Blaming the cache", "Aligning bits with a ruler", "Topping up the gray ink",
+    "Untangling the Wi-Fi", "Reading the manual, finally", "Convincing the compiler it was right", "Turning it off and on again",
+    "Moving semicolons around", "Feeding the watchdog"};
+static const char *const MOODS_RU[] = {
+    "Вежливо прошу GitHub", "Ретикулирую сплайны", "Пасу электроны", "Считаю единицы, потом нули",
+    "Учу пиксели стоять смирно", "Виню во всём кэш", "Выравниваю биты по линейке", "Доливаю серых чернил",
+    "Распутываю Wi-Fi", "Наконец-то читаю инструкцию", "Мирюсь с компилятором", "Выключаю и включаю обратно",
+    "Переставляю точки с запятой", "Кормлю сторожевого пса"};
+constexpr unsigned MOODS = sizeof(MOODS_EN) / sizeof(*MOODS_EN);
+static_assert(MOODS == sizeof(MOODS_RU) / sizeof(*MOODS_RU), "one is not translated");
 
 // In the order of Sky.
 static const char *const SKY_EN[] = {"Clear", "Partly cloudy", "Cloudy", "Fog", "Drizzle", "Rain", "Snow", "Thunderstorm"};
@@ -852,6 +869,16 @@ void Screen::drawMessage(Icon what, const std::string &name, const std::string &
         end = std::min(str.find('\n', from), str.size());
         text(M, y, str.substr(from, end - from), medium32, BLACK, false, W - 2 * M);
     }
+}
+
+void Screen::drawInstall(const std::string &version, int percent, unsigned mood) {
+    memset(px, 0xFF, FRAME_BYTES);
+    title(ICON_DOWNLOAD, format(t(INSTALLING), version.c_str()));
+    number(M, 156, std::to_string(percent) + "%", 18);
+    bar(M, 318, W - M, percent, 28, 30);
+    const char *remark = percent >= 100 ? t(CHECKING) : (s.options.russian ? MOODS_RU : MOODS_EN)[mood % MOODS];
+    text(M, 404, std::string(remark) + "…", medium32);
+    text(M, 508, t(KEEP_CABLE), medium24, GRAY, false, W - 2 * M);
 }
 
 void Screen::Menu::next() {

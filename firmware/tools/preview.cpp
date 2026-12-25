@@ -1,5 +1,5 @@
 // Draws a page on a computer, with the same code as the board:
-//   preview state.json out.pgm [main|calendar|printer|weather|claude|menu] [now] [battery] [alone | problem] [ru] [12h] [dark]
+//   preview state.json out.pgm [main|calendar|printer|weather|claude|menu|install] [now] [battery] [alone | problem] [ru] [12h] [dark]
 //   If state.json has "weather", that is an answer of Open-Meteo.
 #include <stdio.h>
 #include <stdlib.h>
@@ -52,6 +52,8 @@ int main(int argc, char **argv) {
         menu.newVersion = "0.1.1";
         menu.fetchedAt = now;
         screen.drawMenu(menu);
+    } else if (argc > 3 && !strcmp(argv[3], "install")) {
+        screen.drawInstall("0.1.2", 70, 1);
     } else {
         screen.draw((Page)page);
     }

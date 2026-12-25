@@ -259,6 +259,11 @@ static void testMenu() {
             memcpy(other, frame, FRAME_BYTES);
         }
         CHECK(menu.selected == Screen::INSTALL);
+        for (int i = 0; i <= 10; i++) {
+            Screen(frame, s, 0).drawInstall(i % 2 ? "" : "10.20.30", i * 10, i + mix * 1000000000u);
+            CHECK(memcmp(frame, other, FRAME_BYTES));
+            memcpy(other, frame, FRAME_BYTES);
+        }
     }
 }
 

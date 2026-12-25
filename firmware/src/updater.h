@@ -1,6 +1,8 @@
 #pragma once
 #include <Arduino.h>
 
+#include <functional>
+
 #include "version.h"
 
 // New firmware goes into the half of the flash that is not running. After the
@@ -14,7 +16,8 @@ String write(uint8_t *data, size_t size, bool first);
 String finish();                    // checks the whole file, then the next restart uses it
 void abandon();
 
-String install(const String &version);  // from GitHub, needs Wi-Fi
+// From GitHub, needs Wi-Fi. Calls `progress` with the percentage.
+String install(const String &version, const std::function<void(int)> &progress);
 
 void begin();                       // call at every start
 bool onTrial();

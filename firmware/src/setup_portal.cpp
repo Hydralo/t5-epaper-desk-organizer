@@ -5,7 +5,10 @@
 #include <WiFi.h>
 #include <qrcode.h>
 
+#include <memory>
+
 #include "board.h"
+#include "progress.h"
 #include "setup_page.h"
 #include "updater.h"
 
@@ -144,20 +147,28 @@ static String readForm(WebServer &web, const Settings &current, Settings &s) {
 }
 
 // The board changes over only after the whole file has been checked.
-static void receiveFirmware(HTTPUpload &upload, String &error) {
+static void receiveFirmware(HTTPUpload &upload, int size, const Options &options, String &error) {
+    static std::unique_ptr<Progress> progress;
     switch (upload.status) {
         case UPLOAD_FILE_START:
             Updater::abandon();                     // an earlier try that failed
             error = "";
-            Board::message(ICON_DOWNLOAD, "Installing", "Receiving the new version.\nThis takes about a minute.");
+            progress.reset(new Progress("", options));
             break;
         case UPLOAD_FILE_WRITE:
             if (error.isEmpty()) error = Updater::write(upload.buf, upload.currentSize, upload.totalSize == 0);
+            // The size is that of the whole form, a little more than the file.
+            if (error.isEmpty() && size > 0) progress->show(min<int64_t>(int64_t(upload.totalSize + upload.currentSize) * 100 / size, 99));
             break;
         case UPLOAD_FILE_END:
-            if (error.isEmpty()) error = Updater::finish();
+            if (error.isEmpty()) {
+                progress->show(100);
+                error = Updater::finish();
+            }
+            progress.reset();
             break;
         default:
+            progress.reset();
             Updater::abandon();
             error = "The file did not arrive completely";
     }
@@ -224,7 +235,7 @@ void runSetupPortal(const Settings &current) {
         web.send(200, "text/html", note("<p><b>Sent.</b> The board restarts and tries the new version. Watch the screen: it says how it went."));
         done = true;
     }, [&] {
-        receiveFirmware(web.upload(), updateError);
+        receiveFirmware(web.upload(), web.clientContentLength(), current.options, updateError);
         if (web.upload().status == UPLOAD_FILE_ABORTED) showSetup(password, "http://" + ip.toString());
     });
     web.on("/upgrade", HTTP_POST, [&] {
