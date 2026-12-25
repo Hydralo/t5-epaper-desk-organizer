@@ -7,6 +7,12 @@
 #include "journal.h"
 #include "vault.h"
 
+const Switch SWITCHES[SWITCH_COUNT] = {
+    {"russian", &Options::russian, false}, {"hours12", &Options::hours12, false}, {"fahrenheit", &Options::fahrenheit, false},
+    {"dark", &Options::dark, true}, {"night", &Options::night, true},
+    {"calendar", &Options::calendar, true}, {"printer", &Options::printer, true}, {"mail", &Options::mail, true},
+};
+
 // Whatever this version does not know stays, for the newer one that wrote it:
 // the owner may go back and forth between them.
 static String pack(const Settings &s) {
@@ -71,9 +77,7 @@ Settings loadSettings() {
         s.caseButtons = p.getBool("case");
         s.mailNew = p.getBool("mail_new", true);
         Options &o = s.options;
-        o.russian = p.getBool("russian", o.russian);
-        o.hours12 = p.getBool("hours12", o.hours12);
-        o.fahrenheit = p.getBool("fahrenheit", o.fahrenheit);
+        for (const Switch &w : SWITCHES) o.*w.on = p.getBool(w.name, o.*w.on);
         o.refreshMinutes = p.getInt("refresh", o.refreshMinutes);
         o.nightStart = p.getInt("night_from", o.nightStart);
         o.nightEnd = p.getInt("night_to", o.nightEnd);
@@ -82,10 +86,6 @@ Settings loadSettings() {
             o.nightStart = Options().nightStart;
             o.nightEnd = Options().nightEnd;
         }
-        o.dark = p.getBool("dark", o.dark);
-        o.calendar = p.getBool("calendar", o.calendar);
-        o.printer = p.getBool("printer", o.printer);
-        o.mail = p.getBool("mail", o.mail);
         p.end();
     }
     return s;
@@ -148,17 +148,10 @@ String saveSettings(const Settings &s) {
     putPlace(p, s.place);
     p.putBool("rotated", s.rotated);
     const Options &o = s.options;
-    p.putBool("russian", o.russian);
-    p.putBool("hours12", o.hours12);
-    p.putBool("fahrenheit", o.fahrenheit);
+    for (const Switch &w : SWITCHES) p.putBool(w.name, o.*w.on);
     p.putInt("refresh", o.refreshMinutes);
     p.putInt("night_from", o.nightStart);
     p.putInt("night_to", o.nightEnd);
-    p.putBool("night", o.night);
-    p.putBool("dark", o.dark);
-    p.putBool("calendar", o.calendar);
-    p.putBool("printer", o.printer);
-    p.putBool("mail", o.mail);
     p.end();
     return error;
 }

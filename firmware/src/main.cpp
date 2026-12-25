@@ -177,16 +177,17 @@ static String brief(const String &error) {
 // Notes how it went. A single failure is nothing special, and the same one again
 // is no news for the journal. The text may name the network or a server, so only
 // the screen gets it.
-static void note(Feed &feed, Source source, const String &error) {
+static String noted(Feed &feed, Source source, const String &error) {
     const int before = feed.failures, code = feed.code;
     feed.asked(localNow(), error.isEmpty());
     if (error.isEmpty()) {
         if (before > 1) Journal::write(FETCH_WORKS, before, source + 1);
-        return;
+        return error;
     }
     strlcpy(feed.problem, brief(error).c_str(), sizeof(feed.problem));
     feed.code = faultCode;
     if (feed.failures == 2 || (feed.failures > 2 && code != faultCode)) Journal::write(FETCH_FAILED, source, faultCode);
+    return error;
 }
 
 // --- data ------------------------------------------------------------------
@@ -280,13 +281,6 @@ static String getPublic(const String &url) {
     return body;
 }
 
-static int weatherMinutes() { return max(settings.options.refreshMinutes, WEATHER_MINUTES); }
-
-static bool weatherDue(Minutes now, int every) {
-    const bool useless = weather.fahrenheit != settings.options.fahrenheit || !weather.known(now);
-    return sky.due(now, weatherMinutes(), every) || (useless && !sky.failures);
-}
-
 // Returns an error to show, or "". An old forecast stays until it ends.
 static String downloadWeather() {
     if (settings.place.name.empty()) {
@@ -308,12 +302,6 @@ static String downloadWeather() {
 static void tell(Notice what, int value = 0) {
     notices.add(what, Board::clock() ? localNow() : NEVER, value);
     schedule.drawnAt = NEVER;
-}
-
-// Everything, however fresh it is.
-static void askAll() {
-    schedule.fetchAt = localNow();
-    for (Feed *feed : {&wifi, &homeAssistant, &sky, &mail}) feed->askedAt = NEVER;
 }
 
 static String readMailbox(int box, Letters &out) {
@@ -409,12 +397,41 @@ static void checkForUpdate() {
 
 static void checkBattery();
 
-// How often to go online: as often as the most eager source wants.
+// Where the data comes from. Each has its own pace and its own failures, and all
+// share one trip to the network. What the data looks like is up to the widgets.
+struct Supplier {
+    Feed &feed;
+    bool (*wanted)();                               // is it set up?
+    int (*minutes)();                               // how often to ask
+    bool (*useless)();                              // what is known is of no use any more
+    bool needsClock;
+    String (*read)();                               // returns an error to show, or ""
+};
+
+static const Supplier SUPPLIERS[] = {
+    {homeAssistant, [] { return settings.homeAssistant(); }, [] { return settings.options.refreshMinutes; },
+     [] { return false; }, false,
+     [] { return noted(homeAssistant, FROM_HOME, download()); }},
+    {sky, [] { return settings.weather.length() > 0; }, [] { return max(settings.options.refreshMinutes, WEATHER_MINUTES); },
+     [] { return weather.fahrenheit != settings.options.fahrenheit || !weather.known(localNow()); }, false,
+     [] { return noted(sky, FROM_WEATHER, downloadWeather()); }},
+    // Each mailbox has its own failures, so it takes care of them itself.
+    {mail, [] { return settings.readsMail(); }, [] { return settings.mailMinutes; },
+     [] { return false; }, true,
+     [] { return downloadMail(), String(); }},
+};
+
+// Everything, however fresh it is.
+static void askAll() {
+    schedule.fetchAt = localNow();
+    for (const Supplier &from : SUPPLIERS) from.feed.askedAt = NEVER;
+}
+
+// How often to go online: as often as the most eager one wants. With nothing to
+// ask for once a day, to set the clock.
 static int fetchInterval() {
-    int every = DAY;                                // with nothing to ask for, only to set the clock
-    if (settings.homeAssistant()) every = settings.options.refreshMinutes;
-    if (settings.weather.length()) every = min(every, weatherMinutes());
-    if (settings.readsMail()) every = min(every, settings.mailMinutes);
+    int every = DAY;
+    for (const Supplier &from : SUPPLIERS) if (from.wanted()) every = min(every, from.minutes());
     return every;
 }
 
@@ -422,10 +439,16 @@ static int fetchInterval() {
 static Minutes nextFetch() {
     if (wifi.failures) return wifi.next(0);
     Minutes next = localNow() + DAY;
-    if (settings.homeAssistant()) next = min(next, homeAssistant.next(settings.options.refreshMinutes));
-    if (settings.weather.length()) next = min(next, sky.next(weatherMinutes()));
-    if (settings.readsMail()) next = min(next, mail.next(settings.mailMinutes));
+    for (const Supplier &from : SUPPLIERS) if (from.wanted()) next = min(next, from.feed.next(from.minutes()));
     return next;
+}
+
+// Once a day, or if the time is not known at all. Usually an answer of somebody
+// else has set it already.
+static String keepClock() {
+    const uint32_t now = Board::clock();
+    if (now && now - clockSetAt <= 24 * 3600) return "";
+    return syncClock() || now ? "" : fail(0, "Cannot get the time from the internet");
 }
 
 // The clock, the battery and the data. Returns what went wrong, in several
@@ -445,25 +468,20 @@ static String fetch() {
             if (notices.has(good)) schedule.drawnAt = NEVER;
             notices.forget(good);
         }
-        note(wifi, FROM_WIFI, "");
-        if (settings.homeAssistant() && homeAssistant.due(localNow(), settings.options.refreshMinutes, every)) {
-            error = download();
-            note(homeAssistant, FROM_HOME, error);
-        }
-        if (settings.weather.length() && weatherDue(localNow(), every)) {
-            String failed = downloadWeather();
-            note(sky, FROM_WEATHER, failed);
+        noted(wifi, FROM_WIFI, "");
+        for (const Supplier &from : SUPPLIERS) {
+            if (from.needsClock && from.wanted() && !Board::clock()) keepClock();
+            if (!from.wanted() || (from.needsClock && !Board::clock())) continue;
+            const bool useless = from.useless() && !from.feed.failures;
+            if (!useless && !from.feed.due(localNow(), from.minutes(), every)) continue;
+            const String failed = from.read();
             if (error.isEmpty()) error = failed;
         }
-        uint32_t now = Board::clock();
-        if (!now || now - clockSetAt > 24 * 3600) {
-            if (!syncClock() && !now) error = fail(0, "Cannot get the time from the internet");
-        }
-        if (settings.readsMail() && Board::clock() && mail.due(localNow(), settings.mailMinutes, every)) downloadMail();
+        const String timeless = keepClock();
+        if (!timeless.isEmpty()) error = timeless;
         checkForUpdate();
     } else {
-        error = wifiError();
-        note(wifi, FROM_WIFI, error);
+        error = noted(wifi, FROM_WIFI, wifiError());
     }
     // The radio is the biggest consumer: off before the slow screen update.
     WiFi.disconnect(true);
@@ -542,7 +560,10 @@ static void update() {
 
 // Over whatever is on the screen, so that a restart does not wipe it.
 static void showToast(const String &title, const String &text) {
-    screen(0).drawToast({title.c_str(), text.c_str(), ""});
+    Told told;
+    told.title = title.c_str();
+    told.text = text.c_str();
+    screen(0).drawToast(told);
     Board::showPart(TOAST);
 }
 

@@ -272,6 +272,24 @@ static void testNotices() {
         full.draw(PAGE_CLAUDE);
     }
 
+    // Somebody has words for each of them.
+    for (int i = 0; i < (int)Notice::COUNT; i++) {
+        State one;
+        one.waiting = (Notice)i == Notice::CLAUDE_WAITS;
+        one.printerError = (Notice)i == Notice::NO_ANSWER;
+        Screen only(frame, one, now);
+        if ((Notice)i == Notice::LOW_BATTERY) only.battery = 5;
+        if ((Notice)i == Notice::OLD_DATA) only.problem = "x";
+        if ((Notice)i == Notice::MAIL_FAILS) only.mailProblem = "x";
+        only.connected = (Notice)i != Notice::ONLY_CLOCK;
+        only.notices.add((Notice)i, now);
+        CHECK(only.onPart() == bitOf((Notice)i));
+        only.draw(PAGE_NOTICES);
+        bool words = false;
+        for (int y = 135; y < 160; y++) for (int x = 47; x < 80; x++) words = words || frame[y * W / 2 + x] != 0xFF;
+        CHECK(words);
+    }
+
     // It is to the left of the main page.
     Schedule q;
     q.turnPage(screen, now, -1);

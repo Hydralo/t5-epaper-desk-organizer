@@ -34,6 +34,16 @@ struct Settings {
     bool readsMail() const { return options.mail && !mail.empty(); }
 };
 
+// What is only on or off: the name in the flash and in setup_page.h. A new one
+// needs a line in SWITCHES and a box on that page.
+struct Switch {
+    const char *name;
+    bool Options::*on;
+    bool box;                                       // to tick on the page, not one of two choices in a list
+};
+constexpr int SWITCH_COUNT = 8;
+extern const Switch SWITCHES[SWITCH_COUNT];
+
 Settings loadSettings();
 // The passwords and the token are encrypted, see vault.h. The first time this
 // writes a key into the chip. Returns what went wrong, or "".

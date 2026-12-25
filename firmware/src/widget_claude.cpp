@@ -1,0 +1,73 @@
+#include "widget.h"
+
+static const Text SESSION = {"5 hours", "5 часов"};
+static const Text WEEK = {"Week", "Неделя"};
+static const Text RESETS = {"resets %s", "сброс %s"};
+static const Text WAITING = {"Claude is waiting", "Claude ждёт"};
+static const Text NAME = {"Claude", "Claude"};
+
+static int block(View &v, int y, int bottom, Span c) {
+    const Limit *both[] = {&v.s.session, &v.s.week};
+    bool wide = c.x1 - c.x0 > COLUMN;
+    int half = (c.x1 - c.x0 - GAP) / 2;
+    // The 5 hours end within a day: the time alone is clear, and with a weekday it would not fit.
+    std::string resets[2];
+    for (int i = 0; i < 2; i++) {
+        Minutes at = both[i]->resetsAt;
+        if (at != NEVER) resets[i] = format(v.t(RESETS), (i ? v.when(at) : v.clockText(at)).c_str());
+    }
+    v.heading(y + 40, c, ICON_TERMINAL, "Claude", wide ? "" : resets[0]);
+    for (int i = 0; i < 2; i++) {
+        int x0 = wide ? c.x0 + i * (half + GAP) : c.x0, x1 = wide ? x0 + half : c.x1;
+        int at = y + 80 + (wide ? 0 : i * 64);
+        v.text(x0, at, v.t(i ? WEEK : SESSION), medium26);
+        v.text(x1, at, format("%d%%", both[i]->percent), bold26, BLACK, true);
+        v.bar(x0, at + 14, x1, both[i]->percent);
+        if (wide && at + 66 <= bottom) v.text(x0, at + 66, resets[i], medium24, GRAY, false, half);
+    }
+    return y + (wide ? 150 : 174);
+}
+
+static bool tell(const View &v, Notice what, int, Told &out) {
+    if (what != Notice::CLAUDE_WAITS) return false;
+    out.icon = ICON_TERMINAL;
+    out.title = v.t(WAITING);
+    out.text = v.s.waitingProject.empty() ? v.s.waitingMessage : v.s.waitingProject + ": " + v.s.waitingMessage;
+    out.at = v.s.waitingSince;
+    return true;
+}
+
+static void page(View &v) {
+    v.title(ICON_TERMINAL, "Claude");
+    if (v.s.hasLimits) {
+        const Limit *both[] = {&v.s.session, &v.s.week};
+        for (int i = 0; i < 2; i++) {
+            int y = 122 + i * 160;
+            v.number(M, y, format("%d%%", both[i]->percent), 12);
+            v.text(W - M, y + 26, v.t(i ? WEEK : SESSION), medium26, BLACK, true);
+            if (both[i]->resetsAt != NEVER) {
+                v.text(W - M, y + 82, format(v.t(RESETS), v.when(both[i]->resetsAt).c_str()), medium26, GRAY, true);
+            }
+            v.bar(M, y + 104, W - M, both[i]->percent, 24, 40);
+        }
+    }
+    if (v.s.waiting) {
+        Told told;
+        tell(v, Notice::CLAUDE_WAITS, 0, told);
+        v.drawToast(told, told.at == NEVER ? "" : v.when(told.at));
+    }
+}
+
+const Widget CLAUDE_WIDGET = {
+    .name = NAME,
+    .place = Widget::COLUMN,
+    .hasBlock = [](const View &v) { return v.s.hasLimits; },
+    .block = block,
+    .height = nullptr,
+    .corner = nullptr,
+    .hasPage = [](const View &v) { return v.s.hasLimits || v.s.waiting; },
+    .page = page,
+    .silent = &State::claudeError,
+    .problems = [](const View &v) -> NoticeSet { return v.s.waiting ? bitOf(Notice::CLAUDE_WAITS) : 0; },
+    .tell = tell,
+};

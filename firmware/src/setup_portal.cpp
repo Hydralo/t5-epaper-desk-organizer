@@ -82,8 +82,10 @@ static String pageKey;
 static String value(const String &name, const Settings &s, const String &networks, const String &error) {
     const Options &o = s.options;
     auto checked = [](bool on) { return on ? " checked" : ""; };
-    auto selected = [](bool on) { return on ? " selected" : ""; };
     auto saved = [](const String &secret) { return secret.isEmpty() ? "" : "saved, leave empty to keep"; };
+    for (const Switch &w : SWITCHES) {
+        if (name == w.name) return !(o.*w.on) ? "" : w.box ? " checked" : " selected";
+    }
     if (name == "error") return error.isEmpty() ? "" : "<p role=alert><b>" + escape(error) + "</b></p>";
     if (name == "networks") return networks;
     if (name == "ssid") return escape(s.ssid);
@@ -91,19 +93,11 @@ static String value(const String &name, const Settings &s, const String &network
     if (name == "server") return escape(s.server);
     if (name == "token") return saved(s.token);
     if (name == "weather") return escape(s.weather);
-    if (name == "fahrenheit") return selected(o.fahrenheit);
     if (name == "city") return escape(s.city);
     if (name == "zone") return escape(s.zone);
-    if (name == "hours12") return selected(o.hours12);
-    if (name == "russian") return selected(o.russian);
-    if (name == "dark") return checked(o.dark);
-    if (name == "night") return checked(o.night);
     if (name == "day") return o.night ? "" : " hidden";
     if (name == "from") return clockValue(o.nightStart);
     if (name == "to") return clockValue(o.nightEnd);
-    if (name == "calendar") return checked(o.calendar);
-    if (name == "printer") return checked(o.printer);
-    if (name == "mail") return checked(o.mail);
     if (name == "rotated") return checked(s.rotated);
     if (name == "version") return VERSION;
     if (name == "key") return pageKey;
@@ -225,18 +219,14 @@ static String readForm(WebServer &web, const Settings &current, const Settings &
     const String mailError = readMailboxes(web, {&draft, &current}, s);
 
     Options &o = s.options;
+    for (const Switch &w : SWITCHES) if (w.box) o.*w.on = web.hasArg(w.name);
     o.russian = web.arg("lang") == "ru";
     o.fahrenheit = web.arg("degrees") == "F";
     o.hours12 = web.arg("hours") == "12";
     for (int minutes : REFRESH_CHOICES) {
         if (web.arg("refresh").toInt() == minutes) o.refreshMinutes = minutes;
     }
-    o.calendar = web.hasArg("calendar");
-    o.printer = web.hasArg("printer");
-    o.mail = web.hasArg("mail");
-    o.dark = web.hasArg("dark");
     int from = parseClock(web.arg("from").c_str()), to = parseClock(web.arg("to").c_str());
-    o.night = web.hasArg("night");
     if (from >= 0 && to >= 0 && from != to) {
         o.nightStart = from;
         o.nightEnd = to;

@@ -4,7 +4,7 @@ Everything on the screen grows out of one thing: the square cell of the clock.
 
 ![Icons, numbers, bars, text and tones](screens/design.png)
 
-| Part | Rule | In `screen.cpp` |
+| Part | Rule | In `canvas.cpp` and `screen.cpp` |
 |---|---|---|
 | **Icons** | 12 × 12 cells, lines one cell wide. Drawn as text in [`icons.h`](../firmware/src/icons.h). In a heading a cell is 2 px, on a page title 4 px. | `icon()` |
 | **Big numbers** | The one number a page is about has the digits of the clock. One per block, never two. | `number()` |

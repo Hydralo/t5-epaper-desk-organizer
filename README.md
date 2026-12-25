@@ -206,7 +206,7 @@ The layout does not depend on the board, so it can be changed and tested on a co
 ```sh
 cd firmware
 JSON=.pio/libdeps/T5-ePaper-S3/ArduinoJson/src
-CORE="src/screen.cpp src/state.cpp src/weather.cpp src/fonts.cpp src/version.cpp src/notices.cpp"
+CORE="src/screen.cpp src/canvas.cpp src/widget_*.cpp src/state.cpp src/weather.cpp src/fonts.cpp src/version.cpp src/notices.cpp"
 
 # draw a page into a picture
 c++ -std=c++17 -I$JSON -o preview tools/preview.cpp $CORE
@@ -218,7 +218,11 @@ c++ -std=c++17 -I$JSON -o test tools/test.cpp src/schedule.cpp src/mail.cpp src/
 
 | Path | What is there |
 |---|---|
-| `firmware/src/screen.cpp` | everything that is drawn |
+| `firmware/src/widget_*.cpp` | one file for each thing it shows: the block, the page, the notifications |
+| `firmware/src/widget.h` | what a widget is, and how to add one |
+| `firmware/src/screen.cpp` | puts the widgets on the main page, notifications, menu |
+| `firmware/src/canvas.cpp` | text, icons, bars and big numbers |
+| `firmware/src/main.cpp` | what happens at each wake-up, and where the data comes from (`SUPPLIERS`) |
 | `firmware/src/notices.cpp` | what has happened and what was read |
 | `firmware/src/icons.h` | the icons, as text |
 | `firmware/src/weather.cpp` | the forecast of Open-Meteo |
@@ -232,6 +236,16 @@ c++ -std=c++17 -I$JSON -o test tools/test.cpp src/schedule.cpp src/mail.cpp src/
 | `firmware/src/setup_page.h` | the settings page |
 | `firmware/tools` | preview, tests, sample data, font maker |
 | `homeassistant` | the file for Home Assistant |
+
+### Adding something new
+
+What it shows is a **widget**, where the data comes from is a **supplier**. They only meet in `State`, so a calendar can come from Home Assistant today and from the internet tomorrow, and nothing on the screen changes.
+
+1. Give the data a place in `State`, see `state.h`.
+2. If Home Assistant has it, read it in `parseState()` and add it to `fields()` below, which keeps it during deep sleep. If the board asks somebody else, write how and add a line to `SUPPLIERS`: when to ask, how often, and what to do. Pauses after failures and sharing one trip to the network come by themselves.
+3. Copy the smallest widget, `widget_claude.cpp`, and add it to `WIDGETS` and `Page`.
+4. For a switch in the settings, add a line to `SWITCHES` and a box to `setup_page.h`.
+5. Run the tests and look at it with `preview`, in both languages.
 
 New blocks and pages follow the [design rules](docs/design.md), so that everything looks like one piece.
 
