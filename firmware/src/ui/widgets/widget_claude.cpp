@@ -7,10 +7,16 @@ static const Text WEEK = {"Week", "Неделя"};
 static const Text RESETS = {"resets %s", "сброс %s"};
 static const Text AS_OF = {"as of %s", "на %s"};
 static const Text WAITING = {"Claude is waiting", "Claude ждёт"};
+static const Text DONE = {"Claude has finished", "Claude закончил"};
+static const Text AND_MORE = {"%s and %d more", "%s и ещё %d"};
+static const Text QUESTIONS = {"%d sessions", "Сессий: %d"};
+static const Text SESSION_NEAR = {"5 hours of Claude: %d%% used", "Claude, 5 часов: занято %d%%"};
+static const Text WEEK_NEAR = {"Week of Claude: %d%% used", "Claude, неделя: занято %d%%"};
 static const Text NAME = {"Claude", "Claude"};
 
 // The computer that knows the limits may be asleep.
 constexpr int OLD = 60;                     // minutes
+constexpr int NEAR = 90;                    // percent: time to say so
 
 static std::string asOf(const View &v) {
     const Minutes at = v.s.limits().at;
@@ -55,12 +61,47 @@ static void block(View &v, int y, int bottom, Span c) {
     }
 }
 
+static bool waits(const View &v) { return v.s.waiting || v.s.sessions.wait(v.now); }
+
+static NoticeSet problems(const View &v) {
+    NoticeSet out = waits(v) ? bitOf(Notice::CLAUDE_WAITS) : 0;
+    if (!v.s.options.claudeNews || !v.s.limits().fresh(v.now)) return out;
+    if (current(v, v.s.limits().session).percent >= NEAR) out |= bitOf(Notice::SESSION_LIMIT);
+    if (current(v, v.s.limits().week).percent >= NEAR) out |= bitOf(Notice::WEEK_LIMIT);
+    return out;
+}
+
 static bool tell(const View &v, Notice what, int, Told &out) {
-    if (what != Notice::CLAUDE_WAITS) return false;
+    const Sessions &sessions = v.s.sessions;
+    const bool names = v.s.options.claudeNames;
+    switch (what) {
+        case Notice::CLAUDE_WAITS:
+            out.title = v.t(WAITING);
+            if (!sessions.wait(v.now)) {                            // Home Assistant says so
+                out.text = !names || v.s.waitingProject.empty() ? v.s.waitingMessage : v.s.waitingProject + ": " + v.s.waitingMessage;
+                out.at = v.s.waitingSince;
+                break;
+            }
+            if (names) out.text = sessions.project;
+            if (sessions.waiting > 1) {
+                out.text = out.text.empty() ? format(v.t(QUESTIONS), sessions.waiting) : format(v.t(AND_MORE), sessions.project, sessions.waiting - 1);
+            }
+            out.at = sessions.since;
+            break;
+        case Notice::CLAUDE_DONE:
+            out.title = v.t(DONE);
+            if (names) out.text = sessions.doneProject;
+            break;
+        case Notice::SESSION_LIMIT: case Notice::WEEK_LIMIT: {
+            const bool week = what == Notice::WEEK_LIMIT;
+            const Limit limit = current(v, week ? v.s.limits().week : v.s.limits().session);
+            out.title = format(v.t(week ? WEEK_NEAR : SESSION_NEAR), limit.percent);
+            if (limit.resetsAt != NEVER) out.text = format(v.t(RESETS), v.when(limit.resetsAt).c_str());
+            break;
+        }
+        default: return false;
+    }
     out.icon = ICON_TERMINAL;
-    out.title = v.t(WAITING);
-    out.text = v.s.waitingProject.empty() ? v.s.waitingMessage : v.s.waitingProject + ": " + v.s.waitingMessage;
-    out.at = v.s.waitingSince;
     return true;
 }
 
@@ -78,7 +119,7 @@ static void page(View &v) {
             v.bar(M, y + 104, W - M, both[i].percent, 24, 40);
         }
     }
-    if (v.s.waiting) {
+    if (waits(v)) {
         Told told;
         tell(v, Notice::CLAUDE_WAITS, 0, told);
         v.drawToast(told, told.at == NEVER ? "" : v.when(told.at));
@@ -94,9 +135,9 @@ const Widget CLAUDE_WIDGET = {
     .block = block,
     .spreads = nullptr,
     .corner = nullptr,
-    .hasPage = [](const View &v) { return v.s.limits().fresh(v.now) || v.s.waiting; },
+    .hasPage = [](const View &v) { return v.s.limits().fresh(v.now) || waits(v); },
     .page = page,
     .silent = &State::claudeError,
-    .problems = [](const View &v) -> NoticeSet { return v.s.waiting ? bitOf(Notice::CLAUDE_WAITS) : 0; },
+    .problems = problems,
     .tell = tell,
 };

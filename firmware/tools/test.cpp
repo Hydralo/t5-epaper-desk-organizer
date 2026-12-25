@@ -249,6 +249,7 @@ static void testNotices() {
     State all = quiet;
     all.waiting = all.printerError = all.mailError = true;
     all.waitingMessage = std::string(200, 'W');
+    all.usage = {true, {90, NEVER}, {100, now + DAY}, NEVER};
     for (int mix = 0; mix < 8; mix++) {
         all.options.russian = mix & 1;
         all.options.hours12 = mix & 2;
@@ -282,6 +283,8 @@ static void testNotices() {
         if ((Notice)i == Notice::LOW_BATTERY) only.battery = 5;
         if ((Notice)i == Notice::OLD_DATA) only.problem = "x";
         if ((Notice)i == Notice::MAIL_FAILS) only.mailProblem = "x";
+        if ((Notice)i == Notice::SESSION_LIMIT) one.usage = {true, {95, now + 60}, {89, NEVER}, NEVER};
+        if ((Notice)i == Notice::WEEK_LIMIT) one.usage = {true, {95, now}, {90, NEVER}, NEVER};     // the 5 hours have ended
         only.connected = (Notice)i != Notice::ONLY_CLOCK;
         only.notices.add((Notice)i, now);
         CHECK(only.onPart() == bitOf((Notice)i));
@@ -330,12 +333,49 @@ static void testLimits() {
 static void testUsage() {
     const char *ANSWER = R"({"at":"2026-12-22T19:10:05+00:00","session":{"percent":27,"resets_at":"2026-12-23T00:00:00+00:00"},"week":{"percent":54,"resets_at":null}})";
     State s;
-    CHECK(parseUsage(ANSWER, -300, s.ownUsage));
+    CHECK(parseUsage(ANSWER, -300, s.ownUsage, s.sessions, 0));
     CHECK(s.ownUsage.at == at("2026-12-22T14:10") && s.ownUsage.session.resetsAt == at("2026-12-22T19:00") && s.ownUsage.session.percent == 27);
     CHECK(s.ownUsage.week.percent == 54 && s.ownUsage.week.resetsAt == NEVER);
     for (const char *bad : {"", "[]", "{}", "<html>", R"({"session":{"percent":1},"week":{"percent":2}})", R"({"at":"2026-12-22T19:10","session":null,"week":{"percent":2}})"}) {
-        CHECK(!parseUsage(bad, 0, s.ownUsage) && s.ownUsage.week.percent == 54);
+        CHECK(!parseUsage(bad, 0, s.ownUsage, s.sessions, 0) && s.ownUsage.week.percent == 54);
     }
+    // And what its sessions want.
+    CHECK(!s.sessions.news && !s.sessions.wait(0));
+    const char *NEWS = R"({"at":"2026-12-22T19:10:05Z","session":{"percent":27,"resets_at":null},"week":{"percent":54,"resets_at":null},"claude":
+        {"news":1798239650,"waiting":2,"project":"очень-длинное-название-папки-с-проектом","since":"2026-12-22T19:05:50Z","newest":"2026-12-22T19:09:10Z","done":{"project":"b","at":"2026-12-22T19:01:50Z"}}})";
+    const Minutes now = at("2026-12-22T14:20");
+    CHECK(parseUsage(NEWS, -300, s.ownUsage, s.sessions, now));
+    Sessions &news = s.sessions;
+    CHECK(news.news == 1798239650 && news.waiting == 2 && news.since == at("2026-12-22T14:05") && news.newest == at("2026-12-22T14:09"));
+    CHECK(news.doneAt == at("2026-12-22T14:01") && std::string(news.doneProject) == "b");
+    CHECK(std::string(news.project) == "очень-длинное-название-па");      // whole letters only
+    CHECK(news.wait(now + 59) && !news.wait(now + 60));                 // the computer has gone
+    CHECK(Screen(frame, s, now).problems() == (bitOf(Notice::CLAUDE_WAITS)) && Screen(frame, s, now).has(PAGE_CLAUDE));
+
+    Notices notices;
+    notices.watch(Sessions(), news, now);
+    CHECK(notices.has(Notice::CLAUDE_DONE) && notices.at[(int)Notice::CLAUDE_DONE - Notices::FIRST] == news.doneAt);
+    notices.read = bitOf(Notice::CLAUDE_WAITS) | bitOf(Notice::CLAUDE_DONE);
+    notices.dropRead();
+    Sessions later = news;
+    notices.watch(news, later, now);
+    CHECK(!notices.has(Notice::CLAUDE_DONE) && notices.read & bitOf(Notice::CLAUDE_WAITS));     // seen is seen
+    later.waiting = 1;                                                                          // one was answered
+    notices.watch(news, later, now);
+    CHECK(notices.read & bitOf(Notice::CLAUDE_WAITS));
+    later.newest++;
+    CHECK(!later.looksLike(news));
+    notices.watch(news, later, now);
+    CHECK(!(notices.read & bitOf(Notice::CLAUDE_WAITS)));
+    notices.watch(Sessions(), news, now);
+    later.doneAt = NEVER;                                                                       // it goes on
+    notices.watch(news, later, now);
+    CHECK(!notices.has(Notice::CLAUDE_DONE));
+    s.options.claudeNews = false;
+    leaveOut(s);
+    CHECK(!s.sessions.waiting && s.ownUsage.known);
+    s.options.claudeNews = true;
+
     // Only one of the two ways counts, and Home Assistant does not touch the other.
     s.usage = {true, {1, NEVER}, {2, NEVER}, NEVER};
     CHECK(s.limits().week.percent == 2);

@@ -48,6 +48,9 @@ RTC_DATA_ATTR static Weather weather = NO_WEATHER;
 static constexpr Letters NO_LETTERS;
 RTC_DATA_ATTR static Letters letters = NO_LETTERS;
 RTC_DATA_ATTR static Usage usage = NO_USAGE;
+static constexpr Sessions NO_SESSIONS;
+RTC_DATA_ATTR static Sessions sessions = NO_SESSIONS;
+RTC_DATA_ATTR static bool computerSilent = false;   // it has stopped to answer
 RTC_DATA_ATTR static uint32_t computerIp = 0;       // where it was found last
 RTC_DATA_ATTR static uint16_t computerPort = 0;
 RTC_DATA_ATTR static uint8_t mailFailures[MAX_MAILBOXES];       // in a row
@@ -264,6 +267,23 @@ static String download() {
 
 constexpr int COMPUTER_PORT = 8765;                 // the same as in claude_usage.sh
 
+// Takes over what the computer says.
+static bool heardFrom(const char *answer) {
+    const Sessions before = sessions;
+    const Minutes now = localNow();
+    if (!parseUsage(answer, offsetAt(settings.zone.c_str(), Board::clock()), usage, sessions, now)) return false;
+    computerSilent = false;
+    state.ownUsage = usage;
+    if (!settings.options.claudeNews) return true;
+    state.sessions = sessions;
+    notices.watch(before, sessions, now);
+    const bool visible = schedule.page == PAGE_MAIN || schedule.page == PAGE_CLAUDE;    // somebody may be reading another one
+    if (visible && !(sessions.looksLike(before) && sessions.wait(now) == before.wait(now))) schedule.drawnAt = NEVER;
+    return true;
+}
+
+static String computerHost;                         // the last one that answered, with its port
+
 static bool askComputer(const String &host) {
     Guard::feed();
     HTTPClient http;
@@ -274,8 +294,8 @@ static bool askComputer(const String &host) {
     const int code = http.GET();
     const String body = code == HTTP_CODE_OK ? readBody(http) : "";
     http.end();
-    if (!parseUsage(body.c_str(), offsetAt(settings.zone.c_str(), Board::clock()), usage)) return false;
-    state.ownUsage = usage;
+    if (!heardFrom(body.c_str())) return false;
+    computerHost = host;
     return true;
 }
 
@@ -291,16 +311,22 @@ static bool findComputer() {
     return found;
 }
 
+static String chosenComputer() {
+    const String host = resolveLocal("http://" + settings.computer).substring(7);
+    return host.indexOf(':') < 0 ? host + ":" + COMPUTER_PORT : host;
+}
+
+static String foundComputer() { return IPAddress(computerIp).toString() + ":" + computerPort; }
+
 // How much of the limits of Claude is used. The computer may be asleep, which is
 // no failure: for a day the numbers of before will do.
 static String downloadUsage() {
     const Minutes now = localNow();
     bool got;
     if (settings.computer.length()) {
-        const String host = resolveLocal("http://" + settings.computer).substring(7);
-        got = askComputer(host.indexOf(':') < 0 ? host + ":" + COMPUTER_PORT : host);
+        got = askComputer(chosenComputer());
     } else {
-        auto ask = [] { return askComputer(IPAddress(computerIp).toString() + ":" + computerPort); };
+        auto ask = [] { return askComputer(foundComputer()); };
         got = computerIp && ask();
         // The search takes seconds, so not each time.
         const bool patient = claude.askedAt != NEVER && usage.known && now - usage.at < 60;
@@ -803,6 +829,96 @@ static void waitForButton(uint32_t ms) {
     }
 }
 
+// --- news ------------------------------------------------------------------
+
+// Asks the computer for news of Claude. It answers when there are some, or after
+// 50 seconds, so this does not wait for it.
+struct NewsLine {
+    WiFiClient line;
+    String answer;
+    uint32_t askedAt = 0, notBefore = 0;            // millis()
+    bool asked = false;
+    int failures = 0;                               // in a row
+
+    void hangUp() {
+        line.stop();
+        answer = "";
+        asked = false;
+    }
+    void pause(uint32_t ms) { notBefore = millis() + ms; }
+
+    void ask() {
+        if (computerHost.isEmpty()) computerHost = settings.computer.length() ? chosenComputer() : foundComputer();
+        const int colon = computerHost.lastIndexOf(':');
+        const String host = computerHost.substring(0, colon);
+        asked = true;
+        askedAt = millis();
+        if (!line.connect(host.c_str(), computerHost.substring(colon + 1).toInt(), 2000)) return;
+        line.print("GET /?news=" + String(sessions.news) + " HTTP/1.1\r\nHost: " + host + "\r\nConnection: close\r\n\r\n");
+    }
+
+    void listen() {
+        if (!asked) {
+            if ((int32_t)(millis() - notBefore) >= 0) ask();
+            return;
+        }
+        char piece[256];
+        while (line.available() > 0) {
+            const int got = line.read(reinterpret_cast<uint8_t *>(piece), sizeof(piece));
+            if (got <= 0) break;
+            answer.concat(piece, got);
+        }
+        const bool tooMuch = answer.length() > 8000, tooLong = millis() - askedAt > 65000;
+        if (line.connected() && !tooMuch && !tooLong) return;
+        const int body = answer.indexOf("\r\n\r\n");
+        const uint32_t before = sessions.news;
+        const bool good = body > 0 && !tooMuch && heardFrom(answer.c_str() + body + 4);
+        const bool quick = millis() - askedAt < 10000;
+        failures = good ? 0 : failures + 1;
+        hangUp();
+        if (!good) pause(5000);
+        else if (quick && sessions.news == before) pause(10000);        // nobody holds the answer back
+    }
+};
+
+static bool hearsNews() {
+    return settings.options.asksComputer() && settings.options.claudeNews && sessions.news && !computerSilent
+        && Board::batteryPercent(volts) < 0 && !settings.options.isNight(localNow());
+}
+
+// On a cable the board can afford to stay in the Wi-Fi. For the rest it does the
+// same as when it wakes up each minute.
+static void waitForNews() {
+    if (!hearsNews()) return;
+    Board::usbPort(false);                          // as after sleep
+    NewsLine news;
+    auto leave = [&] {                              // before everything else that needs the radio, or wants it off
+        news.hangUp();
+        WiFi.disconnect(true);
+        WiFi.mode(WIFI_OFF);
+    };
+    for (; hearsNews(); delay(20)) {
+        Guard::feed();
+        if (Board::pressed() != NO_BUTTON) {
+            leave();
+            waitForButton(10000);
+            continue;
+        }
+        if (schedule.fetchDue(localNow())) leave();
+        update();
+        Board::rest();
+        if (WiFi.status() != WL_CONNECTED) {
+            news.hangUp();
+            if (!connectWifi()) news.failures++;
+        } else {
+            news.listen();
+        }
+        // It sleeps or has gone. The next regular request will tell.
+        if (news.failures >= 3) computerSilent = true;
+    }
+    leave();
+}
+
 // --- wake-ups --------------------------------------------------------------
 
 // The owner has asked for it, in the menu or on the settings page. Restarts if all is well.
@@ -922,7 +1038,10 @@ void setup() {
     applyOptions();
     showMail();
     if (settings.readsWeather()) state.weather = weather;
-    if (settings.options.asksComputer()) state.ownUsage = usage;
+    if (settings.options.asksComputer()) {
+        state.ownUsage = usage;
+        if (settings.options.claudeNews) state.sessions = sessions;
+    }
     state.place = settings.place.name;
     if (!Board::frame()) Board::sleep(3600);
     if (cause == ESP_SLEEP_WAKEUP_UNDEFINED) volts = Board::batteryVolts();     // not known after a restart
@@ -957,6 +1076,7 @@ void setup() {
     update();
     if (Board::pressed() != NO_BUTTON) waitForButton(10000);  // pressed while the board was busy
     Guard::allWell();
+    waitForNews();
 
     int32_t left = schedule.wakeAt(localNow()) * 60 - (int32_t)localSeconds();
     Board::sleep(left > 1 ? left : 1);

@@ -4,13 +4,14 @@
 // What the owner should know, the most urgent first. A problem is there as long
 // as it lasts. An event has happened once and is over when it has been read.
 enum class Notice : uint8_t {
-    CLAUDE_WAITS, LOW_BATTERY, OLD_DATA, NO_ANSWER, MAIL_FAILS,                                             // problems
-    PRINT_FAILED, NOT_INSTALLED, WENT_BACK, PRINT_DONE, NEW_VERSION, UPDATED, MAIL_WORKS,                   // events
+    CLAUDE_WAITS, LOW_BATTERY, OLD_DATA, NO_ANSWER, MAIL_FAILS, SESSION_LIMIT, WEEK_LIMIT,                  // problems
+    PRINT_FAILED, NOT_INSTALLED, WENT_BACK, PRINT_DONE, CLAUDE_DONE, NEW_VERSION, UPDATED, MAIL_WORKS,                   // events
     ONLY_CLOCK,                                                                                             // no hurry
     COUNT
 };
 
 using NoticeSet = uint16_t;                         // a bit for each
+static_assert(static_cast<int>(Notice::COUNT) <= 16, "NoticeSet is too small");
 constexpr NoticeSet bitOf(Notice n) { return 1 << static_cast<int>(n); }
 
 // What is remembered of them, small enough to survive deep sleep. One event of a
@@ -29,5 +30,6 @@ struct Notices {
     void dropRead() { there &= ~read; }
     // A problem that has gone may be told again when it comes back.
     void problemsNow(NoticeSet problems);
+    void watch(const Sessions &before, const Sessions &now, Minutes time);
     void watch(const Printer &printer, Minutes now);    // has a print ended?
 };

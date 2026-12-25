@@ -95,6 +95,7 @@ static State withoutHome(const State &s) {
     out.ownMail = s.ownMail;
     out.letters = s.letters;
     out.ownUsage = s.ownUsage;
+    out.sessions = s.sessions;
     return out;
 }
 
@@ -103,7 +104,8 @@ void leaveOut(State &s) {
     if (!s.options.calendar) s.calendar.clear(), s.calendarError = false;
     if (!s.options.mail) s.mail.clear(), s.ownMail.clear(), s.letters.clear(), s.mailError = false;
     if (!s.options.weather) s.weather = Weather();
-    if (!s.options.limits) s.usage = s.ownUsage = NO_USAGE, s.waiting = s.claudeError = false;
+    if (!s.options.limits) s.usage = s.ownUsage = NO_USAGE, s.claudeError = false;
+    if (!s.options.limits || !s.options.claudeNews) s.waiting = false, s.sessions = Sessions();
 }
 
 bool parseState(const char *json, State &out) {
@@ -163,13 +165,40 @@ bool parseState(const char *json, State &out) {
     return true;
 }
 
-bool parseUsage(const char *json, int offset, Usage &out) {
+bool Sessions::looksLike(const Sessions &o) const {
+    return waiting == o.waiting && since == o.since && newest == o.newest && doneAt == o.doneAt
+        && !strcmp(project, o.project) && !strcmp(doneProject, o.doneProject);
+}
+
+// Cuts between two letters, not inside of one.
+template <size_t SIZE> static void copyName(char (&out)[SIZE], JsonVariantConst from) {
+    const std::string name = str(from);
+    size_t size = std::min(name.size(), SIZE - 1);
+    while (size < name.size() && size && (name[size] & 0xC0) == 0x80) size--;
+    memcpy(out, name.data(), size);
+    out[size] = 0;
+}
+
+bool parseUsage(const char *json, int offset, Usage &out, Sessions &sessions, Minutes now) {
     JsonDocument doc;
     if (deserializeJson(doc, json) || !doc["session"]["percent"].is<int>() || !doc["week"]["percent"].is<int>()) return false;
     Usage read = {true, limit(doc["session"]), limit(doc["week"]), parseTime(doc["at"])};
     if (read.at == NEVER) return false;
-    for (Minutes *time : {&read.at, &read.session.resetsAt, &read.week.resetsAt}) if (*time != NEVER) *time += offset;
+    JsonVariantConst claude = doc["claude"], done = claude["done"];
+    Sessions seen;
+    seen.waiting = claude["waiting"] | 0;
+    copyName(seen.project, claude["project"]);
+    seen.since = parseTime(claude["since"]);
+    seen.newest = parseTime(claude["newest"]);
+    copyName(seen.doneProject, done["project"]);
+    seen.doneAt = parseTime(done["at"]);
+    seen.news = claude["news"] | 0u;
+    for (Minutes *time : {&read.at, &read.session.resetsAt, &read.week.resetsAt, &seen.since, &seen.newest, &seen.doneAt}) {
+        if (*time != NEVER) *time += offset;
+    }
+    seen.at = now;
     out = read;
+    sessions = seen;
     return true;
 }
 

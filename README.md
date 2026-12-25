@@ -31,7 +31,7 @@ Firmware for the **LilyGO T5 4.7" E-Paper S3 (V2.3)**, 960×540.
 - **Calendar** for today and tomorrow, with the current event highlighted. Any calendar in Home Assistant works, such as iCloud or Google.
 - **3D printer**: progress and finish time of a Bambu Lab print, temperatures, and every AMS with the filament left on each spool.
 - **Mail**: how many unread messages wait in each mailbox, who wrote and about what. Up to five mailboxes, read directly over IMAP.
-- **Claude**: how much of the usage limits of a plan is used and when they reset.
+- **Claude**: how much of the usage limits of a plan is used and when they reset, and a bar at the bottom when Claude Code waits for you or has finished.
 - **Works alone.** Clock, weather and mail need only Wi-Fi, and Claude a Mac. Home Assistant is optional and adds the calendar, the printer and more mailboxes.
 - **Only what matters.** Blocks with nothing to show disappear, and the rest takes their place.
 - **Setup from a phone.** Scan the QR code on the screen; there is no app to install and no file to edit on the board.
@@ -68,7 +68,7 @@ The button in use is the third one on the board, next to RST and BOOT. [Three mo
 
 <img src="docs/screens/setup.png" alt="The setup screen with a QR code, the name of the network and its password" width="480">
 
-That is all it needs. [Mail](#mail) and the [limits of Claude](#claude-usage-limits) are added on the same page. For the calendar and the printer, connect [Home Assistant](#home-assistant).
+That is all it needs. [Mail](#mail) and the [limits of Claude](#claude) are added on the same page. For the calendar and the printer, connect [Home Assistant](#home-assistant).
 
 > [!TIP]
 > The USB port disappears while the board sleeps. Press RST and it is back for a minute. If Upload still fails, hold BOOT, press RST, release BOOT and try again.
@@ -92,9 +92,9 @@ The board only looks: messages stay unread. If others can see your desk, switch 
 > [!IMPORTANT]
 > An app password opens the whole mailbox, not only the subjects. Read [how it is stored](#security). You can revoke it at any time where you made it.
 
-## Claude usage limits
+## Claude
 
-Optional. How much of the 5 hours and of the week of a Claude plan is used, without Home Assistant. The numbers come from a Mac in the same network with [Claude Code](https://code.claude.com/docs/en/overview), signed in with a Pro or Max plan.
+Optional. How much of the 5 hours and of the week of a Claude plan is used, and whether Claude Code waits for you, without Home Assistant. This comes from a Mac in the same network with [Claude Code](https://code.claude.com/docs/en/overview), signed in with a Pro or Max plan.
 
 1. On the Mac, paste this into Terminal. If macOS asks about the local network, allow it.
 
@@ -103,14 +103,28 @@ Optional. How much of the 5 hours and of the week of a Claude plan is used, with
    sh claude_usage.sh install
    ```
 
-   It says "Ready" and shows the numbers.
+   It shows every step and what came of it: `✓` done and checked, `–` was not there, `!` done with a remark, `✗` failed, with the reason.
 2. Hold the button on the board, choose **Settings**, scan the QR code, open **Claude**, switch on **Show the usage limits**, leave **Get them from** at the computer, and save. The board finds the Mac by itself.
 
 If it does not, for example because the two are in different networks behind one router, enter the address that the script shows in the field **Computer**. The router has to let the board reach port 8765 of the Mac, and the address should not change.
 
-**How it works.** Every 15 minutes the script asks Claude Code with `claude -p /usage`, which sends no message to a model and uses up nothing. macOS itself waits at the port and starts the script for a moment when the board asks. **Neither the script nor the board ever sees the sign-in of Claude.** While the Mac sleeps, the numbers stay as they were. After an hour the screen says from when they are, after a day they disappear.
+**Notifications.** The bar at the bottom tells when
 
-`sh claude_usage.sh uninstall` removes everything again. If no numbers come, look at `~/Library/Application Support/desk-organizer/last.log`. Claude Code calls the [format of its report](https://code.claude.com/docs/en/agent-sdk/typescript#sdkusagereport) experimental, so an update of it may break this.
+- a session has been waiting for your answer for half a minute. It goes away once you have answered or refused. If several wait, it names the one that waits longest and how many more there are;
+- a session has finished after working for more than two minutes. It goes away once you have seen it, or when that session goes on;
+- 90% of the 5 hours or of the week are used, once until the limit resets.
+
+On a cable the board stays in the Wi-Fi and knows within seconds. On battery it asks together with the other data, every 10 minutes unless you chose otherwise. It cannot see the cable itself: with a battery connected it only knows once that is nearly full. During the pause at night it stays silent. The settings under **Claude** switch the notifications off, or only the names of the projects. Sessions in the cloud or on another computer are not seen, and one that stopped because of an error looks like one that has finished.
+
+**How it works.** Every 5 seconds, or once a minute while no board asks, the script looks at [`claude agents --json`](https://code.claude.com/docs/en/agent-view#list-sessions-as-json), where Claude Code says which sessions work and which wait. It changes no settings of Claude Code and needs no hooks. Every 15 minutes the script asks Claude Code with `claude -p /usage`, which sends no message to a model and uses up nothing. macOS itself waits at the port and starts the script when the board asks. On a cable the answer is held back until there is news, for 50 seconds at most. **Neither the script nor the board ever sees the sign-in of Claude.** While the Mac sleeps, the numbers stay as they were. After an hour the screen says from when they are, after a day they disappear.
+
+To remove everything, whether or not you still have the file:
+
+```sh
+sh ~/Library/Application\ Support/desk-organizer/claude_usage.sh uninstall
+```
+
+It lists what it stopped and removed. On the board, switch Claude off in the settings. If no numbers come, look at `~/Library/Application Support/desk-organizer/last.log`. Claude Code calls the [format of its report](https://code.claude.com/docs/en/agent-sdk/typescript#sdkusagereport) experimental, so an update of it may break this.
 
 <details>
 <summary><b>By way of Home Assistant, or from Linux</b></summary>
@@ -144,7 +158,7 @@ Then add the sources you want. The board finds them by itself:
 | Calendar | Any calendar integration, for example [CalDAV](https://www.home-assistant.io/integrations/caldav/) for iCloud |
 | Printer | [ha-bambulab](https://github.com/greghesp/ha-bambulab), with its default English entity IDs |
 | Mail, instead of [directly](#mail) | [IMAP](https://www.home-assistant.io/integrations/imap/), once for each mailbox. Gmail needs an app password. The name of the device in Home Assistant is the name on the screen, so make it short. |
-| Claude usage limits, instead of [directly](#claude-usage-limits) | The same script, with the address of Home Assistant |
+| Claude usage limits, instead of [directly](#claude) | The same script, with the address of Home Assistant |
 
 <details>
 <summary><b>What the printer page shows</b></summary>
@@ -240,7 +254,7 @@ The board wakes up once a minute to move the digits of the clock, with the time 
 - **That key is permanent.** The first time you save the settings, or after an update from a version before 0.2.0, the firmware writes a random key into one of the six key slots of the ESP32-S3. This happens once and cannot be undone. If a suitable key is there already, it is used and nothing is written, and at least three slots always stay free. The board can still be flashed with any firmware, over USB as before.
 - Encryption does not protect against someone who takes the board and puts their own program on it: that program can use the key as well. If the board gets lost, revoke the app passwords and the token.
 - The token should belong to a user without administrator rights.
-- The script for the limits of Claude gives two percentages and three times to anyone who asks the computer in its network, also in a café. Anyone in your home network can send false ones to Home Assistant. Nothing else is possible that way.
+- The script for Claude tells anyone who asks the computer in its network, also in a café: two percentages, a few times, how many sessions wait, and the names of the folders of two of them. Never what is said in a session. If a folder name is a secret, do not use the script in networks of others. Anyone in your home network can send false ones to Home Assistant. Nothing else is possible that way.
 - Updates come over HTTPS from the releases of this repository. They are not signed separately: whoever could publish a release here could also read the passwords on the boards that install it.
 - The settings page is reachable only through the board's own network. Its password of 12 characters is new each time and visible only on the screen. Pages of other sites cannot send anything to it.
 - The board checks who issued the certificate of a server and for which name, but not whether it has expired.
@@ -294,7 +308,7 @@ New blocks and pages follow the [design rules](docs/design.md), so that everythi
 - [ ] Battery life has not been measured yet
 - [x] Mail straight from the mailboxes
 - [ ] Printer and calendar straight from the source, without Home Assistant
-- [x] Claude usage limits, by way of a computer with Claude Code
+- [x] Claude usage limits and notifications, by way of a computer with Claude Code
 - [ ] Printed enclosure
 - [ ] Installation from the browser, without VS Code
 

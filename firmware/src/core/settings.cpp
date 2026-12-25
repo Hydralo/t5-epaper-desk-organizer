@@ -12,6 +12,7 @@ const Switch SWITCHES[SWITCH_COUNT] = {
     {"dark", &Options::dark, true}, {"night", &Options::night, true},
     {"calendar", &Options::calendar, true}, {"printer", &Options::printer, true}, {"mail", &Options::mail, true},
     {"show_weather", &Options::weather, true}, {"show_claude", &Options::limits, true}, {"claude", &Options::claude, false},
+    {"claude_news", &Options::claudeNews, true}, {"claude_names", &Options::claudeNames, true},
 };
 
 // Whatever this version does not know stays, for the newer one that wrote it:

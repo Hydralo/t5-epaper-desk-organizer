@@ -43,7 +43,7 @@ struct Switch {
     bool Options::*on;
     bool box;                                       // to tick on the page, not one of two choices in a list
 };
-constexpr int SWITCH_COUNT = 11;
+constexpr int SWITCH_COUNT = 13;
 extern const Switch SWITCHES[SWITCH_COUNT];
 
 Settings loadSettings();

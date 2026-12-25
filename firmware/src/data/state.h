@@ -41,6 +41,20 @@ struct Usage {
 
     bool fresh(Minutes now) const { return known && (at == NEVER || now - at < DAY); }
 };
+// What the sessions of Claude Code on a computer want. Survives deep sleep.
+struct Sessions {
+    int waiting = 0;                // how many need an answer
+    char project[48] = "";          // the one that has been waiting for longest
+    Minutes since = NEVER, newest = NEVER;      // when the first and the last of them began to wait
+    char doneProject[48] = "";      // the one that has finished last after some work
+    Minutes doneAt = NEVER;         // NEVER: none, or you have been there since
+    Minutes at = NEVER;             // when the computer said so
+    uint32_t news = 0;              // the number of this news, 0: the computer does not tell any
+
+    // If the computer has gone, the question may have been answered on it.
+    bool wait(Minutes now) const { return waiting > 0 && now - at < 60; }
+    bool looksLike(const Sessions &other) const;
+};
 constexpr Usage NO_USAGE = {false, {0, NEVER}, {0, NEVER}, NEVER};
 
 struct Slot {
@@ -79,6 +93,8 @@ struct Options {
     // Widgets to show at all.
     bool calendar = true, printer = true, mail = true, weather = true, limits = true;
     bool claude = false;                    // ask a computer for the limits, not Home Assistant
+    bool claudeNews = true;                 // tell when Claude waits or has finished and when a limit is near
+    bool claudeNames = true;                // and in which project
     // A Layout and the key of a Widget for each of its places, such as
     // "wide-halves calendar printer mail". Anything else: the board decides.
     std::string main;
@@ -109,6 +125,7 @@ struct State {
     std::vector<Mailbox> ownMail;   // the mailboxes that the board reads itself
     std::vector<Letter> letters;    // the newest ones in them
     Usage ownUsage = NO_USAGE;      // from a computer, see Options::claude
+    Sessions sessions;              // the same
 
     const Usage &limits() const { return options.claude ? ownUsage : usage; }
 };
@@ -132,7 +149,7 @@ Minutes parseTime(const char *iso);
 
 // The answer of claude_usage.sh, its times are UTC. `offset`: see offsetAt().
 // False if it is something else.
-bool parseUsage(const char *json, int offset, Usage &out);
+bool parseUsage(const char *json, int offset, Usage &out, Sessions &sessions, Minutes now);
 
 // "23:05" in minutes; -1 if it is something else.
 int parseClock(const char *text);
