@@ -3,7 +3,8 @@
 # T5 E-Paper Desk Organizer
 
 **Your clock, weather, calendar, 3D printer and mail on a quiet paper screen.**<br>
-No server, no cloud account. The board gets its data and draws everything itself.
+No server, no cloud account. The board gets its data and draws everything itself.<br>
+Firmware for the **LilyGO T5 4.7" E-Paper S3 (V2.3)**, 960×540.
 
 [![Build](https://github.com/Hydralo/t5-epaper-desk-organizer/actions/workflows/build.yml/badge.svg)](https://github.com/Hydralo/t5-epaper-desk-organizer/actions/workflows/build.yml)
 [![License: MIT](https://img.shields.io/badge/license-MIT-black)](LICENSE)
@@ -19,6 +20,9 @@ No server, no cloud account. The board gets its data and draws everything itself
 
 > [!NOTE]
 > This is a beta: expect rough edges.
+
+> [!IMPORTANT]
+> LilyGO sells several boards called T5. This firmware is only for the one with the **4.7-inch** screen and an ESP32-S3, V2.3. It does not run on the small 2.13-inch T5 or on the T5 S3 Pro. See [Hardware](#hardware).
 
 ## Features
 
@@ -48,7 +52,7 @@ No server, no cloud account. The board gets its data and draws everything itself
 
 | Part | Notes |
 |---|---|
-| **LilyGO T5 4.7" E-Paper S3, V2.3** | 960×540, 16 grays. The only supported board: the older T5 with an ESP32 and other sizes are wired differently. |
+| **LilyGO T5 4.7" E-Paper S3, V2.3** | 960×540, 16 grays. The only supported board. The older 4.7" T5 with an ESP32, the T5 S3 Pro and the small 2.13" T5 are wired differently. |
 | USB-C cable | It must carry data, for the first installation. |
 | LiPo battery, optional | JST-PH 2.0 plug. Check the polarity against the marks on the board first. |
 
