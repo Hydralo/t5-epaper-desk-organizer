@@ -2,6 +2,8 @@
 #include <stdio.h>
 #include <string.h>
 
+#include <algorithm>
+
 #include "../src/mail.h"
 #include "../src/schedule.h"
 #include "../src/version.h"
