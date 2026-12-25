@@ -98,11 +98,12 @@ static State withoutHome(const State &s) {
     return out;
 }
 
-// What the owner does not want to see.
-static void leaveOut(State &s) {
+void leaveOut(State &s) {
     if (!s.options.printer) s.printer = Printer(), s.printerError = false;
     if (!s.options.calendar) s.calendar.clear(), s.calendarError = false;
-    if (!s.options.mail) s.mail.clear(), s.mailError = false;
+    if (!s.options.mail) s.mail.clear(), s.ownMail.clear(), s.letters.clear(), s.mailError = false;
+    if (!s.options.weather) s.weather = Weather();
+    if (!s.options.limits) s.usage = s.ownUsage = NO_USAGE, s.waiting = s.claudeError = false;
 }
 
 bool parseState(const char *json, State &out) {

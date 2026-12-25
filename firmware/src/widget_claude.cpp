@@ -24,8 +24,6 @@ static Limit current(const View &v, const Limit &read) {
 
 static void block(View &v, int y, int bottom, Span c) {
     const Limit both[] = {current(v, v.s.limits().session), current(v, v.s.limits().week)};
-    bool wide = c.x1 - c.x0 > COLUMN;
-    int half = (c.x1 - c.x0 - GAP) / 2;
     // The 5 hours end within a day: the time alone is clear, and with a weekday it would not fit.
     std::string resets[2];
     for (int i = 0; i < 2; i++) {
@@ -36,7 +34,8 @@ static void block(View &v, int y, int bottom, Span c) {
     if (bottom - y < ONE_LINE) {
         return v.heading(y + 40, c, ICON_TERMINAL, "Claude", format("%d%% / %d%%", both[0].percent, both[1].percent), true);
     }
-    v.heading(y + 40, c, ICON_TERMINAL, "Claude", wide || !old.empty() ? old : resets[0]);
+    const bool roomy = bottom - y >= 240;           // for both times below the bars
+    v.heading(y + 40, c, ICON_TERMINAL, "Claude", roomy || !old.empty() ? old : resets[0]);
     if (bottom - y <= HALF) {
         const int name = std::max(textWidth(v.t(SESSION), medium26), textWidth(v.t(WEEK), medium26));
         for (int i = 0; i < 2; i++) {
@@ -48,12 +47,11 @@ static void block(View &v, int y, int bottom, Span c) {
         return;
     }
     for (int i = 0; i < 2; i++) {
-        int x0 = wide ? c.x0 + i * (half + GAP) : c.x0, x1 = wide ? x0 + half : c.x1;
-        int at = y + 80 + (wide ? 0 : i * 64);
-        v.text(x0, at, v.t(i ? WEEK : SESSION), medium26);
-        v.text(x1, at, format("%d%%", both[i].percent), bold26, BLACK, true);
-        v.bar(x0, at + 14, x1, both[i].percent);
-        if (wide && at + 66 <= bottom) v.text(x0, at + 66, resets[i], medium24, GRAY, false, half);
+        const int at = y + 80 + i * (roomy ? 100 : 64);
+        v.text(c.x0, at, v.t(i ? WEEK : SESSION), medium26);
+        v.text(c.x1, at, format("%d%%", both[i].percent), bold26, BLACK, true);
+        v.bar(c.x0, at + 14, c.x1, both[i].percent);
+        if (roomy) v.text(c.x0, at + 60, resets[i], medium24, GRAY, false, c.x1 - c.x0);
     }
 }
 
@@ -91,8 +89,10 @@ const Widget CLAUDE_WIDGET = {
     .key = "claude",
     .name = NAME,
     .place = Widget::COLUMN,
+    .on = &Options::limits,
     .hasBlock = [](const View &v) { return v.s.limits().fresh(v.now); },
     .block = block,
+    .spreads = nullptr,
     .corner = nullptr,
     .hasPage = [](const View &v) { return v.s.limits().fresh(v.now) || v.s.waiting; },
     .page = page,

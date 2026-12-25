@@ -32,6 +32,7 @@ struct Settings {
     // Only Wi-Fi and the zone are needed: the clock runs without the rest.
     bool complete() const { return !ssid.isEmpty() && !zone.isEmpty(); }
     bool homeAssistant() const { return !server.isEmpty() && !token.isEmpty(); }
+    bool readsWeather() const { return options.weather && !weather.isEmpty(); }
     bool readsMail() const { return options.mail && !mail.empty(); }
 };
 
@@ -42,7 +43,7 @@ struct Switch {
     bool Options::*on;
     bool box;                                       // to tick on the page, not one of two choices in a list
 };
-constexpr int SWITCH_COUNT = 9;
+constexpr int SWITCH_COUNT = 11;
 extern const Switch SWITCHES[SWITCH_COUNT];
 
 Settings loadSettings();

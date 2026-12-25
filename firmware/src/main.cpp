@@ -463,10 +463,10 @@ static const Supplier SUPPLIERS[] = {
     {homeAssistant, [] { return settings.homeAssistant(); }, [] { return settings.options.refreshMinutes; },
      [] { return false; }, false,
      [] { return noted(homeAssistant, FROM_HOME, download()); }},
-    {sky, [] { return settings.weather.length() > 0; }, [] { return max(settings.options.refreshMinutes, WEATHER_MINUTES); },
+    {sky, [] { return settings.readsWeather(); }, [] { return max(settings.options.refreshMinutes, WEATHER_MINUTES); },
      [] { return weather.fahrenheit != settings.options.fahrenheit || !weather.known(localNow()); }, false,
      [] { return noted(sky, FROM_WEATHER, downloadWeather()); }},
-    {claude, [] { return settings.options.claude; }, [] { return settings.options.refreshMinutes; },
+    {claude, [] { return settings.options.asksComputer(); }, [] { return settings.options.refreshMinutes; },
      [] { return false; }, true,
      [] { return noted(claude, FROM_COMPUTER, downloadUsage()); }},
     // Each mailbox has its own failures, so it takes care of them itself.
@@ -557,7 +557,7 @@ static Screen screen(Minutes now) {
     out.part = noticePart;
     out.updateProblem = updateProblem;
     out.caseButtons = settings.caseButtons;
-    out.connected = settings.homeAssistant() || settings.weather.length() || settings.readsMail() || settings.options.claude;
+    out.connected = settings.homeAssistant() || settings.readsWeather() || settings.readsMail() || settings.options.asksComputer();
     // One lost connection is not worth a word, unless there is no data at all.
     const int bearable = settings.homeAssistant() && !homeSize ? 0 : 1;
     for (const Feed *feed : {&wifi, &homeAssistant, &sky, &claude}) {
@@ -883,7 +883,7 @@ static void safeMode(esp_sleep_wakeup_cause_t cause) {
     if (cause == ESP_SLEEP_WAKEUP_TIMER) return Guard::tryOnceMore();
     if (cause == ESP_SLEEP_WAKEUP_EXT1) setupPortal();
     Journal::write(SAFE_MODE, Guard::badStarts());
-    Board::message(ICON_ALERT, "Something keeps failing", "Press the button for the settings. There you can install\nanother version or see the journal, under This board.\nWithout that the board tries again in an hour.");
+    Board::message(ICON_ALERT, "Something keeps failing", "Press the button for the settings. There you can install\nanother version or see the journal, under About.\nWithout that the board tries again in an hour.");
     schedule.drawnAt = NEVER;
     Board::forgetPress();
     for (uint32_t start = millis(); millis() - start < 60000; delay(20)) {
@@ -921,8 +921,8 @@ void setup() {
     }
     applyOptions();
     showMail();
-    if (settings.weather.length()) state.weather = weather;
-    if (settings.options.claude) state.ownUsage = usage;
+    if (settings.readsWeather()) state.weather = weather;
+    if (settings.options.asksComputer()) state.ownUsage = usage;
     state.place = settings.place.name;
     if (!Board::frame()) Board::sleep(3600);
     if (cause == ESP_SLEEP_WAKEUP_UNDEFINED) volts = Board::batteryVolts();     // not known after a restart

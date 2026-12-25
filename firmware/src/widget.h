@@ -27,22 +27,24 @@ constexpr int HALF = 128, ONE_LINE = 100;
 //               bar at the bottom takes the room
 //   half        a third wide and HALF high
 //   a column    a third wide and twice as high
-//   more        two or three columns wide
+//   more        two or three columns wide, only if it `spreads`
 struct Widget {
     // Where it goes if the owner has not chosen a layout.
     enum Place {
-        WIDE,                               // the first column, or two of them if there is room
+        WIDE,                               // the first column
         STAND_IN,                           // the same, if nobody else wants it
         COLUMN,                             // one of the others
-        UNDER,                              // shares the last one with who is there
+        UNDER,                              // shares the last one if the first is taken
     };
 
     // null: it has no such thing. Only the names, the block and the page are a must.
     const char *key;                        // in the settings, never changes
     Text name;
     Place place;
+    bool Options::*on;                      // does the owner want it at all?
     bool (*hasBlock)(const View &);         // is there anything to show on the main page?
     void (*block)(View &, int top, int bottom, Span);
+    bool (*spreads)(const View &);          // has it more to say in two columns than in one? null: never
     void (*corner)(View &, int x, int y);          // something small under the date
     bool (*hasPage)(const View &);
     void (*page)(View &);

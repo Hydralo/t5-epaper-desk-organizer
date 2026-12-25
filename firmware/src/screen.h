@@ -43,6 +43,7 @@ public:
     struct Column {
         int width;                          // the whole page has 6
         std::vector<const Widget *> stack;  // one, or two that share it
+        int at;                             // where it begins, also of 6
     };
     std::vector<Column> columns() const;
     Clock draw(Page page);                  // returns where the clock is, if there is one
@@ -82,6 +83,7 @@ private:
     void foot(Page current);
     std::vector<Column> chosenColumns(const Layout &layout, const std::string &names) const;
     std::vector<Column> freeColumns() const;
+    void spread(std::vector<Column> &list) const;
     Clock mainPage();
     void noticesPage();
 };

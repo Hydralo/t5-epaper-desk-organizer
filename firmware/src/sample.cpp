@@ -25,7 +25,7 @@ void addSamples(State &s, Minutes now) {
     const bool ru = s.options.russian;
     const Screen screen(nullptr, s, now);
     for (const Widget *w : WIDGETS) {
-        if (s.options.main.find(std::string(" ") + w->key) == std::string::npos || w->hasBlock(screen)) continue;
+        if (!(s.options.*w->on) || s.options.main.find(std::string(" ") + w->key) == std::string::npos || w->hasBlock(screen)) continue;
         if (w == &CALENDAR_WIDGET) {
             const Minutes hour = now / 60 * 60, tomorrow = now / DAY * DAY + DAY;
             s.calendar = {{hour, hour + 60, false, ru ? "Созвон" : "Team call"},

@@ -405,6 +405,8 @@ static void testLayout() {
     parseState(DATA, s);
     for (const Widget *w : WIDGETS) s.options.main += std::string(" ") + w->key;
     addSamples(s, now);
+    s.mail = {{"A", 3}};                            // the one in DATA does not answer
+    s.letters = {{now - 5, "Anna", "Invoice", "A"}};
     auto widths = [&](const char *main) {
         s.options.main = main;
         std::string out;
@@ -420,13 +422,45 @@ static void testLayout() {
     CHECK(widths("three - weather mail") == "4w2m" && widths("three calendar - mail") == "4c2m" && widths("three - - mail") == "6m");
     CHECK(widths("wide-halves calendar - mail") == "4c2m" && widths("wide-halves calendar") == "6c" && widths("wide-halves - nonsense mail") == "6m");
     CHECK(widths("three - - -") == "" && widths("whole") == "" && widths("whole ") == "");
+    // The printer and Claude have nothing to say in a wide place: others take it, or nobody.
+    CHECK(widths("wide-one claude calendar") == "2c4c" && widths("halves-wide mail claude printer") == "4mc2p");
+    CHECK(widths("three calendar printer -") == "4c2p" && widths("three - claude weather") == "2c4w");
+    CHECK(widths("whole claude") == "2c" && widths("three printer - claude") == "2p2c" && widths("wide-one - printer") == "2p");
+    s.options.main = "three printer - claude";
+    CHECK(Screen(frame, s, now).columns()[1].at == 4);
     const std::string free = widths("");
     CHECK(!free.empty() && widths("nonsense calendar") == free && widths(" ") == free && widths("wide calendar") == free && widths("whole-page mail") == free);
     // A widget that has nothing to show now.
-    const auto events = s.calendar;
+    const State all = s;
     s.calendar.clear();
-    CHECK(widths("wide-halves calendar printer mail") == "6pm" && widths("three printer calendar mail") == "4p2m");
-    s.calendar = events;
+    CHECK(widths("wide-halves calendar printer mail") == "6pm" && widths("three printer calendar mail") == "2p4m");
+    s.letters.clear();                              // only the numbers, from Home Assistant
+    CHECK(widths("wide-halves calendar printer mail") == "2pm" && widths("three printer calendar mail") == "2p2m");
+
+    // Without a choice, for everything that can be there: calendar, printer, mail, weather, Claude.
+    auto automatic = [&](const char *there) {
+        s = all;
+        auto has = [&](char c) { return strchr(there, c) != nullptr; };
+        s.options.calendar = has('c'), s.options.printer = has('p'), s.options.mail = has('m'), s.options.weather = has('w'), s.options.limits = has('l');
+        leaveOut(s);
+        return widths("");
+    };
+    CHECK(automatic("cpmwl") == "2c2p2cm" && automatic("cpmw") == "4c2pm" && automatic("cmw") == "4c2m" && automatic("cw") == "6c");
+    CHECK(automatic("pwl") == "2w2p2c" && automatic("pmwl") == "2w2p2cm" && automatic("wl") == "4w2c" && automatic("mw") == "4w2m");
+    CHECK(automatic("pl") == "2p2c" && automatic("l") == "2c" && automatic("ml") == "2c4m" && automatic("pml") == "2p2c2m" && automatic("m") == "6m" && automatic("") == "");
+    // It never overlaps or leaves the page.
+    for (int mix = 0; mix < 32; mix++) {
+        std::string there;
+        for (int i = 0; i < 5; i++) if (mix >> i & 1) there += "cpmwl"[i];
+        automatic(there.c_str());
+        int end = 0;
+        for (const auto &c : Screen(frame, s, now).columns()) {
+            CHECK(c.at >= end && !c.stack.empty());
+            end = c.at + c.width;
+        }
+        CHECK(end <= 6);
+    }
+    s = all;
 
     // Every widget stays inside of every size, whatever it has to say.
     const Span spans[] = {{M, M + COLUMN}, {M + COLUMN + GAP, W - M}, {M, W - M}, {M, M + 436}};
@@ -453,6 +487,7 @@ static void testLayout() {
             for (const Span &span : spans) {
                 for (int height : {70, HALF, 198, 256}) {
                     if (height <= HALF && span.x1 - span.x0 > 436) continue;
+                    if (span.x1 - span.x0 > 436 && !w->spreads) continue;
                     memset(frame, 0xFF, sizeof(frame));
                     const int top = 200;
                     w->block(view, top, top + height, span);

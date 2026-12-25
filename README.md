@@ -104,7 +104,7 @@ Optional. How much of the 5 hours and of the week of a Claude plan is used, with
    ```
 
    It says "Ready" and shows the numbers.
-2. Hold the button on the board, choose **Settings**, scan the QR code, open **Claude**, switch it on and save. The board finds the Mac by itself.
+2. Hold the button on the board, choose **Settings**, scan the QR code, open **Claude**, switch on **Show the usage limits**, leave **Get them from** at the computer, and save. The board finds the Mac by itself.
 
 If it does not, for example because the two are in different networks behind one router, enter the address that the script shows in the field **Computer**. The router has to let the board reach port 8765 of the Mac, and the address should not change.
 
@@ -115,7 +115,7 @@ If it does not, for example because the two are in different networks behind one
 <details>
 <summary><b>By way of Home Assistant, or from Linux</b></summary>
 
-With the address of Home Assistant, the script sends the numbers there as well: `sh claude_usage.sh install http://192.168.1.10:8123`. It needs [`desk_organizer.yaml`](homeassistant/desk_organizer.yaml) in there. Leave the switch on the board off, then it takes them from Home Assistant, which also works while the Mac sleeps.
+With the address of Home Assistant, the script sends the numbers there as well: `sh claude_usage.sh install http://192.168.1.10:8123`. It needs [`desk_organizer.yaml`](homeassistant/desk_organizer.yaml) in there. Then choose Home Assistant under **Get them from** on the board, which also works while the Mac sleeps.
 
 On Linux, call `claude_usage.sh refresh` from cron every 15 minutes and let systemd or inetd start `claude_usage.sh serve` at port 8765. Or call `claude_usage.sh refresh http://192.168.1.10:8123` for Home Assistant alone.
 
@@ -157,17 +157,24 @@ Every AMS that ha-bambulab reports, of any kind and number, with humidity and th
 
 Hold the button for 3 seconds to open the menu. There a press goes to the next line and holding the button for a second chooses it: install a new version, fetch fresh data, switch the colors, the language and the pause at night, or turn the picture upside down.
 
-What needs typing is on a page for a phone or a computer: Wi-Fi, the city, mailboxes, Claude, Home Assistant. Choose **Settings** in the menu and scan the QR code. The list shows what everything is set to; tap a line to change it, then press **Save and restart**.
+What needs typing is on a page for a phone or a computer: Wi-Fi, the city, mailboxes, Claude, Home Assistant. Choose **Settings** in the menu and scan the QR code. The list has four groups and shows what everything is set to; tap a line to change it, then press **Save and restart**.
 
-<img src="docs/settings.png" alt="The settings page on a phone: Wi-Fi, weather, mail, Home Assistant, time, updates, screen and firmware update" width="800">
+- **Screen**: the layout of the main page, the language, the clock and the colors.
+- **Widgets**: the calendar, the printer, mail, the weather and Claude. Each has its own switch and settings. One that is off appears nowhere, and the board does not ask for its data.
+- **Connections**: Wi-Fi and Home Assistant.
+- **Device**: the time zone, how often to get new data, and **About** with updates from a file and the journal.
+
+<img src="docs/settings.png" alt="The settings page on a phone: the list with its four groups, a new mailbox, and the settings of Claude" width="800">
 
 ### Main page
 
-The clock and the date are always there. What is below is up to you: choose **Settings**, then **Main page**, one of five layouts and what goes where. The picture on top is drawn by the board from your own data. **Automatic** is the default and decides by what there is to show.
+The clock and the date are always there. What is below is up to you: choose **Settings**, then **Layout**, one of five divisions and what goes where. The picture on top is drawn by the board from your own data.
+
+**Automatic** is the default. Only widgets with something to show appear. The calendar comes first and takes the free room; without it, the weather does. Then come the printer and Claude, and mail if something is unread.
 
 <img src="docs/layouts.png" alt="The settings of the main page on a phone, next to eight examples with the calendar, the printer, mail and weather in different sizes" width="800">
 
-A widget says more in a larger place: the printer adds the layer, the temperatures and the spool, mail adds the senders and then the subjects. A place with nothing to show goes to its neighbor.
+A widget says more in a larger place: the printer adds the layer, the temperatures and the spool, mail adds the senders and then the subjects. Only the calendar, the weather and mail that the board reads itself have more to say in a wide place, so only they get one. They also take the room of a place with nothing to show. If there is none of them, it stays empty.
 
 ### Notifications
 
@@ -191,7 +198,7 @@ A new version is on trial until it has joined your Wi-Fi and drawn the screen. I
 
 ### If something goes wrong
 
-**Journal.** Choose **Settings**, then **This board** and **Journal**: starts, crashes, updates, sources that failed and when they came back. An entry is only a code and a few numbers, so it is safe to put into a bug report. It takes 16 KB of flash; when that is full, the oldest entries go. The code of a failed source is that of HTTP, for example 401 for a refused token, or below zero for no answer. For Wi-Fi it is the [reason](https://docs.espressif.com/projects/esp-idf/en/v4.4.7/esp32s3/api-guides/wifi.html#wi-fi-reason-code), for example 201 for a network that was not found.
+**Journal.** Choose **Settings**, then **About** and **Journal**: starts, crashes, updates, sources that failed and when they came back. An entry is only a code and a few numbers, so it is safe to put into a bug report. **Copy** and **Save as a file** are there for that; the window that a phone opens by itself can only copy. It takes 16 KB of flash; when that is full, the oldest entries go. The code of a failed source is that of HTTP, for example 401 for a refused token, or below zero for no answer. For Wi-Fi it is the [reason](https://docs.espressif.com/projects/esp-idf/en/v4.4.7/esp32s3/api-guides/wifi.html#wi-fi-reason-code), for example 201 for a network that was not found.
 
 **A hang** ends by itself: after three minutes without progress the board restarts.
 
@@ -284,7 +291,7 @@ What it shows is a **widget**, where the data comes from is a **supplier**. They
 
 1. Give the data a place in `State`, see `state.h`.
 2. If Home Assistant has it, read it in `parseState()` and add it to `fields()` below, which keeps it during deep sleep. If the board asks somebody else, write how and add a line to `SUPPLIERS`: when to ask, how often, and what to do. Pauses after failures and sharing one trip to the network come by themselves.
-3. Copy the smallest widget, `widget_claude.cpp`, and add it to `WIDGETS` and `Page`. Its block has to do with every size listed in `widget.h`: a larger one says more, not the same in larger letters. The settings page offers it by itself. Give it an example in `sample.cpp`.
+3. Copy the smallest widget, `widget_claude.cpp`, and add it to `WIDGETS` and `Page`. Its block has to do with every size listed in `widget.h`: a larger one says more, not the same in larger letters. If it has nothing more to say in two columns, leave `spreads` empty. The settings page offers it by itself. Give it an example in `sample.cpp`.
 4. For a switch in the settings, add a line to `SWITCHES` and a box to `setup_page.h`.
 5. Run the tests and look at it with `preview`, in both languages.
 

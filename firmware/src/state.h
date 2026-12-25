@@ -76,13 +76,15 @@ struct Options {
     bool night = true;                      // no updates between these minutes of the day
     int nightStart = 23 * 60, nightEnd = 7 * 60;
     bool dark = false;                      // white on black
-    bool calendar = true, printer = true, mail = true;   // blocks to show
+    // Widgets to show at all.
+    bool calendar = true, printer = true, mail = true, weather = true, limits = true;
     bool claude = false;                    // ask a computer for the limits, not Home Assistant
     // A Layout and the key of a Widget for each of its places, such as
     // "wide-halves calendar printer mail". Anything else: the board decides.
     std::string main;
 
     bool isNight(Minutes now) const;
+    bool asksComputer() const { return limits && claude; }
 };
 
 // Everything the board knows, most of it from the attributes of one sensor.
@@ -112,14 +114,17 @@ struct State {
 };
 
 // `json` is an entity from /api/states/<entity_id>, or only its attributes.
-// Blocks that are switched off in out.options are left out.
+// Widgets that are switched off in out.options are left out.
 // Returns false if it is not JSON or has the wrong shape.
 bool parseState(const char *json, State &out);
+
+// Forgets what belongs to them, wherever it came from.
+void leaveOut(State &s);
 
 // What came from Home Assistant, in a few bytes that survive deep sleep. If it is
 // more than `most`, the last events of the calendar are left out.
 std::string packState(const State &s, size_t most);
-// Blocks that are switched off in out.options are left out. False if it is damaged.
+// Widgets that are switched off in out.options are left out. False if it is damaged.
 bool unpackState(const std::string &packed, State &out);
 
 // "2026-12-22T14:20..." or "2026-12-22"; NEVER if it is something else.

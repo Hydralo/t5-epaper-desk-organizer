@@ -37,10 +37,15 @@ static String minuteOptions(const int (&choices)[N], int chosen) {
     return options;
 }
 
-// For the script on the page: the key and the name of each.
+// For the script on the page: the key, the name and the switch of each, and
+// whether it has more to say in a wide place.
 static String widgets() {
     String out = "[";
-    for (const Widget *w : WIDGETS) out += String(out.length() > 1 ? "," : "") + "['" + w->key + "','" + w->name.en + "']";
+    for (const Widget *w : WIDGETS) {
+        const char *name = "";
+        for (const Switch &s : SWITCHES) if (s.on == w->on) name = s.name;
+        out += String(out.length() > 1 ? "," : "") + "['" + w->key + "','" + w->name.en + "','" + name + "'," + (w->spreads ? "1]" : "0]");
+    }
     return out + "]";
 }
 
@@ -240,6 +245,7 @@ static String readForm(WebServer &web, const Settings &current, const Settings &
     o.russian = web.arg("lang") == "ru";
     o.fahrenheit = web.arg("degrees") == "F";
     o.hours12 = web.arg("hours") == "12";
+    o.claude = web.arg("claude") == "computer";
     for (int minutes : REFRESH_CHOICES) {
         if (web.arg("refresh").toInt() == minutes) o.refreshMinutes = minutes;
     }
@@ -324,6 +330,10 @@ static void sendPicture(WebServer &web, State shown, Minutes now) {
     shown.options.russian = web.arg("lang") == "ru";
     shown.options.hours12 = web.arg("hours") == "12";
     shown.options.dark = web.hasArg("dark");
+    for (const Switch &s : SWITCHES) {
+        for (const Widget *w : WIDGETS) if (s.on == w->on) shown.options.*s.on = web.hasArg(s.name);
+    }
+    leaveOut(shown);
     if (now == NEVER) now = parseTime("2026-12-22T14:20");      // the clock is not set yet
     addSamples(shown, now);
     std::unique_ptr<uint8_t, decltype(&free)> frame(static_cast<uint8_t *>(ps_malloc(FRAME_BYTES)), free);

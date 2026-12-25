@@ -9,6 +9,9 @@ static constexpr char SETUP_PAGE[] = R"HTML(<!doctype html><html lang=en><meta c
 @media(prefers-color-scheme:dark){:root{--ink:#eee;--paper:#161616;--soft:#a0a0a0;--line:#555}}
 body{font:17px/1.4 system-ui,sans-serif;color:var(--ink);background:var(--paper);max-width:420px;margin:0 auto;padding:24px 20px 110px}
 h1{font-size:28px;line-height:1.2;margin:0 0 8px}
+h2{font-size:15px;color:var(--soft);margin:24px 0 4px}
+h2+nav .row:first-child{border-top-width:1px;border-color:var(--line)}
+.from{font-weight:700;margin-top:24px}
 label{display:block;margin:14px 0 0}
 input,select,button{font:inherit;color:inherit;background:var(--paper);width:100%;box-sizing:border-box;min-height:46px;margin-top:4px;padding:8px 12px;border:1px solid var(--line);border-radius:4px}
 :focus-visible{outline:3px solid var(--ink);outline-offset:2px}
@@ -67,23 +70,39 @@ legend{font-weight:700;padding:0}
 <h1>Desk organizer</h1>
 {{error}}
 {{upgrade}}
-<nav id=list></nav>
+<div id=list></div>
 </div>
 <form method=post action="/save?key={{key}}" id=settings novalidate>
-<section id=wifi data-title="Wi-Fi" hidden><a class=back href="#">Settings</a><h1 tabindex=-1>Wi-Fi</h1>
-<label>Network (2.4 GHz)<input name=ssid id=ssid list=networks required autocapitalize=none autocorrect=off maxlength=32 value="{{ssid}}"></label>
-<datalist id=networks>{{networks}}</datalist>
-<label>Password<input name=password id=password type=password autocomplete=off maxlength=63 placeholder="{{password}}"></label>
-<label class=check><input type=checkbox role=switch onclick="password.type=this.checked?'text':'password'">Show password</label>
-<small>{{stored}}</small>
+<section id=front data-title="Layout" hidden><a class=back href="#">Settings</a><h1 tabindex=-1>Layout</h1>
+<small>With your data. A place that has none at the moment has an example.</small>
+<img class=shot id=shot alt="The main page with this layout">
+<input type=hidden name=main id=main value="{{main}}">
+<fieldset><legend>Main page</legend><div class=kinds id=kinds></div></fieldset>
+<div id=places></div>
+<small id=rule style="margin-top:12px"></small>
 </section>
-<section id=sky data-title="Weather" hidden><a class=back href="#">Settings</a><h1 tabindex=-1>Weather</h1>
-<label>City or ZIP code<input name=weather id=weather autocorrect=off maxlength=60 placeholder="Portland, Maine" value="{{weather}}"></label>
-<small>If there are several, add the state or the country. Leave it empty for no weather. The forecast comes from Open-Meteo.com.</small>
-<label>Degrees<select name=degrees><option value=C>Celsius, wind in m/s<option value=F{{fahrenheit}}>Fahrenheit, wind in mph</select></label>
+<section id=look data-title="Appearance" hidden><a class=back href="#">Settings</a><h1 tabindex=-1>Appearance</h1>
+<label>Language<select name=lang><option value=en>English<option value=ru{{russian}}>Русский</select></label>
+<label>Clock<select name=hours><option value=24>24 hours, 16:05<option value=12{{hours12}}>12 hours, 4:05 PM</select></label>
+<label class=check style="margin-top:14px"><input type=checkbox role=switch name=dark{{dark}}>Dark theme</label>
+<label class=check><input type=checkbox role=switch name=rotated{{rotated}}>Upside down</label>
+</section>
+<section id=days data-title="Calendar" hidden><a class=back href="#">Settings</a><h1 tabindex=-1>Calendar</h1>
+<label class=check><input type=checkbox role=switch name=calendar{{calendar}}>Show the calendar</label>
+<small>What is on today and tomorrow.</small>
+<div class=from>Where the data comes from</div>
+<nav class=home></nav>
+</section>
+<section id=bambu data-title="Printer" hidden><a class=back href="#">Settings</a><h1 tabindex=-1>Printer</h1>
+<label class=check><input type=checkbox role=switch name=printer{{printer}}>Show the printer</label>
+<small>How far the print is and what is on the spools of a Bambu Lab printer.</small>
+<div class=from>Where the data comes from</div>
+<nav class=home></nav>
 </section>
 <section id=letters data-title="Mail" hidden><a class=back href="#">Settings</a><h1 tabindex=-1>Mail</h1>
-<small>Optional. The screen shows how many messages are unread, who wrote and about what. They stay unread.</small>
+<label class=check><input type=checkbox role=switch name=mail{{mail}} onclick="posting.hidden=!this.checked">Show mail</label>
+<div id=posting>
+<small>How many messages are unread, who wrote and about what. They stay unread. Mailboxes that are set up in Home Assistant appear by themselves.</small>
 <nav id=boxes></nav>
 <button type=button class=plain id=add>Add a mailbox</button>
 <div id=mailing hidden>
@@ -91,15 +110,22 @@ legend{font-weight:700;padding:0}
 <label class=check style="margin-top:10px"><input type=checkbox role=switch name=mail_titles{{mail_titles}}>Show senders and subjects</label>
 <label class=check id=quiet hidden><input type=checkbox role=switch name=mail_quiet{{mail_quiet}}>Hide promotions and social mail in Gmail</label>
 </div>
+</div>
 </section>
-<section id=ha data-title="Home Assistant" hidden><a class=back href="#">Settings</a><h1 tabindex=-1>Home Assistant</h1>
-<small>Optional. It adds the calendar, the printer and the mailboxes that are set up there.</small>
-<label>Address<input name=server type=url autocapitalize=none autocorrect=off placeholder="http://192.168.1.10:8123" value="{{server}}"></label>
-<label>Token<input name=token type=password autocomplete=off maxlength=1000 placeholder="{{token}}"></label>
+<section id=sky data-title="Weather" hidden><a class=back href="#">Settings</a><h1 tabindex=-1>Weather</h1>
+<label class=check><input type=checkbox role=switch name=show_weather{{show_weather}} onclick="placing.hidden=!this.checked">Show the weather</label>
+<div id=placing>
+<label>City or ZIP code<input name=weather id=weather autocorrect=off maxlength=60 placeholder="Portland, Maine" value="{{weather}}"></label>
+<small>If there are several, add the state or the country. The forecast comes from Open-Meteo.com.</small>
+<label>Degrees<select name=degrees><option value=C>Celsius, wind in m/s<option value=F{{fahrenheit}}>Fahrenheit, wind in mph</select></label>
+</div>
 </section>
 <section id=usage data-title="Claude" hidden><a class=back href="#">Settings</a><h1 tabindex=-1>Claude</h1>
-<small>Optional. How much of the limits of a Claude plan is used. The numbers come from a computer with Claude Code in this Wi-Fi.</small>
-<label class=check style="margin-top:10px"><input type=checkbox role=switch name=claude{{claude}} onclick="computing.hidden=!this.checked">Get usage limits from a computer</label>
+<label class=check><input type=checkbox role=switch name=show_claude{{show_claude}} onclick="sources()">Show the usage limits</label>
+<small>How much of the limits of a Claude plan is used and when they reset.</small>
+<div id=limits>
+<label>Get them from<select name=claude onchange="sources()"><option value=home>Home Assistant<option value=computer{{claude}}>A computer with Claude Code</select></label>
+<nav class=home id=viahome style="margin-top:16px"></nav>
 <div id=computing>
 <label>Computer<input name=computer autocapitalize=none autocorrect=off maxlength=60 placeholder="found automatically" value="{{computer}}"></label>
 <small>Leave it empty. Only if the board does not find the computer, enter the address that the script shows.</small>
@@ -107,43 +133,39 @@ legend{font-weight:700;padding:0}
 <ol><li>On a Mac with Claude Code, open <b>github.com/Hydralo/t5-epaper-desk-organizer</b> and find “Claude usage limits”.<li>Copy the command from there into Terminal.<li>It says “Ready” and shows the numbers. Then save here.</ol>
 <p>Only percentages and times leave the computer, never your sign-in.</details>
 </div>
+</div>
 </section>
-<section id=time data-title="Time" hidden><a class=back href="#">Settings</a><h1 tabindex=-1>Time</h1>
-<label>Time zone<select name=city id=city data-saved="{{city}}"><option value="">Same as this device</select></label>
+<section id=wifi data-title="Wi-Fi" hidden><a class=back href="#">Settings</a><h1 tabindex=-1>Wi-Fi</h1>
+<label>Network (2.4 GHz)<input name=ssid id=ssid list=networks required autocapitalize=none autocorrect=off maxlength=32 value="{{ssid}}"></label>
+<datalist id=networks>{{networks}}</datalist>
+<label>Password<input name=password id=password type=password autocomplete=off maxlength=63 placeholder="{{password}}"></label>
+<label class=check><input type=checkbox role=switch onclick="password.type=this.checked?'text':'password'">Show password</label>
+<small>{{stored}}</small>
+</section>
+<section id=ha data-title="Home Assistant" hidden><a class=back href="#">Settings</a><h1 tabindex=-1>Home Assistant</h1>
+<small>Optional. The calendar and the printer come from there, and the mailboxes that are set up in it.</small>
+<label>Address<input name=server type=url autocapitalize=none autocorrect=off placeholder="http://192.168.1.10:8123" value="{{server}}"></label>
+<label>Token<input name=token type=password autocomplete=off maxlength=1000 placeholder="{{token}}"></label>
+</section>
+<section id=time data-title="Time zone" hidden><a class=back href="#">Settings</a><h1 tabindex=-1>Time zone</h1>
+<label>City<select name=city id=city data-saved="{{city}}"><option value="">Same as this device</select></label>
 <input type=hidden name=zone id=zone value="{{zone}}">
-<label>Clock<select name=hours><option value=24>24 hours, 16:05<option value=12{{hours12}}>12 hours, 4:05 PM</select></label>
 </section>
-<section id=fresh data-title="New data" hidden><a class=back href="#">Settings</a><h1 tabindex=-1>New data</h1>
+<section id=fresh data-title="Updating data" hidden><a class=back href="#">Settings</a><h1 tabindex=-1>Updating data</h1>
 <label>Get new data every<select name=refresh>{{refresh}}</select></label>
 <small>Less often saves the battery. The clock moves every minute anyway.</small>
 <label class=check style="margin-top:10px"><input type=checkbox role=switch name=night{{night}} onclick="between.hidden=!this.checked">Pause at night</label>
 <div class=two id=between{{day}}><label>From<input name=from type=time value={{from}}></label><label>To<input name=to type=time value={{to}}></label></div>
 </section>
-<section id=look data-title="Screen" hidden><a class=back href="#">Settings</a><h1 tabindex=-1>Screen</h1>
-<label>Language<select name=lang><option value=en>English<option value=ru{{russian}}>Русский</select></label>
-<label class=check style="margin-top:14px"><input type=checkbox role=switch name=dark{{dark}}>Dark theme</label>
-<label class=check><input type=checkbox role=switch name=rotated{{rotated}}>Upside down</label>
-<div style="margin-top:24px"><b>Show on the screen</b></div>
-<small>What has nothing to show hides by itself.</small>
-<label class=check><input type=checkbox role=switch name=calendar{{calendar}}>Calendar</label>
-<label class=check><input type=checkbox role=switch name=printer{{printer}}>Printer</label>
-<label class=check><input type=checkbox role=switch name=mail{{mail}}>Mail</label>
-</section>
-<section id=front data-title="Main page" hidden><a class=back href="#">Settings</a><h1 tabindex=-1>Main page</h1>
-<small>With your data. A place that has none at the moment has an example.</small>
-<img class=shot id=shot alt="The main page with this layout">
-<input type=hidden name=main id=main value="{{main}}">
-<fieldset><legend>Layout</legend><div class=kinds id=kinds></div></fieldset>
-<div id=places></div>
-<small id=about></small>
-</section>
 <div id=mailboxes></div>
 </form>
-<section id=board data-title="This board" hidden><a class=back href="#">Settings</a><h1 tabindex=-1>This board</h1>
-<nav><a class=row href="#events"><b>Journal</b><span>what happened</span></a></nav>
-<form method=post action="/update?key={{key}}" enctype=multipart/form-data id=upload>
-<div style="margin-top:28px"><b>Update from a file</b></div>
+<section id=board data-title="About" hidden><a class=back href="#">Settings</a><h1 tabindex=-1>About</h1>
+<small>Desk organizer {{version}}, for the LilyGO T5 4.7″ S3 V2.3.</small>
+<nav style="margin-top:16px"><a class=row href="#install"><b>Install from a file</b><span></span></a><a class=row href="#events"><b>Journal</b><span>what happened</span></a><a class=row href="#erase"><b>Erase everything</b><span></span></a></nav>
+</section>
+<section id=install hidden><a class=back href="#board">About</a><h1 tabindex=-1>Install from a file</h1>
 <small>This is version {{version}}. The settings stay.</small>
+<form method=post action="/update?key={{key}}" enctype=multipart/form-data id=upload>
 <div id=file>
 <label>Firmware file, firmware.bin<input name=file type=file accept=.bin required></label>
 <button class=plain id=send>Install</button>
@@ -152,15 +174,19 @@ legend{font-weight:700;padding:0}
 </div>
 <div id=elsewhere hidden>
 <p>This Wi-Fi window cannot choose files. A browser can:
-<ol><li>Close this window with ✕. If asked, choose “Use Without Internet”.<li>Open Safari or Chrome and type <b>{{address}}</b><li>Come back here, to “This board”.</ol>
+<ol><li>Close this window with ✕. If asked, choose “Use Without Internet”.<li>Open Safari or Chrome and type <b>{{address}}</b><li>Come back here, to “About”.</ol>
 <p>A computer works too: join the same Wi-Fi and open the same address.
 </div>
 </form>
-<form method=post action="/erase?key={{key}}"><button class=plain style="margin-top:32px">Erase everything…</button></form>
 </section>
-<section id=events data-title="Journal" hidden><a class=back href="#board">This board</a><h1 tabindex=-1>Journal</h1>
+<section id=events hidden><a class=back href="#board">About</a><h1 tabindex=-1>Journal</h1>
 <small>What happened to the board, the newest first. There are only events and numbers here, no names, addresses or passwords, so it can go into a bug report.</small>
-<ul>{{journal}}</ul>
+<div class=two><button type=button class=plain id=keep>Save as a file</button><button type=button class=plain id=copy>Copy</button></div>
+<ul id=lines>{{journal}}</ul>
+</section>
+<section id=erase hidden><a class=back href="#board">About</a><h1 tabindex=-1>Erase everything</h1>
+<small>All passwords and settings go, also the journal. The board then begins with this setup again. The firmware stays.</small>
+<form method=post action="/erase?key={{key}}"><button class=plain>Erase everything…</button></form>
 </section>
 <div class=bar id=bar hidden><small id=pending></small><button form=settings id=save>Save and restart</button><button id=done type=button>Done</button></div>
 <template id=box><section class=mailbox hidden><a class=back href="#letters">Mail</a><h1 tabindex=-1></h1>
@@ -191,8 +217,28 @@ function changes(name){
 // shows the page under the address of the phone's own check, or it is no Safari.
 const agent=navigator.userAgent
 if(location.hostname!='{{address}}'||/iPhone|iPad|Macintosh/.test(agent)&&!/Safari|Firefox/.test(agent)||/; wv\)/.test(agent)){
-  file.hidden=true
+  file.hidden=keep.hidden=true
   elsewhere.hidden=false
+}
+// The journal as text. The clipboard of the browser wants https, so it goes the old way.
+const report=()=>'Desk organizer {{version}}\n'+[...lines.children].map(l=>[...l.childNodes].map(n=>n.textContent).join('  ')).join('\n')+'\n'
+keep.onclick=()=>{
+  const a=document.createElement('a')
+  a.href=URL.createObjectURL(new Blob([report()],{type:'text/plain'}))
+  a.download='desk-organizer-journal.txt'
+  a.click()
+}
+copy.onclick=()=>{
+  const t=document.createElement('textarea')
+  t.value=report()
+  t.readOnly=true
+  t.style.cssText='position:fixed;top:0;opacity:0'
+  document.body.append(t)
+  t.select()
+  t.setSelectionRange(0,t.value.length)
+  copy.textContent=document.execCommand('copy')?'Copied':'Not possible here'
+  t.remove()
+  setTimeout(()=>copy.textContent='Copy',2000)
 }
 // Sends the file while showing how far it is.
 upload.onsubmit=e=>{
@@ -287,17 +333,27 @@ function row(id,title,value,changed){
   return a
 }
 const f=settings.elements,chosen=n=>f[n].selectedOptions[0].text
+const viaHome=()=>f.server.value?'on':'needs Home Assistant',address=()=>f.server.value.replace('http://','')
 const VALUES={
-  wifi:()=>ssid.value,
-  sky:()=>weather.value||'off',
-  letters:()=>mails().length?mails().length+(mails().length>1?' mailboxes':' mailbox'):'off',
-  ha:()=>f.server.value.replace('http://','')||'off',
-  usage:()=>f.claude.checked?'on':'off',
-  time:()=>(city.value||phone).split('/').pop().replace(/_/g,' ')+', '+f.hours.value+' h',
-  fresh:()=>'every '+chosen('refresh'),
   front:()=>KINDS.find(k=>k[0]==kind)[1],
-  look:()=>chosen('lang')+(f.dark.checked?', dark':', light'),
+  look:()=>[chosen('lang'),f.dark.checked?'dark':'light',f.hours.value+' h'].join(', '),
+  days:()=>f.calendar.checked?viaHome():'off',
+  bambu:()=>f.printer.checked?viaHome():'off',
+  letters:()=>!f.mail.checked?'off':mails().length?mails().length+(mails().length>1?' mailboxes':' mailbox'):f.server.value?'on':'no mailbox',
+  sky:()=>f.show_weather.checked?weather.value||'no city':'off',
+  usage:()=>!f.show_claude.checked?'off':f.claude.value=='home'?viaHome():'on',
+  wifi:()=>ssid.value,
+  ha:()=>address()||'off',
+  time:()=>(city.value||phone).split('/').pop().replace(/_/g,' '),
+  fresh:()=>'every '+chosen('refresh'),
   board:()=>'{{version}}'}
+const GROUPS={Screen:['front','look'],Widgets:['days','bambu','letters','sky','usage'],Connections:['wifi','ha'],Device:['time','fresh','board']}
+const titleOf=id=>document.getElementById(id).dataset.title
+function sources(){
+  limits.hidden=!f.show_claude.checked
+  computing.hidden=f.claude.value!='computer'
+  viahome.hidden=!computing.hidden
+}
 // The main page. A layout: its key, its name, and for each place where it is in 3 x 2 cells
 // (column, columns, row, rows) and what it is called. The keys are those of LAYOUT in screen.cpp.
 const KINDS=[['','Automatic',[],[]],
@@ -311,30 +367,44 @@ let [kind,...placed]=main.value.split(' ')
 if(!KINDS.some(k=>k[0]==kind))kind=''
 // What is not chosen yet begins with the first widgets that are free.
 for(let i=0;i<3;i++)placed[i]=placed[i]||WIDGETS.map(w=>w[0]).find(w=>!placed.includes(w))
+// Who may be where: only what is switched on, and in a wide place only what has more to say there.
+const fits=(key,wide)=>key=='-'||WIDGETS.some(w=>w[0]==key&&f[w[2]].checked&&(w[3]||!wide))
+// What is placed, but with somebody else for those who do not fit.
+function seated(){
+  const wide=KINDS.find(k=>k[0]==kind)[2].map(c=>c[1]>1),out=placed.slice(0,wide.length)
+  out.forEach((key,i)=>{
+    if(fits(key,wide[i]))return
+    const j=out.findIndex((other,j)=>j!=i&&other!='-'&&fits(other,wide[i])&&fits(key,wide[j]))
+    if(j>=0)return [out[i],out[j]]=[out[j],key]
+    out[i]=(WIDGETS.find(w=>fits(w[0],wide[i])&&!out.includes(w[0]))||['-'])[0]
+  })
+  return [out,wide]
+}
 kinds.innerHTML=KINDS.map(([key,name,cells])=>`<label><input type=radio name=kind value="${key}"${key==kind?' checked':''}><svg viewBox="0 0 57 30" aria-hidden=true>${
   cells.map(([x,w,y,h])=>`<rect x="${x*19+1}" y="${y*15+1}" width="${w*19-2}" height="${h*15-2}"/>`).join('')||'<text x=28.5 y=24 text-anchor=middle font-size=26 font-weight=700>A</text>'}</svg>${name}</label>`).join('')
 kinds.onchange=e=>{kind=e.target.value;frontPage()}
 function frontPage(){
-  const names=KINDS.find(k=>k[0]==kind)[3]
-  main.value=kind&&[kind,...placed.slice(0,names.length)].join(' ')
+  const names=KINDS.find(k=>k[0]==kind)[3],[now,wide]=seated()
+  main.value=kind&&[kind,...now].join(' ')
   places.replaceChildren(...names.map((name,i)=>{
     const l=document.createElement('label'),s=document.createElement('select')
     if(names.length%2&&i==(kind=='halves-wide'?2:0))l.className='full'
-    for(const [key,title] of [...WIDGETS,['-','Nothing']])s.add(new Option(title,key))
-    s.value=placed[i]
-    if(!s.value)s.value=placed[i]='-'
-    // Nobody is in two places: they change over.
+    for(const [key,title] of [...WIDGETS.filter(w=>fits(w[0],wide[i])),['-','Nothing']])s.add(new Option(title,key))
+    s.value=now[i]
+    // Nobody is in two places: they change over, if the other one fits there.
     s.onchange=()=>{
-      const other=s.value=='-'?-1:placed.indexOf(s.value)
-      if(other>=0)placed[other]=placed[i]
-      placed[i]=s.value
+      const other=s.value=='-'?-1:now.indexOf(s.value)
+      if(other>=0)now[other]=fits(now[i],wide[other])?now[i]:'-'
+      now[i]=s.value
+      placed.splice(0,now.length,...now)
       frontPage()
       places.querySelectorAll('select')[i].focus()
     }
     l.append(name,s)
     return l
   }))
-  about.textContent=kind?'A place with nothing to show goes to its neighbor. Every widget still has a page of its own.':'The board decides by what there is to show.'
+  rule.textContent=kind?'A wide place is for widgets that have more to say there. If a place has nothing to show, one of those takes the room. Every widget still has a page of its own.'
+    :'Only widgets with something to show appear. The calendar comes first and takes the free room, without it the weather does. Then come the printer and Claude, and mail if something is unread.'
   picture()
 }
 // Drawn by the board. One at a time, it cannot do more.
@@ -342,6 +412,7 @@ let asked='',busy=false
 function picture(){
   if(location.hash!='#front')return
   const url='/picture?main='+encodeURIComponent(main.value)+'&lang='+f.lang.value+'&hours='+f.hours.value+(f.dark.checked?'&dark':'')
+    +WIDGETS.filter(w=>f[w[2]].checked).map(w=>'&'+w[2]).join('')
   if(busy||url==asked)return
   asked=url
   busy=true
@@ -363,14 +434,28 @@ function show(){
   document.querySelectorAll('section').forEach(e=>e.hidden=e!=screen)
   home.hidden=!!screen
   const names=Object.keys(VALUES).filter(changed),wrong=!!document.querySelector('[role=alert]')
-  list.replaceChildren(...Object.keys(VALUES).map(id=>row(id,document.getElementById(id).dataset.title,VALUES[id](),names.includes(id))))
+  list.replaceChildren(...Object.entries(GROUPS).flatMap(([title,ids])=>{
+    const h=document.createElement('h2'),n=document.createElement('nav')
+    h.textContent=title
+    n.append(...ids.map(id=>row(id,titleOf(id),VALUES[id](),names.includes(id))))
+    return [h,n]
+  }))
+  document.querySelectorAll('.home').forEach(n=>n.replaceChildren(row('ha',titleOf('ha'),address()||'not connected')))
   done.hidden=!screen
   save.hidden=pending.hidden=!!screen
-  pending.textContent=names.length?'Not saved yet: '+names.map(id=>document.getElementById(id).dataset.title).join(', '):'Not saved yet'
-  bar.hidden=screen?screen==board||screen==events:!names.length&&!wrong
+  pending.textContent=names.length?'Not saved yet: '+names.map(titleOf).join(', '):'Not saved yet'
+  bar.hidden=screen?[board,install,events,erase].includes(screen):!names.length&&!wrong
   return screen
 }
-onhashchange=()=>{const screen=show();picture();scrollTo(0,0);if(screen)screen.querySelector('h1').focus()}
+onhashchange=e=>{
+  // Home Assistant can be opened from a widget too, and leads back there.
+  const from=document.getElementById(new URL(e.oldURL).hash.slice(1)),back=ha.querySelector('.back')
+  if(location.hash=='#ha'){
+    const widget=from&&from.querySelector('.home')?from:null
+    back.href='#'+(widget?widget.id:'')
+    back.textContent=widget?titleOf(widget.id):'Settings'
+  }
+  const screen=show();if(screen==front)frontPage();scrollTo(0,0);if(screen)screen.querySelector('h1').focus()}
 // Says what is wrong in `where`, on the screen where it is.
 function wrongIn(where){
   const bad=[...where.querySelectorAll('input,select')].find(e=>!e.checkValidity())
@@ -382,13 +467,17 @@ function wrongIn(where){
 }
 done.onclick=()=>{
   const screen=document.querySelector('section:not([hidden])')
-  if(!wrongIn(screen))location.hash=screen.matches('.mailbox')?'letters':''
+  if(!wrongIn(screen))location.hash=screen.querySelector('.back').hash
 }
 settings.addEventListener('submit',e=>{if(wrongIn(settings))e.preventDefault()},true)
 settings.addEventListener('keydown',e=>{if(e.key=='Enter'&&e.target.matches('input')){e.preventDefault();done.click()}})
 for(const m of {{mailboxes}})mailbox(m)
+// Without Home Assistant only a computer can know the limits, once it is set up.
+if(!f.server.value&&f.claude.value=='home'){f.claude.value='computer';f.show_claude.checked=false}
 frontPage()
-computing.hidden=!f.claude.checked
+sources()
+placing.hidden=!f.show_weather.checked
+posting.hidden=!f.mail.checked
 for(const id in VALUES)before[id]=read(id)
 add.onclick=()=>location.hash=mailbox({}).id
 // The first time, guess the city from the time zone of the phone.

@@ -264,57 +264,86 @@ Clock Screen::draw(Page page) {
     return {0, 0, 0, false};
 }
 
+// Each column begins with a third of the page, or two for a place that is wide.
+// Only a widget that has more to say there gets more: the nearest one takes the
+// room that is left. If there is none, it stays empty and nobody moves.
+void Screen::spread(std::vector<Column> &list) const {
+    auto spreads = [this](const Column &c) {
+        return std::any_of(c.stack.begin(), c.stack.end(), [this](const Widget *w) { return w->spreads && w->spreads(*this); });
+    };
+    if (std::none_of(list.begin(), list.end(), spreads)) {
+        list.erase(std::remove_if(list.begin(), list.end(), [](const Column &c) { return c.stack.empty(); }), list.end());
+        for (Column &c : list) c.width = 2;
+        return;
+    }
+    const int n = list.size();
+    std::vector<int> width(n);
+    for (int i = 0; i < n; i++) {
+        const int needs = list[i].stack.empty() ? 0 : spreads(list[i]) ? list[i].width : 2;
+        width[i] += needs;
+        int to = i;
+        for (int away = 1; !spreads(list[to]); away++) {        // to the left first
+            for (int j : {i + away, i - away}) if (j >= 0 && j < n && spreads(list[j])) to = j;
+        }
+        width[to] += list[i].width - needs;
+    }
+    std::vector<Column> out;
+    int at = 0;
+    for (int i = 0; i < n; i++) {
+        if (list[i].stack.empty()) continue;
+        out.push_back({width[i], list[i].stack, at});
+        at += width[i];
+    }
+    list = out;
+}
+
 // The owner has not chosen: whoever has something to show.
 std::vector<Screen::Column> Screen::freeColumns() const {
-    // The first column is the widest, there is only one for it.
     std::vector<const Widget *> list;
-    const Widget *first = nullptr;
+    const Widget *first = nullptr, *under = nullptr;
     for (const Widget *w : WIDGETS) if (w->place == Widget::WIDE && !first && w->hasBlock(*this)) first = w;
     for (const Widget *w : WIDGETS) if (w->place == Widget::COLUMN && w->hasBlock(*this)) list.push_back(w);
-    for (const Widget *w : WIDGETS) if (w->place == Widget::STAND_IN && !first && list.size() < 2 && w->hasBlock(*this)) first = w;
+    for (const Widget *w : WIDGETS) if (w->place == Widget::STAND_IN && !first && list.size() < COLUMNS && w->hasBlock(*this)) first = w;
+    for (const Widget *w : WIDGETS) if (w->place == Widget::UNDER && w->hasBlock(*this)) under = w;
     if (first) list.insert(list.begin(), first);
     if (list.size() > COLUMNS) list.resize(COLUMNS);
-    // Shares the last column, unless that is the first one.
-    const Widget *under = nullptr;
-    for (const Widget *w : WIDGETS) if (w->place == Widget::UNDER && w->hasBlock(*this)) under = w;
-    const bool shares = under && list.size() > !!first;
+    // Shares the last column if the first one is taken, or else there would be room left.
+    const bool shares = under && (list.size() == COLUMNS || (first && list.size() > 1));
     if (under && !shares) list.push_back(under);
 
     std::vector<Column> out;
-    const int n = list.size();
-    for (int i = 0; i < n; i++) out.push_back({n == 1 ? 6 : n == 3 ? 2 : !first ? 3 : i ? 2 : 4, {list[i]}});
-    if (shares) out.back().stack.push_back(under);
+    for (int i = 0; i < (int)COLUMNS; i++) {
+        out.push_back({2, {}, 2 * i});
+        if (i < (int)list.size()) out.back().stack.push_back(list[i]);
+    }
+    if (shares) out[list.size() - 1].stack.push_back(under);
+    if (first) {                                    // it comes first here as well
+        out.resize(list.size());
+        out[0].width = 2 * (COLUMNS - list.size() + 1);
+    }
+    spread(out);
     return out;
 }
 
-// Each widget in its place. A place with nothing to show goes to the neighbor:
-// the other half of the column, or else the column to the left or to the right.
+// Each widget in its place.
 std::vector<Screen::Column> Screen::chosenColumns(const Layout &layout, const std::string &names) const {
-    std::vector<Column> all(COLUMNS);
+    std::vector<Column> out;
     size_t from = 0;
+    int at = 0;
     for (const auto &place : layout.places) {
-        from = names.find_first_not_of(' ', from);
-        if (from == std::string::npos) from = names.size();
+        if (!place.width) continue;
+        if (place.column == (int)out.size()) {
+            out.push_back({place.width, {}, at});
+            at += place.width;
+        }
+        from = std::min(names.find_first_not_of(' ', from), names.size());
         const size_t end = std::min(names.find(' ', from), names.size());
-        if (place.width) all[place.column].width = place.width;
         for (const Widget *w : WIDGETS) {
-            if (place.width && !names.compare(from, end - from, w->key) && w->hasBlock(*this)) all[place.column].stack.push_back(w);
+            if (!names.compare(from, end - from, w->key) && w->hasBlock(*this)) out.back().stack.push_back(w);
         }
         from = end;
     }
-    std::vector<Column> out;
-    int spare = 0;                                  // to the left of the first one
-    for (Column &c : all) {
-        if (!c.stack.empty()) {
-            c.width += spare;
-            spare = 0;
-            out.push_back(c);
-        } else if (out.empty()) {
-            spare += c.width;
-        } else {
-            out.back().width += c.width;
-        }
-    }
+    spread(out);
     return out;
 }
 
@@ -349,14 +378,13 @@ Clock Screen::mainPage() {
 
     const int top = 236, bottom = told ? TOAST.y - 12 : 492;
     fill(M, top - 1, W - M + 1, top + 1, BLACK);
-    int x = M;
     for (const Column &c : list) {
+        const int x = M + (W - 2 * M + GAP) * c.at / 6;
         const Span span{x, x + (W - 2 * M + GAP) * c.width / 6 - GAP};
-        if (x > M) fill(x - GAP / 2 - 1, top + 20, x - GAP / 2 + 1, bottom, LIGHT);
+        if (&c != &list.front()) fill(x - GAP / 2 - 1, top + 20, x - GAP / 2 + 1, bottom, LIGHT);
         const bool shared = c.stack.size() > 1;
         c.stack[0]->block(*this, top, shared ? top + HALF : bottom, span);
         if (shared) c.stack[1]->block(*this, top + HALF, bottom, span);
-        x = span.x1 + GAP;
     }
     return face;
 }

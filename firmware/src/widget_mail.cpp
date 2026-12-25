@@ -24,6 +24,13 @@ static std::vector<Row> newMail(const View &v) {
     return out;
 }
 
+static bool isSilent(const std::vector<Row> &boxes) {
+    return std::any_of(boxes.begin(), boxes.end(), [](const Row &r) { return r.count == "–"; });
+}
+
+// Is there room for the messages themselves? A mailbox that does not answer has to be named.
+static bool hasLetters(const View &v) { return !v.s.letters.empty() && !isSilent(newMail(v)); }
+
 // The time for today, then the weekday, then the date.
 static std::string age(const View &v, const Letter &letter) {
     const Minutes days = v.now / DAY - letter.at / DAY;
@@ -55,9 +62,7 @@ static void letters(View &v, int y, int bottom, Span c, int step) {
 // its own also who wrote last, and with two columns about what.
 static void block(View &v, int y, int bottom, Span c) {
     const std::vector<Row> boxes = newMail(v);
-    const bool silent = std::any_of(boxes.begin(), boxes.end(), [](const Row &r) { return r.count == "–"; });
-    // A mailbox that does not answer has to be named.
-    if (c.x1 - c.x0 > COLUMN && bottom - y > HALF && !v.s.letters.empty() && !silent) {
+    if (c.x1 - c.x0 > COLUMN && bottom - y > HALF && hasLetters(v)) {
         v.heading(y + 40, c, ICON_MAIL, v.t(MAIL), format(v.t(UNREAD), total(v)));
         return letters(v, y + 84, bottom, c, 74);
     }
@@ -67,7 +72,7 @@ static void block(View &v, int y, int bottom, Span c) {
     v.heading(y + 40, c, ICON_MAIL, v.t(MAIL));
     if (!rows) {
         const int sum = total(v);
-        v.text(c.x1, y + 40, sum ? format("%d", sum) : silent ? "–" : "0", bold26, BLACK, true);
+        v.text(c.x1, y + 40, sum ? format("%d", sum) : isSilent(boxes) ? "–" : "0", bold26, BLACK, true);
     }
     for (int i = 0; i < rows; i++) {
         int at = y + 40 + step * (i + 1), w = v.text(c.x1, at, boxes[i].count, bold26, BLACK, true);
@@ -110,8 +115,10 @@ const Widget MAIL_WIDGET = {
     .key = "mail",
     .name = MAIL,
     .place = Widget::UNDER,
+    .on = &Options::mail,
     .hasBlock = [](const View &v) { return !newMail(v).empty(); },
     .block = block,
+    .spreads = hasLetters,
     .corner = nullptr,
     .hasPage = [](const View &v) { return !v.s.letters.empty(); },
     .page = page,

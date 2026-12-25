@@ -22,4 +22,4 @@ Everything on the screen grows out of one thing: the square cell of the clock.
 
 **A black field** means "now" or "look here": the current event, the spool in use, the selected line of the menu, the bar at the bottom. Nothing else.
 
-**Space.** A margin of 28 px and three columns with 32 px between them. A block with nothing to show gives its place to its neighbor. A block is a third of the screen wide and half as high as there is room, or a whole column, or two or three of them. In a larger place it says more; the letters stay the same. What does not fit is left out or counted ("+2 more"), never made smaller.
+**Space.** A margin of 28 px and three columns with 32 px between them. A widget is never wider than what it has to say: the printer and Claude keep to one column. The room of a block with nothing to show goes to the nearest one that can use it, or stays empty. A block is a third of the screen wide and half as high as there is room, or a whole column, or two or three of them. In a larger place it says more; the letters stay the same. What does not fit is left out or counted ("+2 more"), never made smaller.
