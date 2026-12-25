@@ -17,7 +17,7 @@ enum Incident : uint8_t {
     CRASHED,                                // b: address in the program
     SAFE_MODE,                              // a: failed starts in a row
     FETCH_FAILED,                           // a: Source, b: code of HTTP or of Wi-Fi
-    FETCH_WORKS,                            // a: tries that failed before
+    FETCH_WORKS,                            // a: tries that failed before, b: Source + 1, 0: before 0.3.1
     MAIL_FAILED,                            // a: number of the mailbox, b: see mailReason()
     MAIL_WORKS_AGAIN,                       // a: number of the mailbox
     INSTALLED,                              // b: version, 0: from a file

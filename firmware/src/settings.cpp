@@ -7,8 +7,12 @@
 #include "journal.h"
 #include "vault.h"
 
+// Whatever this version does not know stays, for the newer one that wrote it:
+// the owner may go back and forth between them.
 static String pack(const Settings &s) {
     JsonDocument doc;
+    if (deserializeJson(doc, s.sealed) || !doc.is<JsonObject>()) doc.clear();
+    doc.remove("mail");
     doc["password"] = s.password;
     doc["token"] = s.token;
     for (const MailAccount &m : s.mail) {
@@ -26,6 +30,7 @@ static String pack(const Settings &s) {
 static void unpack(const String &json, Settings &s) {
     JsonDocument doc;
     if (deserializeJson(doc, json)) return;
+    s.sealed = json;
     s.password = doc["password"] | "";
     s.token = doc["token"] | "";
     for (JsonObject o : doc["mail"].as<JsonArray>()) {

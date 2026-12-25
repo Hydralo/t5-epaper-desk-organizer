@@ -100,6 +100,12 @@ struct State {
 // Returns false if it is not JSON or has the wrong shape.
 bool parseState(const char *json, State &out);
 
+// What came from Home Assistant, in a few bytes that survive deep sleep. If it is
+// more than `most`, the last events of the calendar are left out.
+std::string packState(const State &s, size_t most);
+// Blocks that are switched off in out.options are left out. False if it is damaged.
+bool unpackState(const std::string &packed, State &out);
+
 // "2026-12-22T14:20..." or "2026-12-22"; NEVER if it is something else.
 Minutes parseTime(const char *iso);
 

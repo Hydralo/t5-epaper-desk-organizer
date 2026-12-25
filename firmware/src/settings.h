@@ -26,6 +26,7 @@ struct Settings {
     bool unreadable = false;                        // the saved passwords cannot be decrypted
     bool exposed = false;                           // the flash still has passwords from before 0.2.0
     bool caseButtons = false;                       // the last press was on one of them
+    String sealed;                                  // the encrypted part as it was, with what a newer version put there
     Options options;
     // Only Wi-Fi and the zone are needed: the clock runs without the rest.
     bool complete() const { return !ssid.isEmpty() && !zone.isEmpty(); }

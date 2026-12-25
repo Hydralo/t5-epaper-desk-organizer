@@ -115,13 +115,16 @@ static void testZone() {
 
 struct Count { int fetches = 0, full = 0, clock = 0, wakes = 0; };
 
+static Feed feed;                                   // the only source in run()
+
 static Count run(Schedule &p, const State &s, Minutes from, Minutes to, bool online, int every = 10) {
     Count n;
     for (Minutes now = from; now < to; now = p.wakeAt(now)) {
         n.wakes++;
         if (p.fetchDue(now)) {
             n.fetches++;
-            p.fetched(s, now, online, every);
+            feed.asked(now, online);
+            p.fetched(s, now, feed.next(every));
         }
         switch (p.toDraw(s, now)) {
             case Schedule::ALL: n.full++; p.drawn(now, Screen(frame, s, now).draw(p.page)); break;
@@ -151,12 +154,13 @@ static void testSchedule() {
     CHECK(noon.toDraw(usa, at("2026-12-22T12:00")) == Schedule::ALL && noon.toDraw(s, at("2026-12-22T12:00")) == Schedule::CLOCK);
 
     run(p, s, at("2026-12-23T07:00"), at("2026-12-23T10:00"), false);
-    CHECK(p.failures > 8);
+    CHECK(feed.failures > 8);
     run(p, s, at("2026-12-23T10:00"), at("2026-12-23T11:30"), true);
-    CHECK(p.failures == 0);
+    CHECK(feed.failures == 0);
 
     // Nothing to ask for: Wi-Fi once a day, for the time.
     Schedule alone;
+    feed = Feed();
     CHECK(run(alone, State(), at("2026-12-22T07:00"), at("2026-12-25T07:00"), true, DAY).fetches == 3);
 
     // Pages: main, calendar, printer, main. Claude has nothing to show.
@@ -276,12 +280,85 @@ static void testNotices() {
     CHECK(q.page == PAGE_MAIN);
 }
 
+// What Home Assistant sent looks the same after deep sleep.
+static void testPacking() {
+    const Minutes now = at("2026-12-22T14:20");
+    static uint8_t first[W * H / 2];
+    for (const char *json : {DATA, SPOOLS}) {
+        State s;
+        CHECK(parseState(json, s));
+        const std::string packed = packState(s, 3000);
+        CHECK(!packed.empty() && packed.size() < strlen(json) / 2);
+        State back;
+        back.place = "Oslo";
+        CHECK(unpackState(packed, back) && back.ready == s.ready && back.place == "Oslo");
+        CHECK(back.mailError == s.mailError && back.waitingSince == s.waitingSince && back.week.resetsAt == s.week.resetsAt);
+        CHECK(packState(back, 3000) == packed);
+        back.place = "";
+        for (Page page : {PAGE_MAIN, PAGE_CALENDAR, PAGE_PRINTER, PAGE_MAIL, PAGE_CLAUDE}) {
+            Screen(frame, s, now).draw(page);
+            memcpy(first, frame, sizeof(first));
+            Screen(frame, back, now).draw(page);
+            CHECK(!memcmp(first, frame, sizeof(first)));
+        }
+
+        // Switched off and on again without asking anew.
+        State off;
+        off.options.printer = off.options.calendar = off.options.mail = false;
+        CHECK(unpackState(packed, off) && off.printer.status == Printer::NONE && off.printer.ams.empty() && off.calendar.empty() && off.mail.empty() && !off.mailError);
+        off.options = Options();
+        CHECK(unpackState(packed, off) && off.calendar.size() == s.calendar.size() && off.printer.ams.size() == s.printer.ams.size());
+
+        // Damaged: any shorter piece is refused, any other bytes are at least harmless.
+        for (size_t i = 0; i < packed.size(); i++) {
+            CHECK(!unpackState(packed.substr(0, i), back));
+            for (int bit = 0; bit < 8; bit++) {
+                std::string other = packed;
+                other[i] ^= 1 << bit;
+                State any;
+                unpackState(other, any);
+            }
+        }
+    }
+
+    // Too much: the last events go, letters stay whole.
+    State full;
+    for (int i = 0; i < 300; i++) full.calendar.push_back({now + i, now + i + 30, false, std::string(i % 7, 'a') + "Встреча с очень длинным названием, которое никуда не помещается, и ещё немного, и ещё столько же, чтобы точно не поместилось"});
+    const std::string packed = packState(full, 3000);
+    State back;
+    CHECK(packed.size() <= 3000 && packed.size() > 2700 && unpackState(packed, back) && back.calendar.size() > 15);
+    for (size_t i = 0; i < back.calendar.size(); i++) {
+        const std::string &title = back.calendar[i].title;
+        CHECK(back.calendar[i].start == now + (int)i && title.size() <= 150 && !full.calendar[i].title.compare(0, title.size(), title));
+        CHECK((full.calendar[i].title[title.size()] & 0xC0) != 0x80);
+    }
+}
+
 // Mail comes every 10 minutes, the rest once an hour.
 static void testOccasions() {
-    CHECK(Schedule::due(NEVER, 100, 60, 10) && Schedule::due(200, 100, 60, 10));
-    CHECK(!Schedule::due(100, 110, 60, 10) && !Schedule::due(100, 150, 60, 10) && Schedule::due(100, 160, 60, 10));
-    CHECK(Schedule::due(100, 110, 10, 10) && Schedule::due(100, 109, 10, 10) && !Schedule::due(100, 102, 10, 10));
-    CHECK(Schedule::due(100, 100 + DAY, 60, DAY));
+    auto due = [](Minutes at, Minutes now, int interval, int every) {
+        Feed f;
+        f.askedAt = at;
+        return f.due(now, interval, every);
+    };
+    CHECK(due(NEVER, 100, 60, 10) && due(200, 100, 60, 10));
+    CHECK(!due(100, 110, 60, 10) && !due(100, 150, 60, 10) && due(100, 160, 60, 10));
+    CHECK(due(100, 110, 10, 10) && due(100, 109, 10, 10) && !due(100, 102, 10, 10));
+    CHECK(due(100, 100 + DAY, 60, DAY));
+
+    // One source that fails does not make the others come more often or later.
+    Feed home, sky, mail;
+    int homeAsked = 0, skyAsked = 0, mailAsked = 0, outings = 0;
+    for (Minutes now = 1000, next = now; now < 1000 + 600; now++) {
+        if (now < next) continue;
+        outings++;
+        if (home.due(now, 10, 10)) home.asked(now, true), homeAsked++;
+        if (sky.due(now, 30, 10)) sky.asked(now, false), skyAsked++;
+        if (mail.due(now, 30, 10)) mail.asked(now, true), mailAsked++;
+        next = std::min(home.next(10), std::min(sky.next(30), mail.next(30)));
+        CHECK(next > now);
+    }
+    CHECK(homeAsked == 60 && mailAsked == 20 && skyAsked < 20 && outings <= 62 && sky.failures == skyAsked);
 
     Letters a, b;
     Letters::Letter one = {1000, 1, "Anna", "Hello"};
@@ -350,6 +427,8 @@ static void testJournal() {
 
     CHECK(versionCode("0.2.2") == 202 && versionCode("1.10.3") == 11003 && versionCode("The new version") == 0 && versionText(11003) == "1.10.3");
     CHECK(describe({0, 0, STARTED, 0, 4, 202}) == "Start of version 0.2.2: crash (4)");
+    CHECK(describe({0, 0, FETCH_WORKS, 0, 3, FROM_WEATHER + 1}) == "The weather service works again after 3 failed tries");
+    CHECK(describe({0, 0, FETCH_WORKS, 0, 3, 0}) == "A source works again after 3 failed tries");
     CHECK(describe({0, 0, FETCH_FAILED, 0, FROM_HOME, 401}) == "Home Assistant failed, code 401");
     CHECK(mailReason(WRONG_PASSWORD) == 2 && mailReason("mail.example.org does not answer") == 1 && mailReason("anything") == 0);
     const std::string refused = describe({0, 0, MAIL_FAILED, 0, 2, mailReason("the server refused: anna@example.org is blocked")});
@@ -550,6 +629,7 @@ int main() {
     testVersions();
     testNotices();
     testOccasions();
+    testPacking();
     testJournal();
     testZone();
     testSchedule();

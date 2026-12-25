@@ -1,12 +1,28 @@
 #include "schedule.h"
 
+#include <algorithm>
+
 static Minutes nightEnds(const State &s, Minutes now) {
     Minutes end = now / DAY * DAY + s.options.nightEnd;
     return end > now ? end : end + DAY;
 }
 
-bool Schedule::due(Minutes at, Minutes now, int interval, int every) {
-    return at == NEVER || at > now || now - at + every / 2 >= interval;
+// After a failure soon again, then less and less often.
+static int pauseAfter(int failures) { return failures == 1 ? 2 : failures < 8 ? 10 : 60; }
+
+void Feed::asked(Minutes now, bool ok) {
+    askedAt = now;
+    failures = ok ? 0 : failures + 1;
+    if (ok) problem[0] = 0;
+}
+
+Minutes Feed::next(int interval) const {
+    return askedAt == NEVER ? 0 : askedAt + (failures ? pauseAfter(failures) : interval);
+}
+
+bool Feed::due(Minutes now, int interval, int every) const {
+    const int early = std::min(every, failures ? pauseAfter(failures) : every) / 2;
+    return askedAt == NEVER || askedAt > now || next(interval) <= now + early;
 }
 
 bool Schedule::fetchDue(Minutes now) {
@@ -15,12 +31,10 @@ bool Schedule::fetchDue(Minutes now) {
     return now >= fetchAt || fetchAt > now + 2 * DAY;   // the latter if the clock was wrong
 }
 
-void Schedule::fetched(const State &s, Minutes now, bool ok, int every) {
-    failures = ok ? 0 : failures + 1;
-    if (!ok) fetchAt = now + (failures == 1 ? 2 : failures < 8 ? 10 : 60);
-    else fetchAt = now + every;
+void Schedule::fetched(const State &s, Minutes now, Minutes next) {
+    fetchAt = std::max(next, now + 1);
     // At night the radio is off, but the clock goes on.
-    if (every < DAY && s.options.isNight(fetchAt)) fetchAt = nightEnds(s, fetchAt);
+    if (s.options.isNight(fetchAt)) fetchAt = nightEnds(s, fetchAt);
 }
 
 // The next page that has something to show; with none, asks for fresh data.

@@ -4,6 +4,8 @@
 #include <stdio.h>
 #include <string.h>
 
+#include <algorithm>
+
 // Days since 1970 of a date and back, from Howard Hinnant's public-domain
 // "chrono-Compatible Low-Level Date Algorithms".
 static int daysFrom(int y, int m, int d) {
@@ -84,32 +86,40 @@ static Ams amsUnit(JsonVariantConst v) {
 
 static Limit limit(JsonVariantConst v) { return {v["percent"] | 0, parseTime(v["resets_at"])}; }
 
+// The rest, which does not come from Home Assistant.
+static State withoutHome(const State &s) {
+    State out;
+    out.options = s.options;
+    out.weather = s.weather;
+    out.place = s.place;
+    out.ownMail = s.ownMail;
+    out.letters = s.letters;
+    return out;
+}
+
+// What the owner does not want to see.
+static void leaveOut(State &s) {
+    if (!s.options.printer) s.printer = Printer(), s.printerError = false;
+    if (!s.options.calendar) s.calendar.clear(), s.calendarError = false;
+    if (!s.options.mail) s.mail.clear(), s.mailError = false;
+}
+
 bool parseState(const char *json, State &out) {
     JsonDocument doc;
     if (deserializeJson(doc, json) || !doc.is<JsonObject>()) return false;
     JsonVariantConst a = doc.as<JsonVariantConst>();
     if (a["attributes"].is<JsonObjectConst>()) a = a["attributes"];
-    State fresh;
-    fresh.options = out.options;
-    fresh.weather = out.weather;
-    fresh.place = out.place;
-    fresh.ownMail = out.ownMail;
-    fresh.letters = out.letters;
-    out = fresh;
-    const Options &options = out.options;
+    out = withoutHome(out);
 
     for (JsonVariantConst e : a["errors"].as<JsonArrayConst>()) {
         std::string name = str(e);
-        if (name == "printer") out.printerError = options.printer;
-        if (name == "calendar") out.calendarError = options.calendar;
-        if (name == "mail") out.mailError = options.mail;
+        if (name == "printer") out.printerError = true;
+        if (name == "calendar") out.calendarError = true;
+        if (name == "mail") out.mailError = true;
         if (name == "claude") out.claudeError = true;
     }
 
-    JsonVariantConst p, calendar, mail, claude = a["claude"];
-    if (options.printer) p = a["printer"];
-    if (options.calendar) calendar = a["calendar"];
-    if (options.mail) mail = a["mail"];
+    JsonVariantConst p = a["printer"], calendar = a["calendar"], mail = a["mail"], claude = a["claude"];
 
     std::string status = str(p["status"]);
     out.printer.status = status == "printing" ? Printer::PRINTING : status == "paused" ? Printer::PAUSED
@@ -149,5 +159,147 @@ bool parseState(const char *json, State &out) {
     out.waitingSince = parseTime(attention["since"]);
 
     out.ready = str(doc["state"]) == "ok";
+    leaveOut(out);
+    return true;
+}
+
+// --- in a few bytes --------------------------------------------------------
+
+// Numbers take 7 bits a byte, the small ones only one. Texts begin with their length.
+struct Packer {
+    std::string bytes;
+
+    void operator()(int32_t &v) {
+        uint32_t u = static_cast<uint32_t>(v) << 1 ^ static_cast<uint32_t>(v >> 31);
+        for (; u > 127; u >>= 7) bytes += static_cast<char>(u | 128);
+        bytes += static_cast<char>(u);
+    }
+    void operator()(std::string &text) {
+        constexpr size_t MOST = 150;                // wider than the screen
+        size_t size = std::min(text.size(), MOST);
+        while (size < text.size() && size && (text[size] & 0xC0) == 0x80) size--;   // no half letters
+        int32_t length = size;
+        (*this)(length);
+        bytes.append(text, 0, size);
+    }
+    template <class T> void count(std::vector<T> &list) {
+        int32_t size = list.size();
+        (*this)(size);
+    }
+};
+
+struct Unpacker {
+    const std::string &bytes;
+    size_t at = 0;
+    bool ok = true;
+
+    explicit Unpacker(const std::string &bytes) : bytes(bytes) {}
+
+    void operator()(int32_t &v) {
+        uint32_t u = 0;
+        for (int shift = 0;; shift += 7) {
+            if (at >= bytes.size() || shift > 28) {
+                ok = false;
+                v = 0;
+                return;
+            }
+            const uint8_t b = bytes[at++];
+            u |= static_cast<uint32_t>(b & 127) << shift;
+            if (b < 128) break;
+        }
+        v = static_cast<int32_t>(u >> 1 ^ (0 - (u & 1)));
+    }
+    void operator()(std::string &text) {
+        int32_t size;
+        (*this)(size);
+        if (!fits(size)) return;
+        text.assign(bytes, at, size);
+        at += size;
+    }
+    template <class T> void count(std::vector<T> &list) {
+        int32_t size;
+        (*this)(size);
+        if (fits(size)) list.resize(size);
+    }
+    // Every element takes a byte at least.
+    bool fits(int32_t size) {
+        if (size < 0 || static_cast<size_t>(size) > bytes.size() - at) ok = false;
+        return ok;
+    }
+};
+
+// One list of fields for both ways, so that they cannot differ.
+template <class Way> static void flag(Way &way, bool &v) {
+    int32_t number = v;
+    way(number);
+    v = number;
+}
+
+// An int is another type than int32_t for the compiler of the board.
+template <class Way> static void number(Way &way, int &v) {
+    int32_t same = v;
+    way(same);
+    v = same;
+}
+
+template <class Way> static void fields(Way &way, State &s) {
+    int32_t status = s.printer.status;
+    way(status);
+    s.printer.status = status >= Printer::NONE && status <= Printer::FAILED ? static_cast<Printer::Status>(status) : Printer::NONE;
+    way(s.printer.job);
+    for (int *v : {&s.printer.percent, &s.printer.layer, &s.printer.layers, &s.printer.nozzle, &s.printer.bed, &s.printer.chamber}) number(way, *v);
+    way(s.printer.doneAt);
+    way.count(s.printer.ams);
+    for (Ams &ams : s.printer.ams) {
+        way(ams.name);
+        for (int *v : {&ams.humidity, &ams.temperature, &ams.drying}) number(way, *v);
+        way.count(ams.slots);
+        for (Slot &slot : ams.slots) {
+            way(slot.type);
+            way(slot.color);
+            for (int *v : {&slot.shade, &slot.remain, &slot.grams}) number(way, *v);
+            flag(way, slot.active);
+        }
+    }
+    way.count(s.mail);
+    for (Mailbox &box : s.mail) {
+        way(box.name);
+        number(way, box.unread);
+    }
+    for (bool *v : {&s.hasLimits, &s.waiting, &s.printerError, &s.calendarError, &s.mailError, &s.claudeError, &s.ready}) flag(way, *v);
+    for (Limit *l : {&s.session, &s.week}) {
+        number(way, l->percent);
+        way(l->resetsAt);
+    }
+    way(s.waitingProject);
+    way(s.waitingMessage);
+    way(s.waitingSince);
+    way.count(s.calendar);
+    for (Event &e : s.calendar) {
+        way(e.start);
+        way(e.end);
+        flag(way, e.allDay);
+        way(e.title);
+    }
+}
+
+std::string packState(const State &s, size_t most) {
+    State copy = s;
+    for (;;) {
+        Packer way;
+        fields(way, copy);
+        if (way.bytes.size() <= most) return way.bytes;
+        if (copy.calendar.empty()) return "";
+        copy.calendar.pop_back();
+    }
+}
+
+bool unpackState(const std::string &packed, State &out) {
+    State fresh = withoutHome(out);
+    Unpacker way(packed);
+    fields(way, fresh);
+    if (!way.ok || way.at != packed.size()) return false;
+    leaveOut(fresh);
+    out = fresh;
     return true;
 }
