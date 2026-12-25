@@ -36,6 +36,7 @@ RTC_DATA_ATTR static Weather weather = NO_WEATHER;
 RTC_DATA_ATTR static char problem[100];             // the last fetch failed because of this
 RTC_DATA_ATTR static Screen::News news = Screen::NO_NEWS;       // until a button is pressed
 RTC_DATA_ATTR static char newsText[100];
+RTC_DATA_ATTR static uint32_t newsSince = 0;                    // 0 until the clock is set
 RTC_DATA_ATTR static uint32_t updateCheckedAt = 0;  // UTC
 RTC_DATA_ATTR static uint32_t clockSetAt = 0;       // UTC
 RTC_DATA_ATTR static Schedule schedule = FRESH_SCHEDULE;
@@ -230,6 +231,7 @@ static String downloadWeather() {
 static void tell(Screen::News what, const String &text) {
     news = what;
     strlcpy(newsText, text.c_str(), sizeof(newsText));
+    newsSince = Board::clock();
 }
 
 // Once a day. If it fails, there is always tomorrow.
@@ -287,7 +289,16 @@ static String fetch() {
 
 // --- screen ----------------------------------------------------------------
 
+// How an update went is worth a day. A new version stays until a button is pressed.
+static void dropOldNews() {
+    uint32_t now = Board::clock();
+    if (!now || news == Screen::NO_NEWS || news == Screen::NEW_VERSION) return;
+    if (!newsSince) newsSince = now;
+    if (now - newsSince >= (news == Screen::UPDATED ? 3600 : 24 * 3600)) news = Screen::NO_NEWS;
+}
+
 static Screen screen(Minutes now) {
+    dropOldNews();
     Screen out(Board::frame(), state, now);
     out.battery = Board::batteryPercent(volts);
     out.news = news;
@@ -349,9 +360,9 @@ static void newsSeen() {
 
 [[noreturn]] static void setupPortal() {
     newsSeen();
-    Board::message("Setup", "Starting, you can release the button");
+    Board::message(ICON_GEAR, "Setup", "Starting, you can release the button.");
     runSetupPortal(settings);                       // restarts once saved
-    Board::message("Setup is off", "Press the button to open it again");
+    Board::message(ICON_GEAR, "Setup is off", "Press the button to open it again.");
     schedule.drawnAt = NEVER;
     Board::sleep(settings.complete() ? 60 : 0);
 }
@@ -384,7 +395,7 @@ static void waitForButton(uint32_t ms) {
 
 // The owner has asked for it on the settings page. Restarts if all is well.
 static void installUpdate(const String &version) {
-    Board::message("Installing version " + version, "This takes a minute or two.", "The board restarts by itself.");
+    Board::message(ICON_DOWNLOAD, "Installing version " + version, "This takes a minute or two.\nLeave the cable in if there is one.");
     String error;
     int percent = Board::batteryPercent(volts);
     if (percent >= 0 && percent < 20) error = "Charge the battery first";
@@ -402,7 +413,8 @@ static void installUpdate(const String &version) {
 // nothing new to show: say what is going on and keep trying.
 static void firstRun() {
     if (esp_reset_reason() == ESP_RST_SW) {         // setup has just ended, its page is still there
-        Board::message("Connecting", "Wi-Fi: " + settings.ssid);
+        if (Updater::onTrial()) Board::message(ICON_DOWNLOAD, "Trying the new version", "It has to join the Wi-Fi first.\nIf it cannot, the old version comes back.");
+        else Board::message(ICON_WIFI, "Connecting", "Wi-Fi: " + settings.ssid);
     } else {
         // Restarts that nobody asked for leave a trace here, see soc/reset_reasons.h.
         int why = esp_rom_get_reset_reason(0);
@@ -412,9 +424,10 @@ static void firstRun() {
     for (uint32_t start = millis(); millis() - start < 5 * 60000;) {
         String error = fetch();
         // A new version has to show that it can draw and be replaced by another one.
-        if (Updater::onTrial() && Board::clock()) {
+        if (Updater::onTrial() && online && Board::clock()) {
+            tell(Screen::UPDATED, VERSION);
             update();
-            if (online) Updater::confirm();
+            Updater::confirm();
         }
         if (Board::clock() && !Updater::onTrial()) {    // other problems go to the toast
             // Keep the USB port up for a minute, so that new firmware can be
@@ -432,7 +445,7 @@ static void checkBattery() {
     if (Board::batteryEmpty(volts)) volts = Board::batteryVolts();      // it may be charged by now
     if (Board::batteryEmpty(volts)) {
         // Below this a LiPo cell wears out. Look again in an hour.
-        if (!lowBatteryShown) Board::message("Battery is empty", "Connect a USB-C cable");
+        if (!lowBatteryShown) Board::message(ICON_ALERT, "Battery is empty", "Connect a USB-C cable.");
         lowBatteryShown = true;
         schedule.drawnAt = NEVER;
         Board::sleep(3600);

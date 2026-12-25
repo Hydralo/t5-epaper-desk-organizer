@@ -22,6 +22,7 @@ input,select,button{font:inherit;color:inherit;background:var(--paper);width:100
 small{display:block;color:var(--soft);font-size:15px;margin-top:4px}
 button{background:var(--ink);color:var(--paper);border:0;font-weight:700;margin-top:32px;min-height:52px}
 button.plain{background:none;color:inherit;border:1px solid var(--line);font-weight:400;min-height:46px;margin-top:12px}
+progress{width:100%;height:16px;margin-top:16px;accent-color:var(--ink)}
 .last{border-top:1px solid var(--line);margin-top:8px;padding-top:8px}
 </style>
 <h1>Desk organizer</h1>
@@ -65,11 +66,13 @@ button.plain{background:none;color:inherit;border:1px solid var(--line);font-wei
 </fieldset>
 <button>Save and restart</button>
 </form>
-<form method=post action=/update enctype=multipart/form-data>
+<form method=post action=/update enctype=multipart/form-data id=upload>
 <fieldset><legend>Update from a file</legend>
 <small>Version {{version}}. The settings stay. If the file cannot be chosen here, open http://{{address}} in the browser of the phone.</small>
 <label>Firmware file, firmware.bin<input name=file type=file accept=.bin required></label>
-<button class=plain>Install</button>
+<button class=plain id=send>Install</button>
+<progress id=sent max=100 value=0 hidden></progress>
+<p id=status_ role=status hidden></p>
 </fieldset>
 </form>
 <form method=post action=/erase><button class=plain style="margin-top:32px">Erase everything…</button></form>
@@ -88,6 +91,25 @@ function changes(name){
   }
   return out
 }
+// Sends the file while showing how far it is.
+upload.onsubmit=e=>{
+  e.preventDefault()
+  const x=new XMLHttpRequest(),say=t=>{status_.hidden=false;status_.textContent=t}
+  const end=(t,again)=>{say(t);sent.hidden=true;send.disabled=!again}
+  send.disabled=true
+  sent.hidden=false
+  say('Starting…')
+  x.upload.onprogress=e=>{sent.value=100*e.loaded/e.total;say(e.loaded<e.total?'Sending, '+Math.floor(sent.value)+'%. Keep this page open.':'Checking the file…')}
+  x.onload=()=>{
+    const page=new DOMParser().parseFromString(x.responseText,'text/html')
+    x.status==200?end(page.body.textContent):end(page.querySelector('[role=alert]')?.textContent||'Not updated.',true)
+  }
+  x.onerror=()=>end('The connection to the board broke. Look at its screen.',true)
+  x.open('POST','/update')
+  x.send(new FormData(upload))
+}
+// The other buttons take a moment too.
+for(const f of document.forms)if(f!=upload&&f.action.search('/erase')<0)f.addEventListener('submit',()=>{const b=f.querySelector('button');b.textContent='One moment…';setTimeout(()=>b.disabled=true)})
 const phone=Intl.DateTimeFormat().resolvedOptions().timeZone
 city.options[0].text='Same as this phone: '+phone.split('/').pop().replace(/_/g,' ')
 for(const z of Intl.supportedValuesOf?Intl.supportedValuesOf('timeZone'):[])city.add(new Option(z.replace(/_/g,' '),z))

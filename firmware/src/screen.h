@@ -28,7 +28,7 @@ public:
     int battery = -1;                       // percent, -1: runs on a cable
     bool connected = true;                  // is there anything set up but the clock?
     std::string problem;                    // why the data is old, if it is
-    enum News { NO_NEWS, NEW_VERSION, UPDATE_FAILED, UPDATE_UNDONE } news = NO_NEWS;
+    enum News { NO_NEWS, NEW_VERSION, UPDATE_FAILED, UPDATE_UNDONE, UPDATED } news = NO_NEWS;
     std::string newsText;                   // the version, or why it failed
 
     bool has(Page page) const;              // is there anything to show on it?
@@ -42,6 +42,9 @@ public:
             : title(title), text(text), time(time), icon(icon) {}
     };
     void drawToast(const Toast &toast);
+
+    // What the board is doing, on the whole screen.
+    void drawMessage(Icon icon, const std::string &title, const std::string &text);
 
     // How to join the board's own network; `qr` tells which modules are black.
     void drawSetup(const std::string &network, const std::string &password, const std::string &address,

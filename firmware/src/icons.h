@@ -4,7 +4,8 @@
 // The icons of the screen, drawn on the same square cells as the clock:
 // 12 x 12 of them, a row per line. See docs/design.md.
 enum Icon { ICON_SUN, ICON_CLOUD, ICON_RAIN, ICON_SNOW, ICON_STORM, ICON_FOG, ICON_PARTLY, ICON_PARTLY_NIGHT, ICON_MOON,
-            ICON_MAIL, ICON_TODAY, ICON_TOMORROW, ICON_PRINTER, ICON_TERMINAL, ICON_PLUG, ICON_SUNRISE, ICON_SUNSET, ICON_ALERT };
+            ICON_MAIL, ICON_TODAY, ICON_TOMORROW, ICON_PRINTER, ICON_TERMINAL, ICON_PLUG, ICON_SUNRISE, ICON_SUNSET, ICON_ALERT,
+            ICON_WIFI, ICON_GEAR, ICON_DOWNLOAD };
 
 constexpr int ICON_CELLS = 12;
 constexpr const char *ICONS[][ICON_CELLS] = {
@@ -259,5 +260,47 @@ constexpr const char *ICONS[][ICON_CELLS] = {
         "#..........#",
         "############",
         "............",
+    },
+    {   // wifi
+        "............",
+        "...######...",
+        ".##......##.",
+        "#..........#",
+        "...######...",
+        "..#......#..",
+        "............",
+        ".....##.....",
+        ".....##.....",
+        "............",
+        "............",
+        "............",
+    },
+    {   // gear
+        ".....##.....",
+        ".##.####.##.",
+        ".##########.",
+        "..###..###..",
+        ".###....###.",
+        "###......###",
+        "###......###",
+        ".###....###.",
+        "..###..###..",
+        ".##########.",
+        ".##.####.##.",
+        ".....##.....",
+    },
+    {   // download
+        ".....##.....",
+        ".....##.....",
+        ".....##.....",
+        ".....##.....",
+        "..########..",
+        "...######...",
+        "....####....",
+        ".....##.....",
+        "............",
+        "#..........#",
+        "#..........#",
+        "############",
     },
 };

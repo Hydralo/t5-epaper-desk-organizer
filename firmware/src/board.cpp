@@ -10,7 +10,6 @@
 #include <sys/time.h>
 
 #include "epd_driver.h"
-#include "firasans.h"
 
 static constexpr gpio_num_t BUTTON = GPIO_NUM_21;
 static constexpr int BATTERY_ADC = 14;              // behind a 1:2 divider
@@ -121,21 +120,10 @@ void Board::patch(uint8_t *image, int x, int y, int w, int h, bool white) {
     epd_draw_image({.x = x, .y = y, .width = w, .height = h}, image, white ? WHITE_ON_WHITE : BLACK_ON_WHITE);
 }
 
-void Board::message(const String &title, const String &a, const String &b, const String &c) {
+void Board::message(Icon icon, const String &title, const String &text) {
     if (!frame()) return;
-    memset(buffer, 0xFF, FRAME_BYTES);
-    int32_t y = 150;
-    for (const String *line : {&title, &a, &b, &c}) {
-        if (line->isEmpty()) continue;
-        for (int from = 0, end; from <= (int)line->length(); from = end + 1) {
-            end = line->indexOf('\n', from);
-            if (end < 0) end = line->length();
-            int32_t x = 60, baseline = y;
-            writeln((GFXfont *)&FiraSans, line->substring(from, end).c_str(), &x, &baseline, buffer);
-            y += 60;
-        }
-        if (line == &title) y += 30;
-    }
+    State none;
+    Screen(buffer, none, 0).drawMessage(icon, title.c_str(), text.c_str());
     show();
 }
 

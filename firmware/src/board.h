@@ -15,7 +15,7 @@ void show();                        // changes the frame if rotated
 void patch(uint8_t *image, int x, int y, int w, int h, bool white);
 void showPart(const Area &area);     // only this part of the frame, the rest of the screen stays
 void rest();                        // power off for the screen; whatever needs it turns it on
-void message(const String &title, const String &a = "", const String &b = "", const String &c = "");
+void message(Icon icon, const String &title, const String &text);    // the whole screen, lines end with \n
 bool buttonDown();
 bool buttonPressed();               // down now, or was pressed since forgetPress()
 void forgetPress();

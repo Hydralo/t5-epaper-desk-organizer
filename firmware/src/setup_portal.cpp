@@ -149,6 +149,7 @@ static void receiveFirmware(HTTPUpload &upload, String &error) {
         case UPLOAD_FILE_START:
             Updater::abandon();                     // an earlier try that failed
             error = "";
+            Board::message(ICON_DOWNLOAD, "Installing", "The phone is sending the new version.\nThis takes about a minute.");
             break;
         case UPLOAD_FILE_WRITE:
             if (error.isEmpty()) error = Updater::write(upload.buf, upload.currentSize, upload.totalSize == 0);
@@ -176,7 +177,7 @@ static void showSetup(const String &password, const String &address) {
         Board::show();
     };
     if (esp_qrcode_generate(&config, (String("WIFI:T:WPA;S:") + NETWORK + ";P:" + password + ";;").c_str()) != ESP_OK) {
-        Board::message("Setup", String("1. Join Wi-Fi ") + NETWORK, "    password " + password, "2. Open " + address);
+        Board::message(ICON_GEAR, "Setup", String("1. Join the Wi-Fi ") + NETWORK + "\n    password " + password + "\n2. Open " + address);
     }
 }
 
@@ -215,12 +216,16 @@ void runSetupPortal(const Settings &current) {
     String updateError = "No file";
     web.on("/update", HTTP_POST, [&] {
         if (!updateError.isEmpty()) {
+            showSetup(password, "http://" + ip.toString());
             web.send(400, "text/html", page(current, networks, "Not updated. " + updateError));
             return;
         }
-        web.send(200, "text/html", note("<p>Updated. The board starts again with the new version."));
+        web.send(200, "text/html", note("<p><b>Sent.</b> The board restarts and tries the new version. Watch the screen: it says how it went."));
         done = true;
-    }, [&] { receiveFirmware(web.upload(), updateError); });
+    }, [&] {
+        receiveFirmware(web.upload(), updateError);
+        if (web.upload().status == UPLOAD_FILE_ABORTED) showSetup(password, "http://" + ip.toString());
+    });
     web.on("/upgrade", HTTP_POST, [&] {
         Updater::request();
         web.send(200, "text/html", note("<p>The board joins your Wi-Fi and gets the new version. That takes a minute or two: "

@@ -107,7 +107,7 @@ A short press turns the page: main, calendar, printer, weather. The main page re
 
 **Update.** Once a day the board looks for a new version among the [releases](https://github.com/Hydralo/t5-epaper-desk-organizer/releases) and says so on the screen once. It never installs anything by itself: press **Install** on the settings page. You can also choose a `firmware.bin` there. The settings stay.
 
-A new version is on trial until it has joined your Wi-Fi and drawn the screen. If it crashes, hangs or fails to do so, the board goes back to the version before.
+A new version is on trial until it has joined your Wi-Fi and drawn the screen. If it crashes, hangs or fails to do so, the board goes back to the version before. The screen says how it went. A press of the button hides that message.
 
 **Erase everything** wipes the Wi-Fi password, the token and the settings from the board. Do it before giving the board away.
 
