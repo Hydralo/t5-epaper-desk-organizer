@@ -27,6 +27,7 @@ public:
 
     int battery = -1;                       // percent, -1: runs on a cable
     bool connected = true;                  // is there anything set up but the clock?
+    bool caseButtons = false;               // three of them, or the one on the board
     std::string problem;                    // why the data is old, if it is
     enum News { NO_NEWS, NEW_VERSION, UPDATE_FAILED, UPDATE_UNDONE, UPDATED } news = NO_NEWS;
     std::string newsText;                   // the version, or why it failed
@@ -55,8 +56,11 @@ public:
         bool busy = false;                  // fetching new data
         Choice selected = INSTALL;
 
-        void begin() { selected = newVersion.empty() ? REFRESH : INSTALL; }
-        void next();
+        // With a button that chooses at once, pressing it twice must not install anything.
+        void begin(bool caseButtons) { selected = newVersion.empty() || caseButtons ? REFRESH : INSTALL; }
+        void next() { move(1); }
+        void previous() { move(-1); }
+        void move(int step);
     };
     void drawMenu(const Menu &menu);
 

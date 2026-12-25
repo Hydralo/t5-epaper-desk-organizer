@@ -53,7 +53,7 @@ No server, no cloud account. The board gets its data and draws everything itself
 | USB-C cable | It must carry data, for the first installation. |
 | LiPo battery, optional | JST-PH 2.0 plug. Check the polarity against the marks on the board first. |
 
-The button in use is the third one on the board, next to RST and BOOT.
+The button in use is the third one on the board, next to RST and BOOT. [Three more](#buttons-for-a-case) can be added.
 
 ## Quick start
 
@@ -117,6 +117,19 @@ A new version is on trial until it has joined your Wi-Fi and drawn the screen. I
 <img src="docs/screens/install.png" alt="An update at 70 percent, with the remark: Reticulating splines" width="480">
 
 **Erase everything** wipes the Wi-Fi password, the token and the settings from the board. Do it before giving the board away.
+
+### Buttons for a case
+
+The button on the board is enough. Three more are optional: connect each between its pin and GND, and the menu shows what they do as soon as one of them is pressed. The button on the board keeps working.
+
+| Button | Pin | On the pages | In the menu |
+|---|---|---|---|
+| Left | IO15, connector P5 | previous page | up |
+| Middle | IO10, pin header | menu, or hides a message | choose |
+| Right | IO16, connector P5 | next page | down |
+
+> [!NOTE]
+> This wiring comes from the schematic and has not been tried on a board yet. Leave the memory card slot empty: it shares two of the pins.
 
 ## How it works
 

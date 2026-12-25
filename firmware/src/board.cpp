@@ -12,6 +12,12 @@
 #include "epd_driver.h"
 
 static constexpr gpio_num_t BUTTON = GPIO_NUM_21;
+// Of the case, to GND: on the 4-pin connector P5 and on the pin header. The slot
+// for a memory card shares two of them, so it has to stay empty.
+static DRAM_ATTR const gpio_num_t CASE_PINS[] = {GPIO_NUM_15, GPIO_NUM_10, GPIO_NUM_16};
+static DRAM_ATTR const Button CASE_BUTTONS[] = {PREVIOUS_BUTTON, SELECT_BUTTON, NEXT_BUTTON};
+static constexpr int CASE_COUNT = 3;
+RTC_DATA_ATTR static bool stuck[CASE_COUNT];        // always low, so something else is connected
 static constexpr int BATTERY_ADC = 14;              // behind a 1:2 divider
 
 static constexpr gpio_num_t SHIFT_DATA = GPIO_NUM_13, SHIFT_CLOCK = GPIO_NUM_12, SHIFT_STROBE = GPIO_NUM_0;
@@ -20,9 +26,24 @@ static constexpr int CLOCK_ADDRESS = 0x51, SDA_PIN = 18, SCL_PIN = 17;      // P
 static uint8_t *buffer = nullptr;
 bool Board::rotated = false;
 bool Board::dark = false;
-static volatile bool pressSeen = false;             // also while the board was busy
+static volatile Button pressSeen = NO_BUTTON;
 
-static void IRAM_ATTR onPress() { pressSeen = true; }
+static void IRAM_ATTR onPress() { pressSeen = BOARD_BUTTON; }
+
+static bool IRAM_ATTR isLow(gpio_num_t pin) { return !(REG_READ(GPIO_IN_REG) >> pin & 1); }
+
+// Contacts bounce, also when they open. A press counts only if the pin had been
+// quiet before, and not if it is just a spike picked up by the wires.
+static void IRAM_ATTR onCaseEdge(void *arg) {
+    static DRAM_ATTR volatile uint32_t edgeAt[CASE_COUNT];
+    const int i = (int)arg;
+    const uint32_t now = millis();
+    const bool quiet = now - edgeAt[i] > 30;
+    edgeAt[i] = now;
+    if (!quiet || !isLow(CASE_PINS[i])) return;
+    esp_rom_delay_us(200);
+    if (isLow(CASE_PINS[i])) pressSeen = CASE_BUTTONS[i];
+}
 
 static bool powered = false;                        // the screen and the pull-ups of the clock's bus
 
@@ -176,11 +197,20 @@ void Board::message(Icon icon, const String &title, const String &text) {
 
 bool Board::buttonDown() { return digitalRead(BUTTON) == LOW; }
 
-bool Board::buttonPressed() { return pressSeen || buttonDown(); }
+Button Board::pressed() { return pressSeen != NO_BUTTON ? pressSeen : buttonDown() ? BOARD_BUTTON : NO_BUTTON; }
+
+Button Board::wokenBy() {
+    if (esp_sleep_get_wakeup_cause() != ESP_SLEEP_WAKEUP_EXT1) return NO_BUTTON;
+    const uint64_t pins = esp_sleep_get_ext1_wakeup_status();
+    for (int i = 0; i < CASE_COUNT; i++) {
+        if (pins >> CASE_PINS[i] & 1) return CASE_BUTTONS[i];
+    }
+    return BOARD_BUTTON;
+}
 
 void Board::forgetPress() {
     delay(50);                                      // the contacts bounce
-    pressSeen = false;
+    pressSeen = NO_BUTTON;
 }
 
 static uint8_t toBcd(int v) { return v / 10 << 4 | v % 10; }
@@ -244,6 +274,20 @@ void Board::begin() {
     rtc_gpio_deinit(BUTTON);
     pinMode(BUTTON, INPUT_PULLUP);
     attachInterrupt(BUTTON, onPress, FALLING);
+    for (gpio_num_t pin : CASE_PINS) {
+        rtc_gpio_deinit(pin);
+        pinMode(pin, INPUT_PULLUP);                 // not connected reads as not pressed
+    }
+    delayMicroseconds(200);
+    const bool afterSleep = esp_sleep_get_wakeup_cause() != ESP_SLEEP_WAKEUP_UNDEFINED;
+    const Button woken = wokenBy();
+    for (int i = 0; i < CASE_COUNT; i++) {
+        const bool low = isLow(CASE_PINS[i]);
+        if (!low) stuck[i] = false;
+        else if (!afterSleep) stuck[i] = true;
+        else if (!stuck[i] && woken != CASE_BUTTONS[i]) pressSeen = CASE_BUTTONS[i];    // just as the board woke up
+        attachInterruptArg(CASE_PINS[i], onCaseEdge, (void *)i, CHANGE);
+    }
     for (gpio_num_t pin : {SHIFT_DATA, SHIFT_CLOCK, SHIFT_STROBE}) gpio_set_direction(pin, GPIO_MODE_OUTPUT);
     connectScreen();                                // epd_init() would do it anyway, but roughly
     epd_init();
@@ -282,12 +326,24 @@ void Board::sleep(uint32_t seconds) {
     log_i("sleep %u s", seconds);
     Serial.flush();
     while (buttonDown()) delay(20);                 // or it would wake at once
+    uint64_t pins = 1ULL << BUTTON;
+    for (int i = 0; i < CASE_COUNT; i++) {
+        // One that stays low would wake the board at once, for ever: leave it out.
+        for (uint32_t start = millis(); !stuck[i] && isLow(CASE_PINS[i]) && millis() - start < 3000;) delay(20);
+        stuck[i] = isLow(CASE_PINS[i]);
+        if (!stuck[i]) pins |= 1ULL << CASE_PINS[i];
+    }
     Board::rest();
     usbPort(false);                                 // until RESET: survives deep sleep
     if (seconds) esp_sleep_enable_timer_wakeup(seconds * 1000000ULL);
-    esp_sleep_enable_ext1_wakeup(1ULL << BUTTON, ESP_EXT1_WAKEUP_ANY_LOW);
+    esp_sleep_enable_ext1_wakeup(pins, ESP_EXT1_WAKEUP_ANY_LOW);
     esp_sleep_pd_config(ESP_PD_DOMAIN_RTC_PERIPH, ESP_PD_OPTION_ON);  // keeps the pull-up alive
     rtc_gpio_pullup_en(BUTTON);
     rtc_gpio_pulldown_dis(BUTTON);
+    for (int i = 0; i < CASE_COUNT; i++) {
+        rtc_gpio_pulldown_dis(CASE_PINS[i]);
+        if (stuck[i]) rtc_gpio_pullup_dis(CASE_PINS[i]);    // or a current would flow all the time
+        else rtc_gpio_pullup_en(CASE_PINS[i]);
+    }
     esp_deep_sleep_start();
 }

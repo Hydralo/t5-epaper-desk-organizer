@@ -164,6 +164,11 @@ static void testSchedule() {
     CHECK(p.page == PAGE_CALENDAR && p.toDraw(today, now) == Schedule::ALL && !p.fetchDue(now + 1));
     p.turnPage(screen, now);
     CHECK(p.page == PAGE_PRINTER);
+    p.turnPage(screen, now, -1);
+    CHECK(p.page == PAGE_CALENDAR);
+    p.turnPage(screen, now, -1);
+    p.turnPage(screen, now, -1);
+    CHECK(p.page == PAGE_PRINTER);
     p.drawn(now, screen.draw(p.page));
     CHECK(p.toDraw(today, now + 1) == Schedule::NOTHING);
     now = p.wakeAt(now);
@@ -235,8 +240,11 @@ static void testWeather() {
 static void testMenu() {
     State s;
     Screen::Menu menu;
-    menu.begin();
+    menu.begin(false);
     CHECK(menu.selected == Screen::REFRESH);
+    menu.previous();
+    CHECK(menu.selected == Screen::BACK);
+    menu.next();
     int steps = 0;
     do {
         menu.next();
@@ -246,7 +254,13 @@ static void testMenu() {
     CHECK(steps == Screen::CHOICE_COUNT - 1);
 
     menu.newVersion = "10.20.30";
-    menu.begin();
+    menu.begin(true);
+    CHECK(menu.selected == Screen::REFRESH);
+    menu.previous();
+    CHECK(menu.selected == Screen::INSTALL);
+    menu.previous();
+    CHECK(menu.selected == Screen::BACK);
+    menu.begin(false);
     CHECK(menu.selected == Screen::INSTALL);
     for (int mix = 0; mix < 8; mix++) {
         s.options.russian = mix & 1;
@@ -254,6 +268,7 @@ static void testMenu() {
         s.options.hours12 = s.options.night = mix & 4;
         for (int i = 0; i < Screen::CHOICE_COUNT; i++, menu.next()) {
             Screen screen(frame, s, 0);
+            screen.caseButtons = mix & 1;
             screen.drawMenu(menu);
             CHECK(!i || memcmp(frame, other, FRAME_BYTES));
             memcpy(other, frame, FRAME_BYTES);

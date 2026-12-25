@@ -3,6 +3,9 @@
 
 #include "screen.h"
 
+// The one on the board does everything. Three more can be connected for a case.
+enum Button { NO_BUTTON, BOARD_BUTTON, PREVIOUS_BUTTON, SELECT_BUTTON, NEXT_BUTTON };
+
 // Everything specific to the LilyGO T5 4.7" S3 V2.3.
 namespace Board {
 void begin();
@@ -18,8 +21,9 @@ void showPart(const Area &area);     // only this part of the frame, the rest of
 void showChange(const uint8_t *before);     // where the frame differs from this one, without a flash
 void rest();                        // power off for the screen; whatever needs it turns it on
 void message(Icon icon, const String &title, const String &text);    // the whole screen, lines end with \n
-bool buttonDown();
-bool buttonPressed();               // down now, or was pressed since forgetPress()
+bool buttonDown();                  // the one on the board
+Button pressed();                   // since forgetPress(), also while the board was busy
+Button wokenBy();                   // the press that ended the sleep
 void forgetPress();
 void setClock(uint32_t utc);        // of the processor
 bool saveClock();                   // to the chip that keeps better time; false if it does not answer

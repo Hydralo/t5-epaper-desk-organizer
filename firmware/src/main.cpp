@@ -5,7 +5,9 @@
 // time it sleeps. The weather comes from the internet, the calendar, the printer
 // and mail from one sensor of Home Assistant. Both are optional.
 //
-// Button (GPIO21): a press shows the next page, holding it for 3 s opens a menu.
+// The button of the board (GPIO21) does everything: a press shows the next page,
+// holding it for 3 s opens a menu. Three more for a case are optional: back,
+// menu and forward, all with a short press. See board.cpp for the pins.
 
 #include <Arduino.h>
 #include <ESPmDNS.h>
@@ -306,6 +308,7 @@ static Screen screen(Minutes now) {
     out.battery = Board::batteryPercent(volts);
     out.news = news;
     out.newsText = newsText;
+    out.caseButtons = settings.caseButtons;
     out.connected = settings.homeAssistant() || settings.weather.length();
     // One lost connection is not worth a word, unless there is no data at all.
     if (schedule.failures > 1 || (settings.homeAssistant() && !data[0])) out.problem = problem;
@@ -383,6 +386,14 @@ static void applyOptions() {
 
 static void installUpdate(const String &version);
 
+// The hints on the screen follow the button that was used last.
+static void noteButton(Button button) {
+    const bool ofCase = button != BOARD_BUTTON;
+    if (ofCase == settings.caseButtons) return;
+    settings.caseButtons = ofCase;
+    saveCaseButtons(ofCase);
+}
+
 // Closes by itself after a minute.
 static void runMenu() {
     newsSeen();
@@ -391,7 +402,7 @@ static void runMenu() {
     menu.newVersion = Updater::available().c_str();
     menu.fetchedAt = fetchedAt;
     menu.rotated = settings.rotated;
-    menu.begin();
+    menu.begin(settings.caseButtons);
     auto *before = static_cast<uint8_t *>(ps_malloc(FRAME_BYTES));  // the menu as it is on the screen
     auto paint = [&](bool whole) {
         screen(localNow()).drawMenu(menu);
@@ -400,13 +411,18 @@ static void runMenu() {
         if (whole || !before) Board::show();
     };
     paint(true);
-    waitForRelease();
+    if (!settings.caseButtons) waitForRelease();
 
     bool open = true;
     for (uint32_t start = millis(); open && millis() - start < 60000; delay(20)) {
-        if (!Board::buttonPressed()) continue;
-        if (!heldLong(millis(), 800)) {
-            menu.next();
+        const Button button = Board::pressed();
+        if (button == NO_BUTTON) continue;
+        noteButton(button);
+        bool chosen = button == SELECT_BUTTON;
+        if (button == BOARD_BUTTON) chosen = heldLong(millis(), 800);
+        else Board::forgetPress();
+        if (!chosen) {
+            button == PREVIOUS_BUTTON ? menu.previous() : menu.next();
             paint(false);
             start = millis();
             continue;
@@ -443,7 +459,7 @@ static void runMenu() {
             applyOptions();
             paint(whole);
         }
-        waitForRelease();
+        if (button == BOARD_BUTTON) waitForRelease();
         start = millis();
     }
     free(before);
@@ -459,22 +475,38 @@ static void openMenu() {
     runMenu();
 }
 
-static void turnPage() {
+static void turnPage(int step) {
     newsSeen();
-    schedule.turnPage(screen(localNow()), localNow());
+    schedule.turnPage(screen(localNow()), localNow(), step);
     log_i("button: page %d", (int)schedule.page);
     update();
 }
 
-// Stays awake for `ms` or 10 s after the last press. Before the clock is set
-// there are no pages, only setup.
+// `held` only matters for the button of the board. Before the clock is set there
+// are no pages, only setup.
+static void act(Button button, bool held) {
+    noteButton(button);
+    if (button != BOARD_BUTTON) Board::forgetPress();
+    if (held || (button == SELECT_BUTTON && (!Board::clock() || news == Screen::NO_NEWS))) {
+        openMenu();
+    } else if (!Board::clock()) {
+        return;
+    } else if (button == SELECT_BUTTON) {
+        newsSeen();
+        schedule.drawnAt = NEVER;
+        update();
+    } else {
+        turnPage(button == PREVIOUS_BUTTON ? -1 : 1);
+    }
+}
+
+// Stays awake for `ms` or 10 s after the last press.
 static void waitForButton(uint32_t ms) {
     for (uint32_t start = millis(); millis() - start < ms; delay(20)) {
-        if (Board::buttonPressed()) {
-            bool held = heldLong(millis());
-            if (held) openMenu();
+        const Button button = Board::pressed();
+        if (button != NO_BUTTON) {
+            act(button, button == BOARD_BUTTON && heldLong(millis()));
             if (Board::clock()) {
-                if (!held) turnPage();
                 start = millis();
                 ms = 10000;
             }
@@ -567,9 +599,9 @@ void setup() {
     state.place = settings.place.name;
     if (!Board::frame()) Board::sleep(3600);
     checkBattery();
-    bool pressed = cause == ESP_SLEEP_WAKEUP_EXT1;      // so the press began before millis() did
+    const Button woken = Board::wokenBy();              // so the press began before millis() did
     if (!settings.complete()) setupPortal();
-    bool held = pressed && heldLong(0);
+    const bool held = woken == BOARD_BUTTON && heldLong(0);
 
     if (data[0]) parseState(data, state);
 
@@ -584,16 +616,15 @@ void setup() {
         firstRun();                                 // after a dip of the supply just go on
         if (Updater::onTrial()) Updater::undo();
     } else if (!Board::clock()) {
-        if (held) openMenu();
+        if (held || woken == SELECT_BUTTON) act(woken, held);
         fetch();                                    // the error is on the screen already
-    } else if (pressed) {
-        if (held) openMenu();
-        else turnPage();
+    } else if (woken != NO_BUTTON) {
+        act(woken, held);
         waitForButton(10000);
     }
     if (!Board::clock()) Board::sleep(10 * 60);
     update();
-    if (Board::buttonPressed()) waitForButton(10000);  // pressed while the board was busy
+    if (Board::pressed() != NO_BUTTON) waitForButton(10000);  // pressed while the board was busy
 
     int32_t left = schedule.wakeAt(localNow()) * 60 - (int32_t)localSeconds();
     Board::sleep(left > 1 ? left : 1);

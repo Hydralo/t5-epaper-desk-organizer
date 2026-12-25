@@ -1,5 +1,5 @@
 // Draws a page on a computer, with the same code as the board:
-//   preview state.json out.pgm [main|calendar|printer|weather|claude|menu|install] [now] [battery] [alone | problem] [ru] [12h] [dark]
+//   preview state.json out.pgm [main|calendar|printer|weather|claude|menu|install] [now] [battery] [alone | problem] [ru] [12h] [dark] [case]
 //   If state.json has "weather", that is an answer of Open-Meteo.
 #include <stdio.h>
 #include <stdlib.h>
@@ -13,14 +13,16 @@
 #include "../src/screen.h"
 
 int main(int argc, char **argv) {
-    if (argc < 3) return fprintf(stderr, "usage: preview state.json out.pgm [page] [now] [battery] [alone | problem] [ru] [12h] [dark]\n"), 2;
+    if (argc < 3) return fprintf(stderr, "usage: preview state.json out.pgm [page] [now] [battery] [alone | problem] [ru] [12h] [dark] [case]\n"), 2;
     std::stringstream json;
     json << std::ifstream(argv[1]).rdbuf();
     State state;
+    bool caseButtons = false;
     for (; argc > 3; argc--) {
         if (!strcmp(argv[argc - 1], "ru")) state.options.russian = true;
         else if (!strcmp(argv[argc - 1], "12h")) state.options.hours12 = true;
         else if (!strcmp(argv[argc - 1], "dark")) state.options.dark = true;
+        else if (!strcmp(argv[argc - 1], "case")) caseButtons = true;
         else break;
     }
     if (!parseState(json.str().c_str(), state)) return fprintf(stderr, "%s: bad state\n", argv[1]), 1;
@@ -41,6 +43,7 @@ int main(int argc, char **argv) {
     }
     static uint8_t frame[FRAME_BYTES];
     Screen screen(frame, state, now);
+    screen.caseButtons = caseButtons;
     if (argc > 5) screen.battery = atoi(argv[5]);
     if (argc > 6) {
         if (strcmp(argv[6], "alone")) screen.problem = argv[6];
@@ -51,6 +54,7 @@ int main(int argc, char **argv) {
         menu.version = "0.1.0";
         menu.newVersion = "0.1.1";
         menu.fetchedAt = now;
+        menu.begin(caseButtons);
         screen.drawMenu(menu);
     } else if (argc > 3 && !strcmp(argv[3], "install")) {
         screen.drawInstall("0.1.2", 70, 1);

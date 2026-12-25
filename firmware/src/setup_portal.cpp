@@ -106,6 +106,7 @@ static String readForm(WebServer &web, const Settings &current, Settings &s) {
     s.zone = web.arg("zone");
     s.city = web.arg("city");
     s.rotated = web.hasArg("rotated");
+    s.caseButtons = current.caseButtons;
     s.weather = web.arg("weather");
     s.weather.trim();
     if (s.weather == current.weather) s.place = current.place;

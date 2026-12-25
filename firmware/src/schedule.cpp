@@ -22,9 +22,9 @@ void Schedule::fetched(const State &s, Minutes now, bool ok, int every) {
 }
 
 // The next page that has something to show; with none, asks for fresh data.
-void Schedule::turnPage(const Screen &screen, Minutes now) {
+void Schedule::turnPage(const Screen &screen, Minutes now, int step) {
     Page next = page;
-    do next = (Page)((next + 1) % PAGE_COUNT);
+    do next = (Page)((next + PAGE_COUNT + step) % PAGE_COUNT);
     while (!screen.has(next));
     if (next == page) {
         fetchAt = now;

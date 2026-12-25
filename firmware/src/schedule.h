@@ -18,7 +18,7 @@ struct Schedule {
 
     bool fetchDue(Minutes now);
     void fetched(const State &s, Minutes now, bool ok, int every);     // in minutes
-    void turnPage(const Screen &screen, Minutes now);
+    void turnPage(const Screen &screen, Minutes now, int step = 1);     // -1: back
     Draw toDraw(const State &s, Minutes now) const;
     void drawn(Minutes now, const Clock &shown);
     Minutes wakeAt(Minutes now) const;

@@ -11,6 +11,7 @@ struct Settings {
     String city;                                    // its name, empty: the zone of the phone
     String weather;                                 // the city for it as typed, empty: no weather
     Place place;                                    // the same as found on the map, no name: not looked up yet
+    bool caseButtons = false;                       // the last press was on one of them
     Options options;
     // Only Wi-Fi and the zone are needed: the clock runs without the rest.
     bool complete() const { return !ssid.isEmpty() && !zone.isEmpty(); }
@@ -20,4 +21,5 @@ struct Settings {
 Settings loadSettings();
 void saveSettings(const Settings &s);
 void savePlace(const Place &place);
+void saveCaseButtons(bool on);
 void eraseSettings();                               // wipes the flash they were in

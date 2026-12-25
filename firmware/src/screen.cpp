@@ -19,7 +19,8 @@ enum { TODAY, TOMORROW, ALL_DAY, MORE, PRINTER, PREPARING, PAUSED, FAILED, FINIS
        IS_OUT, INSTALL_IT, NOT_INSTALLED, OLD_IS_BACK, DID_NOT_WORK, INSTALLED, WORKS, HIDE,
        MENU, VERSION_NOW, INSTALL_NOW, GET_DATA, UPDATED_AT, ONE_MOMENT, SETTINGS, ON_PHONE, COLORS, LIGHT_COLORS, DARK_COLORS,
        NIGHT_PAUSE, OFF, ON, SCREEN_LANGUAGE, THIS_LANGUAGE, UPSIDE_DOWN, GO_BACK, PRESS, HOLD,
-       INSTALLING, KEEP_CABLE, CHECKING };
+       INSTALLING, KEEP_CABLE, CHECKING,
+       CASE_ADD_SOURCES, CASE_INSTALL_IT, CASE_HIDE, CHOOSE };
 
 static const char *const EN[] = {
     "Today", "Tomorrow", "all day", "+%d more", "Printer", "Preparing", "Paused", "Print failed", "Print finished",
@@ -33,7 +34,8 @@ static const char *const EN[] = {
     "Menu", "version %s", "Install version %s", "Get new data now", "updated at %s", "one moment", "Settings", "on a phone or a computer",
     "Colors", "black on white", "white on black", "No updates at night", "off", "on", "Language", "English", "Upside down", "Back",
     "Press: next", "Hold: choose",
-    "Installing %s", "Leave the cable in if there is one. The board restarts by itself.", "Checking every single byte"};
+    "Installing %s", "Leave the cable in if there is one. The board restarts by itself.", "Checking every single byte",
+    "add more in the settings", "is out, install it from the menu", "middle button hides this", "choose"};
 
 static const char *const RU[] = {
     "Сегодня", "Завтра", "день", "ещё %d", "Принтер", "Подготовка", "Пауза", "Ошибка печати", "Печать готова",
@@ -47,7 +49,8 @@ static const char *const RU[] = {
     "Меню", "версия %s", "Установить версию %s", "Обновить данные", "обновлено в %s", "минуту", "Настройки", "с телефона или компьютера",
     "Цвета", "чёрным по белому", "белым по чёрному", "Ночью не обновлять", "выкл", "вкл", "Язык", "Русский", "Вверх ногами", "Назад",
     "Нажать: дальше", "Держать: выбрать",
-    "Установка %s", "Кабель, если он подключён, не вынимай. Плата перезапустится сама.", "Проверяю каждый байт"};
+    "Установка %s", "Кабель, если он подключён, не вынимай. Плата перезапустится сама.", "Проверяю каждый байт",
+    "добавь ещё в настройках", "вышла, установи её из меню", "средняя кнопка скроет", "выбрать"};
 
 // Something to read while an update runs. Not to be taken seriously.
 static const char *const MOODS_EN[] = {
@@ -540,16 +543,17 @@ Screen::Events Screen::eventsOn(Minutes at) const {
 
 // What the owner should know or do. One at a time, the most urgent first.
 Screen::Toast Screen::toast() const {
+    const char *hide = t(caseButtons ? CASE_HIDE : HIDE);
     if (s.waiting) {
         std::string what = s.waitingProject.empty() ? s.waitingMessage : s.waitingProject + ": " + s.waitingMessage;
         return {t(WAITING), what, s.waitingSince == NEVER ? "" : when(s.waitingSince), ICON_TERMINAL};
     }
     if (battery >= 0 && battery <= 20) return {format(t(BATTERY), battery), t(CHARGE), ""};
-    if (news == UPDATE_FAILED) return {t(NOT_INSTALLED), newsText, t(HIDE)};
-    if (news == UPDATE_UNDONE) return {t(OLD_IS_BACK), format(t(DID_NOT_WORK), newsText.c_str()), t(HIDE)};
-    if (news == UPDATED) return {t(INSTALLED), format(t(WORKS), newsText.c_str()), t(HIDE), ICON_DOWNLOAD};
-    if (news == NEW_VERSION) return {format(t(IS_OUT), newsText.c_str()), t(INSTALL_IT), "", ICON_DOWNLOAD};
-    if (!connected) return {t(ONLY_CLOCK), t(ADD_SOURCES), ""};
+    if (news == UPDATE_FAILED) return {t(NOT_INSTALLED), newsText, hide};
+    if (news == UPDATE_UNDONE) return {t(OLD_IS_BACK), format(t(DID_NOT_WORK), newsText.c_str()), hide};
+    if (news == UPDATED) return {t(INSTALLED), format(t(WORKS), newsText.c_str()), hide, ICON_DOWNLOAD};
+    if (news == NEW_VERSION) return {format(t(IS_OUT), newsText.c_str()), t(caseButtons ? CASE_INSTALL_IT : INSTALL_IT), "", ICON_DOWNLOAD};
+    if (!connected) return {t(ONLY_CLOCK), t(caseButtons ? CASE_ADD_SOURCES : ADD_SOURCES), ""};
     if (!problem.empty()) return {t(NOT_UPDATED), problem, ""};
     std::string silent;
     const std::pair<bool, const char *> sources[] = {
@@ -881,9 +885,9 @@ void Screen::drawInstall(const std::string &version, int percent, unsigned mood)
     text(M, 508, t(KEEP_CABLE), medium24, GRAY, false, W - 2 * M);
 }
 
-void Screen::Menu::next() {
-    selected = (Choice)((selected + 1) % CHOICE_COUNT);
-    if (selected == INSTALL && newVersion.empty()) selected = REFRESH;
+void Screen::Menu::move(int step) {
+    do selected = (Choice)((selected + CHOICE_COUNT + step) % CHOICE_COUNT);
+    while (selected == INSTALL && newVersion.empty());
 }
 
 void Screen::drawMenu(const Menu &menu) {
@@ -909,8 +913,14 @@ void Screen::drawMenu(const Menu &menu) {
         int w = text(W - M - 16, y + 32, rows[i].value, medium26, on ? WHITE : GRAY, true);
         text(M + 58, y + 32, rows[i].name, on ? bold26 : medium26, on ? WHITE : BLACK, false, W - 2 * M - 58 - w - 32);
     }
-    text(M, 524, t(PRESS), medium24, GRAY);
-    text(W - M, 524, t(HOLD), medium24, GRAY, true);
+    if (caseButtons) {                              // above the buttons of the case
+        icon(254 - 12, 505, ICON_UP, 2, GRAY);
+        text(515 - textWidth(t(CHOOSE), medium24) / 2, 524, t(CHOOSE), medium24, GRAY);
+        icon(775 - 12, 505, ICON_DOWN, 2, GRAY);
+    } else {
+        text(M, 524, t(PRESS), medium24, GRAY);
+        text(W - M, 524, t(HOLD), medium24, GRAY, true);
+    }
 }
 
 void Screen::drawSetup(const std::string &network, const std::string &password, const std::string &address,

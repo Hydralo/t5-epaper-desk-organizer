@@ -16,6 +16,7 @@ Settings loadSettings() {
         s.weather = p.getString("weather");
         s.place = {p.getString("place").c_str(), p.getFloat("latitude"), p.getFloat("longitude")};
         s.rotated = p.getBool("rotated");
+        s.caseButtons = p.getBool("case");
         Options &o = s.options;
         o.russian = p.getBool("russian", o.russian);
         o.hours12 = p.getBool("hours12", o.hours12);
@@ -47,6 +48,13 @@ void savePlace(const Place &place) {
     Preferences p;
     p.begin("organizer", false);
     putPlace(p, place);
+    p.end();
+}
+
+void saveCaseButtons(bool on) {
+    Preferences p;
+    p.begin("organizer", false);
+    p.putBool("case", on);
     p.end();
 }
 
