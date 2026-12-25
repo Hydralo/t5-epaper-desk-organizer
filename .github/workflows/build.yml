@@ -55,4 +55,6 @@ jobs:
         run: |
           gh run download ${{ github.run_id }} --name firmware
           case "$GITHUB_REF_NAME" in v0.*) beta=--prerelease;; esac
-          gh release create "$GITHUB_REF_NAME" firmware.bin --generate-notes $beta
+          # The release is there already if the tag was made on its page.
+          gh release view "$GITHUB_REF_NAME" >/dev/null 2>&1 || gh release create "$GITHUB_REF_NAME" --generate-notes $beta
+          gh release upload "$GITHUB_REF_NAME" firmware.bin --clobber
