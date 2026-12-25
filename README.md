@@ -80,7 +80,7 @@ Optional. Make an app password for each mailbox first, because the settings page
 | Outlook.com, Hotmail | not possible: Microsoft has [stopped accepting passwords](https://support.microsoft.com/office/c5d65390-9676-4763-b41f-d7986499a90d). Try Home Assistant. |
 | Proton Mail | only with [Proton Bridge](https://proton.me/mail/bridge), which needs a paid plan and a computer, so not directly |
 
-Then hold the button, choose **Settings**, scan the QR code and press **Add a mailbox**. The address is enough for the board to know the server of the common services.
+Then hold the button, choose **Settings**, scan the QR code, open **Mail** and press **Add a mailbox**. The page explains how to get the password. The address is enough for the board to know the server of the common services.
 
 The board only looks: messages stay unread. If others can see your desk, switch off "Show senders and subjects", and only the numbers remain. For Gmail it leaves out promotions and social mail unless you say otherwise.
 
@@ -122,7 +122,7 @@ Every AMS that ha-bambulab reports, of any kind and number, with humidity and th
 
 Hold the button for 3 seconds to open the menu. There a press goes to the next line and holding the button for a second chooses it: install a new version, fetch fresh data, switch the colors, the language and the pause at night, or turn the picture upside down.
 
-What needs typing is on a page for a phone or a computer: Wi-Fi, the city, mailboxes, Home Assistant. Choose **Settings** in the menu and scan the QR code.
+What needs typing is on a page for a phone or a computer: Wi-Fi, the city, mailboxes, Home Assistant. Choose **Settings** in the menu and scan the QR code. Every section shows what it is set to; tap one to change it.
 
 <img src="docs/settings.png" alt="The settings page on a phone: Wi-Fi, weather, mail, Home Assistant, time, updates, screen and firmware update" width="800">
 

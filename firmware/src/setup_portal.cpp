@@ -14,7 +14,7 @@
 #include "updater.h"
 
 static constexpr char NETWORK[] = "Desk-Organizer";
-static constexpr uint32_t TIMEOUT_MS = 10 * 60 * 1000;
+static constexpr uint32_t TIMEOUT_MS = 15 * 60 * 1000;        // enough to make an app password meanwhile
 static constexpr int REFRESH_CHOICES[] = {5, 10, 15, 30, 60};        // minutes
 static constexpr int MAIL_CHOICES[] = {10, 15, 30, 60, 120};
 
@@ -86,9 +86,9 @@ static String value(const String &name, const Settings &s, const String &network
     if (name == "upgrade") {
         String latest = Updater::available();
         if (latest.isEmpty()) return "";
-        return "<form method=post action=/upgrade><fieldset><legend>New version</legend><small>Version " + escape(latest) +
-               " is on GitHub, this is " + VERSION + ". The settings stay. If the new version does not work, the board "
-               "goes back to this one by itself.</small><button>Install " + escape(latest) + "</button></fieldset></form>";
+        return "<form method=post action=/upgrade class=news><b>Version " + escape(latest) +
+               " is out</b><small>This is " + VERSION + ". The settings stay. If the new version does not work, the board "
+               "goes back to this one by itself.</small><button>Install " + escape(latest) + "</button></form>";
     }
     if (name == "address") return WiFi.softAPIP().toString();
     if (name == "refresh") {
