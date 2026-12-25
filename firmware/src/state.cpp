@@ -50,7 +50,7 @@ static std::string str(JsonVariantConst v) {
 }
 
 bool Options::isNight(Minutes now) const {
-    if (nightStart == nightEnd) return false;
+    if (!night || nightStart == nightEnd) return false;
     int t = now % DAY;
     return nightStart < nightEnd ? t >= nightStart && t < nightEnd : t >= nightStart || t < nightEnd;
 }

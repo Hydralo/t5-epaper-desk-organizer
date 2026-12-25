@@ -29,7 +29,6 @@ static String clockValue(int minutes) {
 // The value of a {{name}} in setup_page.h.
 static String value(const String &name, const Settings &s, const String &networks, const String &error) {
     const Options &o = s.options;
-    const bool night = o.nightStart != o.nightEnd;
     auto checked = [](bool on) { return on ? " checked" : ""; };
     auto selected = [](bool on) { return on ? " selected" : ""; };
     auto saved = [](const String &secret) { return secret.isEmpty() ? "" : "saved, leave empty to keep"; };
@@ -45,10 +44,11 @@ static String value(const String &name, const Settings &s, const String &network
     if (name == "zone") return escape(s.zone);
     if (name == "hours12") return selected(o.hours12);
     if (name == "russian") return selected(o.russian);
-    if (name == "night") return checked(night);
-    if (name == "day") return night ? "" : " hidden";
-    if (name == "from") return clockValue(night ? o.nightStart : Options().nightStart);
-    if (name == "to") return clockValue(night ? o.nightEnd : Options().nightEnd);
+    if (name == "dark") return selected(o.dark);
+    if (name == "night") return checked(o.night);
+    if (name == "day") return o.night ? "" : " hidden";
+    if (name == "from") return clockValue(o.nightStart);
+    if (name == "to") return clockValue(o.nightEnd);
     if (name == "calendar") return checked(o.calendar);
     if (name == "printer") return checked(o.printer);
     if (name == "mail") return checked(o.mail);
@@ -124,14 +124,14 @@ static String readForm(WebServer &web, const Settings &current, Settings &s) {
     o.calendar = web.hasArg("calendar");
     o.printer = web.hasArg("printer");
     o.mail = web.hasArg("mail");
-    o.nightStart = o.nightEnd = 0;
-    if (web.hasArg("night")) {
-        o.nightStart = parseClock(web.arg("from").c_str());
-        o.nightEnd = parseClock(web.arg("to").c_str());
-        if (o.nightStart < 0 || o.nightEnd < 0) {
-            o = Options();
-            return "Enter when the night begins and ends";
-        }
+    o.dark = web.arg("theme") == "dark";
+    int from = parseClock(web.arg("from").c_str()), to = parseClock(web.arg("to").c_str());
+    o.night = web.hasArg("night");
+    if (from >= 0 && to >= 0 && from != to) {
+        o.nightStart = from;
+        o.nightEnd = to;
+    } else if (o.night) {
+        return "Enter when the night begins and ends";
     }
 
     if (s.ssid.isEmpty()) return "Enter the Wi-Fi name";
@@ -171,6 +171,7 @@ static void showSetup(const String &password, const String &address) {
     esp_qrcode_config_t config = ESP_QRCODE_CONFIG_DEFAULT();
     config.display_func = [](esp_qrcode_handle_t code) {
         State none;
+        none.options.dark = Board::dark;
         Screen(Board::frame(), none, 0).drawSetup(
             NETWORK, shownPassword.c_str(), shownAddress.c_str(), esp_qrcode_get_size(code),
             [code](int x, int y) { return esp_qrcode_get_module(code, x, y); });

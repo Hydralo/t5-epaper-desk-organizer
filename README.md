@@ -31,7 +31,7 @@ No server, no cloud account. The board gets its data and draws everything itself
 - **Only what matters.** Blocks with nothing to show disappear, and the rest takes their place.
 - **Setup from a phone.** Scan the QR code on the screen; there is no app to install and no file to edit on the board.
 - **Sleeps between updates**, and Wi-Fi rests at night while the clock goes on.
-- **English and Russian** on the screen.
+- **White on black** if you like, and **English or Russian** on the screen.
 
 | | |
 |:---:|:---:|
@@ -39,6 +39,9 @@ No server, no cloud account. The board gets its data and draws everything itself
 | Without Home Assistant: clock and forecast | Weather page |
 | ![Printer page with four spools](docs/screens/page_printer.png) | ![Calendar page](docs/screens/page_calendar.png) |
 | Printer page with the spools in the AMS | Calendar page |
+
+| ![Main page, white on black](docs/screens/dark.png) | ![Menu of the board](docs/screens/menu.png) |
+| White on black | Menu of the board |
 
 <sub>These pictures are drawn on a computer by the same code that runs on the board.</sub>
 
@@ -99,13 +102,15 @@ Every AMS that ha-bambulab reports, of any kind and number, with humidity and th
 
 ## Settings
 
-Hold the button for 3 seconds and scan the QR code.
+Hold the button for 3 seconds to open the menu. There a press goes to the next line and holding the button for a second chooses it: install a new version, fetch fresh data, switch the colors, the language and the pause at night, or turn the picture upside down.
+
+What needs typing is on a page for a phone or a computer: Wi-Fi, the city, Home Assistant. Choose **Settings** in the menu and scan the QR code.
 
 <img src="docs/settings.png" alt="The settings page on a phone: Wi-Fi, weather, Home Assistant, time, updates, screen and firmware update" width="800">
 
 A short press turns the page: main, calendar, printer, weather. The main page returns after 3 minutes. If there is only one page, a press fetches fresh data.
 
-**Update.** Once a day the board looks for a new version among the [releases](https://github.com/Hydralo/t5-epaper-desk-organizer/releases) and says so on the screen once. It never installs anything by itself: press **Install** on the settings page. You can also choose a `firmware.bin` there. The window that a phone opens by itself after joining the Wi-Fi cannot choose files: open http://192.168.4.1 in a browser, on the phone or on a computer. The settings stay.
+**Update.** Once a day the board looks for a new version among the [releases](https://github.com/Hydralo/t5-epaper-desk-organizer/releases) and says so on the screen once. It never installs anything by itself: choose **Install** in the menu or on the settings page. You can also choose a `firmware.bin` there. The window that a phone opens by itself after joining the Wi-Fi cannot choose files: open http://192.168.4.1 in a browser, on the phone or on a computer. The settings stay.
 
 A new version is on trial until it has joined your Wi-Fi and drawn the screen. If it crashes, hangs or fails to do so, the board goes back to the version before. The screen says how it went. A press of the button hides that message.
 

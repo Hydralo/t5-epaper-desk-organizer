@@ -46,6 +46,20 @@ public:
     // What the board is doing, on the whole screen.
     void drawMessage(Icon icon, const std::string &title, const std::string &text);
 
+    // What the board can do without a phone. The button walks through it.
+    enum Choice { INSTALL, REFRESH, SETUP, DARK, NIGHT, LANGUAGE, ROTATED, BACK, CHOICE_COUNT };
+    struct Menu {
+        std::string version, newVersion;    // no new one: ""
+        Minutes fetchedAt = NEVER;
+        bool rotated = false;
+        bool busy = false;                  // fetching new data
+        Choice selected = INSTALL;
+
+        void begin() { selected = newVersion.empty() ? REFRESH : INSTALL; }
+        void next();
+    };
+    void drawMenu(const Menu &menu);
+
     // How to join the board's own network; `qr` tells which modules are black.
     void drawSetup(const std::string &network, const std::string &password, const std::string &address,
                    int qrSize, const std::function<bool(int x, int y)> &qr);

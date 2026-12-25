@@ -39,7 +39,7 @@ static void testState() {
     CHECK(dateOf(at("2026-12-24")).weekday == 3);
     Options o;
     CHECK(o.isNight(at("2026-12-22T23:00")) && o.isNight(at("2026-12-22T06:59")) && !o.isNight(at("2026-12-22T07:00")));
-    o.nightEnd = o.nightStart;
+    o.night = false;
     CHECK(!o.isNight(at("2026-12-22T23:00")));
     CHECK(parseClock("23:05") == 23 * 60 + 5 && parseClock("24:00") == -1 && parseClock("") == -1);
 
@@ -232,6 +232,36 @@ static void testWeather() {
     CHECK(forecastPath({"", 42.3584f, -71.0598f}, true).find("latitude=42.36&longitude=-71.06&") != std::string::npos);
 }
 
+static void testMenu() {
+    State s;
+    Screen::Menu menu;
+    menu.begin();
+    CHECK(menu.selected == Screen::REFRESH);
+    int steps = 0;
+    do {
+        menu.next();
+        steps++;
+        CHECK(menu.selected != Screen::INSTALL);
+    } while (menu.selected != Screen::REFRESH && steps < 20);
+    CHECK(steps == Screen::CHOICE_COUNT - 1);
+
+    menu.newVersion = "10.20.30";
+    menu.begin();
+    CHECK(menu.selected == Screen::INSTALL);
+    for (int mix = 0; mix < 8; mix++) {
+        s.options.russian = mix & 1;
+        s.options.dark = mix & 2;
+        s.options.hours12 = s.options.night = mix & 4;
+        for (int i = 0; i < Screen::CHOICE_COUNT; i++, menu.next()) {
+            Screen screen(frame, s, 0);
+            screen.drawMenu(menu);
+            CHECK(!i || memcmp(frame, other, FRAME_BYTES));
+            memcpy(other, frame, FRAME_BYTES);
+        }
+        CHECK(menu.selected == Screen::INSTALL);
+    }
+}
+
 static void testVersions() {
     CHECK(newer("0.1.1", "0.1.0") && newer("v0.10.0", "0.9.9") && newer("1.0.0", "0.99.99"));
     CHECK(!newer("0.1.0", "0.1.0") && !newer("0.1.0", "0.2.0") && !newer("", "0.1.0") && !newer("1.0", "0.1.0") && !newer("9.0.0/..", "0.1.0"));
@@ -246,6 +276,7 @@ int main() {
     testSpools();
     testClock();
     testWeather();
+    testMenu();
     testVersions();
     testZone();
     testSchedule();

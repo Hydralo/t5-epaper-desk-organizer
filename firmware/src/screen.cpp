@@ -16,7 +16,9 @@ enum { TODAY, TOMORROW, ALL_DAY, MORE, PRINTER, PREPARING, PAUSED, FAILED, FINIS
        RESETS, CALENDAR, MAIL, NOTHING, WAITING, BATTERY, CHARGE, NOT_UPDATED, NO_DATA,
        ALSO_TOMORROW, NOT_PRINTING, EMPTY, NOZZLE, BED, CHAMBER, HUMIDITY, DRYING,
        HOLDER, GRAMS, FEELS, WIND, CREDIT, ONLY_CLOCK, ADD_SOURCES,
-       IS_OUT, INSTALL_IT, NOT_INSTALLED, OLD_IS_BACK, DID_NOT_WORK, INSTALLED, WORKS, HIDE };
+       IS_OUT, INSTALL_IT, NOT_INSTALLED, OLD_IS_BACK, DID_NOT_WORK, INSTALLED, WORKS, HIDE,
+       MENU, VERSION_NOW, INSTALL_NOW, GET_DATA, UPDATED_AT, ONE_MOMENT, SETTINGS, ON_PHONE, COLORS, LIGHT_COLORS, DARK_COLORS,
+       NIGHT_PAUSE, OFF, ON, SCREEN_LANGUAGE, THIS_LANGUAGE, UPSIDE_DOWN, GO_BACK, PRESS, HOLD };
 
 static const char *const EN[] = {
     "Today", "Tomorrow", "all day", "+%d more", "Printer", "Preparing", "Paused", "Print failed", "Print finished",
@@ -26,7 +28,10 @@ static const char *const EN[] = {
     "humidity %d%%", "drying, %d:%02d left", "External", "%d g",
     "feels like %s", "wind %d %s", "Weather data by Open-Meteo.com", "Only the clock", "hold the button for 3 s to add more",
     "Version %s", "is out, hold the button for 3 s to install it", "Not installed", "The old version is back", "%s did not work",
-    "Updated", "version %s works", "button hides this"};
+    "Updated", "version %s works", "button hides this",
+    "Menu", "version %s", "Install version %s", "Get new data now", "updated at %s", "one moment", "Settings", "on a phone or a computer",
+    "Colors", "black on white", "white on black", "No updates at night", "off", "on", "Language", "English", "Upside down", "Back",
+    "Press: next", "Hold: choose"};
 
 static const char *const RU[] = {
     "Сегодня", "Завтра", "день", "ещё %d", "Принтер", "Подготовка", "Пауза", "Ошибка печати", "Печать готова",
@@ -36,7 +41,10 @@ static const char *const RU[] = {
     "влажность %d%%", "сушка, ещё %d:%02d", "Внешняя", "%d г",
     "ощущается %s", "ветер %d %s", "Weather data by Open-Meteo.com", "Только часы", "держи кнопку 3 с, чтобы добавить ещё",
     "Версия %s", "вышла, держи кнопку 3 с, чтобы установить", "Не установлено", "Вернулась старая версия", "%s не заработала",
-    "Обновлено", "версия %s работает", "кнопка скроет"};
+    "Обновлено", "версия %s работает", "кнопка скроет",
+    "Меню", "версия %s", "Установить версию %s", "Обновить данные", "обновлено в %s", "минуту", "Настройки", "с телефона или компьютера",
+    "Цвета", "чёрным по белому", "белым по чёрному", "Ночью не обновлять", "выкл", "вкл", "Язык", "Русский", "Вверх ногами", "Назад",
+    "Нажать: дальше", "Держать: выбрать"};
 
 // In the order of Sky.
 static const char *const SKY_EN[] = {"Clear", "Partly cloudy", "Cloudy", "Fog", "Drizzle", "Rain", "Snow", "Thunderstorm"};
@@ -716,7 +724,7 @@ void Screen::spool(int x0, int y0, int x1, int y1, const Slot &slot) {
     int x = x0 + pad, y = middle - size / 2;
     fill(x, y, x + size, y + size, ink);
     fill(x + 2, y + 2, x + size - 2, y + size - 2, paper);
-    fill(x + 4, y + 4, x + size - 4, y + size - 4, slot.shade);
+    fill(x + 4, y + 4, x + size - 4, y + size - 4, s.options.dark ? WHITE - slot.shade : slot.shade);    // the real one on both
     x += size + (big ? 12 : 8);
     int room = x1 - x - 8;
     std::string left = slot.remain >= 0 ? format("%d%%", slot.remain) : "";
@@ -846,6 +854,38 @@ void Screen::drawMessage(Icon what, const std::string &name, const std::string &
     }
 }
 
+void Screen::Menu::next() {
+    selected = (Choice)((selected + 1) % CHOICE_COUNT);
+    if (selected == INSTALL && newVersion.empty()) selected = REFRESH;
+}
+
+void Screen::drawMenu(const Menu &menu) {
+    memset(px, 0xFF, FRAME_BYTES);
+    title(ICON_GEAR, t(MENU), format(t(VERSION_NOW), menu.version.c_str()));
+    const Options &o = s.options;
+    const struct { Icon icon; std::string name, value; } rows[CHOICE_COUNT] = {
+        {ICON_DOWNLOAD, format(t(INSTALL_NOW), menu.newVersion.c_str()), ""},
+        {ICON_REFRESH, t(GET_DATA), menu.busy ? t(ONE_MOMENT) : menu.fetchedAt == NEVER ? "" : format(t(UPDATED_AT), shortClock(menu.fetchedAt).c_str())},
+        {ICON_WIFI, t(SETTINGS), t(ON_PHONE)},
+        {ICON_CONTRAST, t(COLORS), t(o.dark ? DARK_COLORS : LIGHT_COLORS)},
+        {ICON_MOON, t(NIGHT_PAUSE), o.night ? shortClock(o.nightStart) + "–" + shortClock(o.nightEnd) : t(OFF)},
+        {ICON_GLOBE, t(SCREEN_LANGUAGE), t(THIS_LANGUAGE)},
+        {ICON_TURN, t(UPSIDE_DOWN), t(menu.rotated ? ON : OFF)},
+        {ICON_BACK, t(GO_BACK), ""},
+    };
+    constexpr int ROW = 46;
+    int y = 114;
+    for (int i = menu.newVersion.empty() ? REFRESH : INSTALL; i < CHOICE_COUNT; i++, y += ROW) {
+        const bool on = i == menu.selected;
+        if (on) fill(M, y, W - M, y + ROW, BLACK);
+        icon(M + 16, y + 11, rows[i].icon, 2, on ? WHITE : BLACK);
+        int w = text(W - M - 16, y + 32, rows[i].value, medium26, on ? WHITE : GRAY, true);
+        text(M + 58, y + 32, rows[i].name, on ? bold26 : medium26, on ? WHITE : BLACK, false, W - 2 * M - 58 - w - 32);
+    }
+    text(M, 524, t(PRESS), medium24, GRAY);
+    text(W - M, 524, t(HOLD), medium24, GRAY, true);
+}
+
 void Screen::drawSetup(const std::string &network, const std::string &password, const std::string &address,
                        int qrSize, const std::function<bool(int x, int y)> &qr) {
     memset(px, 0xFF, FRAME_BYTES);
@@ -855,6 +895,12 @@ void Screen::drawSetup(const std::string &network, const std::string &password, 
     for (int y = 0; y < qrSize; y++) {
         for (int x = 0; x < qrSize; x++) {
             if (qr(x, y)) fill(left + x * module, top + y * module, left + (x + 1) * module, top + (y + 1) * module, BLACK);
+        }
+    }
+    if (s.options.dark) {                           // scanners want black on white, with its border
+        const int border = 4 * module;
+        for (int y = top - border; y < top + size + border; y++) {
+            for (int x = (left - border) / 2; x < (left + size + border) / 2; x++) px[y * W / 2 + x] ^= 0xFF;
         }
     }
     icon(M, 60, ICON_GEAR, 4);

@@ -57,7 +57,9 @@ struct Options {
     bool hours12 = false;                   // 4:05 PM instead of 16:05
     bool fahrenheit = false;
     int refreshMinutes = 10;
-    int nightStart = 23 * 60, nightEnd = 7 * 60;    // minutes of the day, equal: no pause
+    bool night = true;                      // no updates between these minutes of the day
+    int nightStart = 23 * 60, nightEnd = 7 * 60;
+    bool dark = false;                      // white on black
     bool calendar = true, printer = true, mail = true;   // blocks to show
 
     bool isNight(Minutes now) const;

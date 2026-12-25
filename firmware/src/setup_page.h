@@ -61,6 +61,7 @@ li{margin-top:8px}
 </fieldset>
 <fieldset><legend>Screen</legend>
 <label>Language<select name=lang><option value=en>English<option value=ru{{russian}}>Русский</select></label>
+<label>Colors<select name=theme><option value=light>Black on white<option value=dark{{dark}}>White on black</select></label>
 <div style="margin-top:14px">Blocks. Empty ones hide by themselves.</div>
 <label class=check><input type=checkbox name=calendar{{calendar}}>Calendar</label>
 <label class=check><input type=checkbox name=printer{{printer}}>Printer</label>

@@ -23,6 +23,12 @@ Settings loadSettings() {
         o.refreshMinutes = p.getInt("refresh", o.refreshMinutes);
         o.nightStart = p.getInt("night_from", o.nightStart);
         o.nightEnd = p.getInt("night_to", o.nightEnd);
+        o.night = p.getBool("night", o.nightStart != o.nightEnd);
+        if (o.nightStart == o.nightEnd) {           // how 0.1.0 noted that there is no night
+            o.nightStart = Options().nightStart;
+            o.nightEnd = Options().nightEnd;
+        }
+        o.dark = p.getBool("dark", o.dark);
         o.calendar = p.getBool("calendar", o.calendar);
         o.printer = p.getBool("printer", o.printer);
         o.mail = p.getBool("mail", o.mail);
@@ -63,6 +69,8 @@ void saveSettings(const Settings &s) {
     p.putInt("refresh", o.refreshMinutes);
     p.putInt("night_from", o.nightStart);
     p.putInt("night_to", o.nightEnd);
+    p.putBool("night", o.night);
+    p.putBool("dark", o.dark);
     p.putBool("calendar", o.calendar);
     p.putBool("printer", o.printer);
     p.putBool("mail", o.mail);

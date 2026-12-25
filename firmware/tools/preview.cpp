@@ -1,5 +1,5 @@
 // Draws a page on a computer, with the same code as the board:
-//   preview state.json out.pgm [main|calendar|printer|weather|claude] [now] [battery] [alone | problem] [ru] [12h]
+//   preview state.json out.pgm [main|calendar|printer|weather|claude|menu] [now] [battery] [alone | problem] [ru] [12h] [dark]
 //   If state.json has "weather", that is an answer of Open-Meteo.
 #include <stdio.h>
 #include <stdlib.h>
@@ -13,13 +13,15 @@
 #include "../src/screen.h"
 
 int main(int argc, char **argv) {
-    if (argc < 3) return fprintf(stderr, "usage: preview state.json out.pgm [page] [now] [battery] [alone | problem] [ru] [12h]\n"), 2;
+    if (argc < 3) return fprintf(stderr, "usage: preview state.json out.pgm [page] [now] [battery] [alone | problem] [ru] [12h] [dark]\n"), 2;
     std::stringstream json;
     json << std::ifstream(argv[1]).rdbuf();
     State state;
-    while (argc > 3 && (!strcmp(argv[argc - 1], "ru") || !strcmp(argv[argc - 1], "12h"))) {
-        (argv[argc - 1][0] == 'r' ? state.options.russian : state.options.hours12) = true;
-        argc--;
+    for (; argc > 3; argc--) {
+        if (!strcmp(argv[argc - 1], "ru")) state.options.russian = true;
+        else if (!strcmp(argv[argc - 1], "12h")) state.options.hours12 = true;
+        else if (!strcmp(argv[argc - 1], "dark")) state.options.dark = true;
+        else break;
     }
     if (!parseState(json.str().c_str(), state)) return fprintf(stderr, "%s: bad state\n", argv[1]), 1;
 
@@ -44,7 +46,18 @@ int main(int argc, char **argv) {
         if (strcmp(argv[6], "alone")) screen.problem = argv[6];
         else screen.connected = false;
     }
-    screen.draw((Page)page);
+    if (argc > 3 && !strcmp(argv[3], "menu")) {
+        Screen::Menu menu;
+        menu.version = "0.1.0";
+        menu.newVersion = "0.1.1";
+        menu.fetchedAt = now;
+        screen.drawMenu(menu);
+    } else {
+        screen.draw((Page)page);
+    }
+    if (state.options.dark) {                       // the board does it in Board::show()
+        for (uint8_t &two : frame) two = ~two;
+    }
 
     FILE *out = fopen(argv[2], "wb");
     if (!out) return perror(argv[2]), 1;

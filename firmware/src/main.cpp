@@ -5,7 +5,7 @@
 // time it sleeps. The weather comes from the internet, the calendar, the printer
 // and mail from one sensor of Home Assistant. Both are optional.
 //
-// Button (GPIO21): a press shows the next page, holding it for 3 s opens setup.
+// Button (GPIO21): a press shows the next page, holding it for 3 s opens a menu.
 
 #include <Arduino.h>
 #include <ESPmDNS.h>
@@ -40,6 +40,7 @@ RTC_DATA_ATTR static uint32_t newsSince = 0;                    // 0 until the c
 RTC_DATA_ATTR static uint32_t updateCheckedAt = 0;  // UTC
 RTC_DATA_ATTR static uint32_t clockSetAt = 0;       // UTC
 RTC_DATA_ATTR static Schedule schedule = FRESH_SCHEDULE;
+RTC_DATA_ATTR static Minutes fetchedAt = NEVER;     // the last time all went well
 RTC_DATA_ATTR static bool lowBatteryShown = false;
 RTC_DATA_ATTR static float volts = 0;
 RTC_DATA_ATTR static int32_t channel = 0;           // of the last network used,
@@ -282,6 +283,7 @@ static String fetch() {
     // With nothing to ask for, only to set the clock.
     int every = settings.homeAssistant() ? settings.options.refreshMinutes
               : settings.weather.length() ? max(settings.options.refreshMinutes, WEATHER_MINUTES) : DAY;
+    if (Board::clock() && error.isEmpty()) fetchedAt = localNow();
     if (Board::clock()) schedule.fetched(state, localNow(), error.isEmpty(), every);
     log_i("fetched at %d, next at %d, failures %d", localNow(), schedule.fetchAt, schedule.failures);
     return error;
@@ -344,13 +346,18 @@ static void showToast(const String &title, const String &text) {
 // --- button ----------------------------------------------------------------
 
 // `pressedAt` in millis(). People count 3 s fast, so a little less is enough.
-static bool heldLong(uint32_t pressedAt) {
+static bool heldLong(uint32_t pressedAt, uint32_t ms = 2500) {
     while (Board::buttonDown()) {
-        if (millis() - pressedAt > 2500) return true;
+        if (millis() - pressedAt > ms) return true;
         delay(20);
     }
     Board::forgetPress();                           // this one is being handled
     return false;
+}
+
+static void waitForRelease() {
+    for (uint32_t start = millis(); Board::buttonDown() && millis() - start < 10000;) delay(20);
+    Board::forgetPress();
 }
 
 static void newsSeen() {
@@ -367,6 +374,90 @@ static void newsSeen() {
     Board::sleep(settings.complete() ? 60 : 0);
 }
 
+static void applyOptions() {
+    state.options = settings.options;
+    Board::rotated = settings.rotated;
+    Board::dark = settings.options.dark;
+}
+
+static void installUpdate(const String &version);
+
+// Closes by itself after a minute.
+static void runMenu() {
+    newsSeen();
+    Screen::Menu menu;
+    menu.version = VERSION;
+    menu.newVersion = Updater::available().c_str();
+    menu.fetchedAt = fetchedAt;
+    menu.rotated = settings.rotated;
+    menu.begin();
+    auto *before = static_cast<uint8_t *>(ps_malloc(FRAME_BYTES));  // the menu as it is on the screen
+    auto paint = [&](bool whole) {
+        screen(localNow()).drawMenu(menu);
+        if (!whole && before) Board::showChange(before);
+        if (before) memcpy(before, Board::frame(), FRAME_BYTES);
+        if (whole || !before) Board::show();
+    };
+    paint(true);
+    waitForRelease();
+
+    bool open = true;
+    for (uint32_t start = millis(); open && millis() - start < 60000; delay(20)) {
+        if (!Board::buttonPressed()) continue;
+        if (!heldLong(millis(), 800)) {
+            menu.next();
+            paint(false);
+            start = millis();
+            continue;
+        }
+        Options &o = settings.options;
+        bool whole = true;
+        switch (menu.selected) {
+            case Screen::INSTALL:
+                installUpdate(menu.newVersion.c_str());     // restarts, or tells why not
+                open = false;
+                break;
+            case Screen::REFRESH:
+                menu.busy = true;
+                paint(false);
+                schedule.fetchAt = localNow();
+                schedule.failures = 1;                      // so that another one is shown
+                weather.at = -1;
+                updateCheckedAt = 0;
+                open = false;
+                break;
+            case Screen::SETUP: free(before); setupPortal();
+            case Screen::DARK: o.dark = !o.dark; break;
+            case Screen::NIGHT:
+                o.night = !o.night;
+                schedule.fetchAt = localNow();
+                whole = false;
+                break;
+            case Screen::LANGUAGE: o.russian = !o.russian; break;
+            case Screen::ROTATED: settings.rotated = menu.rotated = !settings.rotated; break;
+            default: open = false;
+        }
+        if (open) {
+            saveSettings(settings);
+            applyOptions();
+            paint(whole);
+        }
+        waitForRelease();
+        start = millis();
+    }
+    free(before);
+    schedule.page = PAGE_MAIN;
+    schedule.drawnAt = NEVER;
+    update();
+}
+
+// Without the time there is nothing but setup, and a version on trial that
+// cannot join the Wi-Fi may need another password.
+static void openMenu() {
+    if (!Board::clock() || Updater::onTrial()) setupPortal();
+    runMenu();
+}
+
 static void turnPage() {
     newsSeen();
     schedule.turnPage(screen(localNow()), localNow());
@@ -379,9 +470,10 @@ static void turnPage() {
 static void waitForButton(uint32_t ms) {
     for (uint32_t start = millis(); millis() - start < ms; delay(20)) {
         if (Board::buttonPressed()) {
-            if (heldLong(millis())) setupPortal();
+            bool held = heldLong(millis());
+            if (held) openMenu();
             if (Board::clock()) {
-                turnPage();
+                if (!held) turnPage();
                 start = millis();
                 ms = 10000;
             }
@@ -393,7 +485,7 @@ static void waitForButton(uint32_t ms) {
 
 // --- wake-ups --------------------------------------------------------------
 
-// The owner has asked for it on the settings page. Restarts if all is well.
+// The owner has asked for it, in the menu or on the settings page. Restarts if all is well.
 static void installUpdate(const String &version) {
     Board::message(ICON_DOWNLOAD, "Installing version " + version, "This takes a minute or two.\nLeave the cable in if there is one.");
     String error;
@@ -469,14 +561,14 @@ void setup() {
     log_i("wake cause %d, reset reason %d", (int)cause, (int)esp_rom_get_reset_reason(0));
     Updater::begin();
     settings = loadSettings();
-    Board::rotated = settings.rotated;
-    state.options = settings.options;
+    applyOptions();
     if (settings.weather.length()) state.weather = weather;
     state.place = settings.place.name;
     if (!Board::frame()) Board::sleep(3600);
     checkBattery();
     bool pressed = cause == ESP_SLEEP_WAKEUP_EXT1;      // so the press began before millis() did
-    if (!settings.complete() || (pressed && heldLong(0))) setupPortal();
+    if (!settings.complete()) setupPortal();
+    bool held = pressed && heldLong(0);
 
     if (data[0]) parseState(data, state);
 
@@ -491,9 +583,11 @@ void setup() {
         firstRun();                                 // after a dip of the supply just go on
         if (Updater::onTrial()) Updater::undo();
     } else if (!Board::clock()) {
+        if (held) openMenu();
         fetch();                                    // the error is on the screen already
     } else if (pressed) {
-        turnPage();
+        if (held) openMenu();
+        else turnPage();
         waitForButton(10000);
     }
     if (!Board::clock()) Board::sleep(10 * 60);

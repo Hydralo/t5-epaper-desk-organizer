@@ -19,6 +19,7 @@ static constexpr int CLOCK_ADDRESS = 0x51, SDA_PIN = 18, SCL_PIN = 17;      // P
 
 static uint8_t *buffer = nullptr;
 bool Board::rotated = false;
+bool Board::dark = false;
 static volatile bool pressSeen = false;             // also while the board was busy
 
 static void IRAM_ATTR onPress() { pressSeen = true; }
@@ -67,6 +68,10 @@ static void turn(uint8_t *image, size_t size) {
     for (size_t i = 0; i < size; i++) image[i] = image[i] << 4 | image[i] >> 4;
 }
 
+static void invert(uint8_t *image, size_t size) {
+    for (size_t i = 0; i < size; i++) image[i] = ~image[i];
+}
+
 // Off: the pins go to the other USB controller of the chip, which is not in use.
 void Board::usbPort(bool on) {
     constexpr uint32_t OTHER = RTC_CNTL_SW_HW_USB_PHY_SEL | RTC_CNTL_SW_USB_PHY_SEL;
@@ -86,6 +91,7 @@ uint8_t *Board::frame() {
 void Board::show() {
     if (!buffer) return;
     if (rotated) turn(buffer, FRAME_BYTES);
+    if (dark) invert(buffer, FRAME_BYTES);
     powerOn();
     epd_clear();
     epd_draw_grayscale_image(epd_full_screen(), buffer);
@@ -103,6 +109,7 @@ void Board::showPart(const Area &a) {
         area.x = W - a.x - a.w;
         area.y = H - a.y - a.h;
     }
+    if (dark) invert(image, a.w / 2 * a.h);
     powerOn();
     epd_clear_area(area);
     epd_draw_image(area, image, BLACK_ON_WHITE);
@@ -117,7 +124,43 @@ void Board::patch(uint8_t *image, int x, int y, int w, int h, bool white) {
         y = H - y - h;
     }
     powerOn();
-    epd_draw_image({.x = x, .y = y, .width = w, .height = h}, image, white ? WHITE_ON_WHITE : BLACK_ON_WHITE);
+    epd_draw_image({.x = x, .y = y, .width = w, .height = h}, image, white != dark ? WHITE_ON_WHITE : BLACK_ON_WHITE);
+}
+
+// Two passes over the rows that changed: what gets lighter becomes white, then
+// everything that changed gets its new gray.
+void Board::showChange(const uint8_t *before) {
+    constexpr int ROW = W / 2;
+    if (!buffer) return;
+    int top = 0, bottom = H;
+    while (top < H && !memcmp(before + top * ROW, buffer + top * ROW, ROW)) top++;
+    if (top == H) return;
+    while (!memcmp(before + (bottom - 1) * ROW, buffer + (bottom - 1) * ROW, ROW)) bottom--;
+    const size_t size = (bottom - top) * ROW;
+    auto *white = static_cast<uint8_t *>(ps_malloc(size)), *ink = static_cast<uint8_t *>(ps_malloc(size));
+    if (white && ink) {
+        for (size_t i = 0; i < size; i++) {
+            uint8_t was = before[top * ROW + i], is = buffer[top * ROW + i];
+            if (dark) was = ~was, is = ~is;
+            white[i] = ink[i] = 0xFF;               // leaves both pixels alone
+            for (uint8_t half : {0x0F, 0xF0}) {
+                if ((is & half) == (was & half)) continue;
+                if ((is & half) > (was & half)) white[i] &= ~half;
+                ink[i] = (ink[i] & ~half) | (is & half);
+            }
+        }
+        if (rotated) {
+            turn(white, size);
+            turn(ink, size);
+        }
+        Rect_t area = {.x = 0, .y = rotated ? H - bottom : top, .width = W, .height = bottom - top};
+        powerOn();
+        epd_draw_image(area, white, WHITE_ON_WHITE);
+        epd_draw_image(area, ink, BLACK_ON_WHITE);
+        Board::rest();
+    }
+    free(white);
+    free(ink);
 }
 
 void Board::message(Icon icon, const String &title, const String &text) {

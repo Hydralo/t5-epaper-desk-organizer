@@ -11,12 +11,15 @@ Everything on the screen grows out of one thing: the square cell of the clock.
 | **Bars** | Separate cells, 20 on the main page. A started bar has at least one, only a complete one has all. | `bar()` |
 | **Block heading** | Icon, name in gray, on the right the one thing worth knowing about it. | `heading()` |
 | **Page title** | The same, larger, with a line below. | `title()` |
+| **Menu** | One line per choice: icon, name, on the right the value it has now. One level, no submenus. | `drawMenu()` |
 | **Bottom line** | Pages in the middle, power on the right. Nothing else goes there. | `foot()` |
 
 **Text.** Inter in five styles: title 44 bold, date 32, value 26 bold, text 26, label 24 in gray. Rows are 40 px apart, 36 if it is tight.
 
 **Tones.** Black for data, dark gray for labels, light gray for lines and empty cells. Color of filament is the only exception.
 
-**White on black** means "now" or "look here": the current event, the spool in use, the bar at the bottom. Nothing else.
+**White on black** as a theme is the finished picture inverted on its way to the screen, so nothing is designed twice. Only the QR code and the color of filament are turned back.
+
+**A black field** means "now" or "look here": the current event, the spool in use, the selected line of the menu, the bar at the bottom. Nothing else.
 
 **Space.** A margin of 28 px and three columns with 32 px between them. A block with nothing to show gives its place to the others. What does not fit is left out or counted ("+2 more"), never made smaller.
