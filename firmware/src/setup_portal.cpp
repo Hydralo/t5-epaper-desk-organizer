@@ -73,7 +73,7 @@ static String value(const String &name, const Settings &s, const String &network
     if (name == "zone") return escape(s.zone);
     if (name == "hours12") return selected(o.hours12);
     if (name == "russian") return selected(o.russian);
-    if (name == "dark") return selected(o.dark);
+    if (name == "dark") return checked(o.dark);
     if (name == "night") return checked(o.night);
     if (name == "day") return o.night ? "" : " hidden";
     if (name == "from") return clockValue(o.nightStart);
@@ -203,7 +203,7 @@ static String readForm(WebServer &web, const Settings &current, const Settings &
     o.calendar = web.hasArg("calendar");
     o.printer = web.hasArg("printer");
     o.mail = web.hasArg("mail");
-    o.dark = web.arg("theme") == "dark";
+    o.dark = web.hasArg("dark");
     int from = parseClock(web.arg("from").c_str()), to = parseClock(web.arg("to").c_str());
     o.night = web.hasArg("night");
     if (from >= 0 && to >= 0 && from != to) {
