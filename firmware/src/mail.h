@@ -24,6 +24,7 @@ struct Letters {
     Letter letters[COUNT] = {};             // the newest first
 
     void add(const Letter &letter);         // if it is among the newest
+    bool looksLike(const Letters &other) const;     // whenever they were asked for
 };
 
 struct MailLink {

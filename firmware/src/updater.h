@@ -16,7 +16,7 @@ String write(uint8_t *data, size_t size, bool first);
 String finish();                    // checks the whole file, then the next restart uses it
 void abandon();
 
-// From GitHub, needs Wi-Fi. Calls `progress` with the percentage.
+// From GitHub, needs Wi-Fi. Calls Guard::feed() too. Calls `progress` with the percentage.
 String install(const String &version, const std::function<void(int)> &progress);
 
 void begin();                       // call at every start

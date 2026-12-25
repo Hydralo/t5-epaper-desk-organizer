@@ -136,6 +136,14 @@ A new version is on trial until it has joined your Wi-Fi and drawn the screen. I
 
 **Erase everything** wipes all passwords, the token and the settings from the board. Do it before giving the board away.
 
+### If something goes wrong
+
+**Journal.** Choose **Settings**, then **This board** and **Journal**: starts, crashes, updates, sources that failed and when they came back. An entry is only a code and a few numbers, so it is safe to put into a bug report. It takes 16 KB of flash; when that is full, the oldest entries go. The code of a failed source is that of HTTP, for example 401 for a refused token, or below zero for no answer. For Wi-Fi it is the [reason](https://docs.espressif.com/projects/esp-idf/en/v4.4.7/esp32s3/api-guides/wifi.html#wi-fi-reason-code), for example 201 for a network that was not found.
+
+**A hang** ends by itself: after three minutes without progress the board restarts.
+
+**Settings without the network.** Hold the button while pressing RST, and keep holding it for 3 seconds. After three failed starts in a row the board offers the settings by itself.
+
 ### Buttons for a case
 
 The button on the board is enough. Three more are optional: connect each between its pin and GND, and the menu shows what they do as soon as one of them is pressed. The button on the board keeps working.
@@ -170,12 +178,14 @@ A black bar at the bottom says when something needs attention: the battery is lo
 - The forecast is fetched over HTTPS. Open-Meteo gets the coordinates of the city, not of your home.
 - The board talks plain HTTP to Home Assistant, so keep it in your home network.
 - Mail is read over TLS. The passwords go only to your mail server.
-- The Wi-Fi password, the token and the mail passwords are stored encrypted (AES-256-GCM). The key is derived from one inside the chip that software can use but not read, so a copy of the flash is worth nothing.
+- The Wi-Fi password, the token and the mail passwords are stored encrypted (AES-256-GCM). The key is derived from one inside the chip that software can use but not read, so a copy of the flash does not reveal them. The rest is not encrypted: the name of the Wi-Fi, the address of Home Assistant, the city and the time zone. If the chip has no room for a key, the Wi-Fi password and the token are stored openly, mailboxes are refused, and the settings page says so.
 - **That key is permanent.** The first time you save the settings, or after an update from a version before 0.2.0, the firmware writes a random key into one of the six key slots of the ESP32-S3. This happens once and cannot be undone. If a suitable key is there already, it is used and nothing is written, and at least three slots always stay free. The board can still be flashed with any firmware, over USB as before.
 - Encryption does not protect against someone who takes the board and puts their own program on it: that program can use the key as well. If the board gets lost, revoke the app passwords and the token.
 - The token should belong to a user without administrator rights.
-- Updates come over HTTPS from the releases of this repository. They are not signed separately.
-- The settings page is reachable only through the board's own network, and its password is new each time and visible only on the screen.
+- Updates come over HTTPS from the releases of this repository. They are not signed separately: whoever could publish a release here could also read the passwords on the boards that install it.
+- The settings page is reachable only through the board's own network. Its password of 12 characters is new each time and visible only on the screen. Pages of other sites cannot send anything to it.
+- The board checks who issued the certificate of a server and for which name, but not whether it has expired.
+- The [journal](#if-something-goes-wrong) holds no passwords, names, addresses or subjects.
 
 ## Development
 
@@ -191,7 +201,7 @@ c++ -std=c++17 -I$JSON -o preview tools/preview.cpp $CORE
 ./preview tools/states/desk.json desk.pgm main
 
 # run the tests
-c++ -std=c++17 -I$JSON -o test tools/test.cpp src/schedule.cpp src/version.cpp src/mail.cpp $CORE && ./test
+c++ -std=c++17 -I$JSON -o test tools/test.cpp src/schedule.cpp src/version.cpp src/mail.cpp src/journal.cpp $CORE && ./test
 ```
 
 | Path | What is there |
@@ -201,6 +211,8 @@ c++ -std=c++17 -I$JSON -o test tools/test.cpp src/schedule.cpp src/version.cpp s
 | `firmware/src/weather.cpp` | the forecast of Open-Meteo |
 | `firmware/src/mail.cpp` | reads mailboxes over IMAP |
 | `firmware/src/vault.cpp` | encrypts the passwords |
+| `firmware/src/journal.cpp` | what happened to the board |
+| `firmware/src/guard.cpp` | gets it out of hangs and repeated crashes |
 | `firmware/src/schedule.cpp` | when to fetch and what to redraw |
 | `firmware/src/board.cpp` | everything specific to the LilyGO board |
 | `firmware/src/updater.cpp` | new versions and the way back |

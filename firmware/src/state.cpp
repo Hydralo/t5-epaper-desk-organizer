@@ -25,7 +25,8 @@ Date dateOf(Minutes t) {
 Minutes parseTime(const char *iso) {
     int y, m, d, hour = 0, minute = 0;
     int got = iso ? sscanf(iso, "%4d-%2d-%2dT%2d:%2d", &y, &m, &d, &hour, &minute) : 0;
-    if ((got != 3 && got != 5) || y < 1971 || m < 1 || m > 12 || d < 1 || d > 31) return NEVER;
+    if ((got != 3 && got != 5) || y < 1971 || y > 2100 || m < 1 || m > 12 || d < 1 || d > 31 ||
+        hour < 0 || hour > 23 || minute < 0 || minute > 59) return NEVER;
     return daysFrom(y, m, d) * DAY + hour * 60 + minute;
 }
 

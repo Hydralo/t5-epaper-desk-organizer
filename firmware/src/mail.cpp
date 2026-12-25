@@ -205,6 +205,15 @@ static uint32_t internalDate(const char *text) {
     return days * 86400 + hour * 3600 + minute * 60 + second - (sign == '-' ? -offset : offset);
 }
 
+bool Letters::looksLike(const Letters &other) const {
+    if (count != other.count || memcmp(unread, other.unread, sizeof(unread))) return false;
+    for (int i = 0; i < count; i++) {
+        const Letter &a = letters[i], &b = other.letters[i];
+        if (a.at != b.at || a.box != b.box || strcmp(a.from, b.from) || strcmp(a.subject, b.subject)) return false;
+    }
+    return true;
+}
+
 void Letters::add(const Letter &letter) {
     int i = 0;
     while (i < count && letters[i].at >= letter.at) i++;

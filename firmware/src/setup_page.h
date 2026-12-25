@@ -26,6 +26,9 @@ button.plain{background:none;color:inherit;border:1px solid var(--line);font-wei
 progress{width:100%;height:16px;margin-top:16px;accent-color:var(--ink)}
 ol{margin:12px 0 0;padding-left:24px}
 li{margin-top:8px}
+ul{margin:16px 0 0;padding:0;list-style:none;font-size:15px}
+ul li{margin:0;padding:8px 0;border-bottom:1px solid var(--line)}
+ul small{margin:0}
 .row{display:flex;align-items:center;gap:12px;min-height:56px;border-bottom:1px solid var(--line);color:inherit;text-decoration:none}
 .row:first-child{border-top:2px solid var(--ink)}
 .row b{font-size:19px}
@@ -54,13 +57,13 @@ h1:focus{outline:0}
 {{upgrade}}
 <nav id=list></nav>
 </div>
-<form method=post action=/save id=settings novalidate>
+<form method=post action="/save?key={{key}}" id=settings novalidate>
 <section id=wifi data-title="Wi-Fi" hidden><a class=back href="#">Settings</a><h1 tabindex=-1>Wi-Fi</h1>
 <label>Network (2.4 GHz)<input name=ssid id=ssid list=networks required autocapitalize=none autocorrect=off maxlength=32 value="{{ssid}}"></label>
 <datalist id=networks>{{networks}}</datalist>
 <label>Password<input name=password id=password type=password autocomplete=off maxlength=63 placeholder="{{password}}"></label>
 <label class=check><input type=checkbox role=switch onclick="password.type=this.checked?'text':'password'">Show password</label>
-<small>All passwords are stored encrypted. The first save writes a key for that into the chip, once and for good. It does not get in the way of other firmware.</small>
+<small>{{stored}}</small>
 </section>
 <section id=sky data-title="Weather" hidden><a class=back href="#">Settings</a><h1 tabindex=-1>Weather</h1>
 <label>City or ZIP code<input name=weather id=weather autocorrect=off maxlength=60 placeholder="Portland, Maine" value="{{weather}}"></label>
@@ -106,8 +109,9 @@ h1:focus{outline:0}
 <div id=mailboxes></div>
 </form>
 <section id=board data-title="This board" hidden><a class=back href="#">Settings</a><h1 tabindex=-1>This board</h1>
-<form method=post action=/update enctype=multipart/form-data id=upload>
-<div style="margin-top:12px"><b>Update from a file</b></div>
+<nav><a class=row href="#events"><b>Journal</b><span>what happened</span></a></nav>
+<form method=post action="/update?key={{key}}" enctype=multipart/form-data id=upload>
+<div style="margin-top:28px"><b>Update from a file</b></div>
 <small>This is version {{version}}. The settings stay.</small>
 <div id=file>
 <label>Firmware file, firmware.bin<input name=file type=file accept=.bin required></label>
@@ -121,7 +125,11 @@ h1:focus{outline:0}
 <p>A computer works too: join the same Wi-Fi and open the same address.
 </div>
 </form>
-<form method=post action=/erase><button class=plain style="margin-top:32px">Erase everything…</button></form>
+<form method=post action="/erase?key={{key}}"><button class=plain style="margin-top:32px">Erase everything…</button></form>
+</section>
+<section id=events data-title="Journal" hidden><a class=back href="#board">This board</a><h1 tabindex=-1>Journal</h1>
+<small>What happened to the board, the newest first. There are only events and numbers here, no names, addresses or passwords, so it can go into a bug report.</small>
+<ul>{{journal}}</ul>
 </section>
 <div class=bar id=bar hidden><small id=pending></small><button form=settings id=save>Save and restart</button><button id=done type=button>Done</button></div>
 <template id=box><section class=mailbox hidden><a class=back href="#letters">Mail</a><h1 tabindex=-1></h1>
@@ -151,7 +159,7 @@ function changes(name){
 // The window that a phone opens by itself after joining cannot choose files. It
 // shows the page under the address of the phone's own check, or it is no Safari.
 const agent=navigator.userAgent
-if(location.hostname!='{{address}}'||/iPhone|iPad|Macintosh/.test(agent)&&!/Safari|Firefox/.test(agent)){
+if(location.hostname!='{{address}}'||/iPhone|iPad|Macintosh/.test(agent)&&!/Safari|Firefox/.test(agent)||/; wv\)/.test(agent)){
   file.hidden=true
   elsewhere.hidden=false
 }
@@ -169,7 +177,7 @@ upload.onsubmit=e=>{
     x.status==200?end(page.body.textContent):end(page.querySelector('[role=alert]')?.textContent||'Not updated.',true)
   }
   x.onerror=()=>end('The connection to the board broke. Look at its screen.',true)
-  x.open('POST','/update')
+  x.open('POST',upload.action)
   x.send(new FormData(upload))
 }
 // The other buttons take a moment too.
@@ -275,7 +283,7 @@ function show(){
   done.hidden=!screen
   save.hidden=pending.hidden=!!screen
   pending.textContent=names.length?'Not saved yet: '+names.map(id=>document.getElementById(id).dataset.title).join(', '):'Not saved yet'
-  bar.hidden=screen?screen==board:!names.length&&!wrong
+  bar.hidden=screen?screen==board||screen==events:!names.length&&!wrong
   return screen
 }
 onhashchange=()=>{const screen=show();scrollTo(0,0);if(screen)screen.querySelector('h1').focus()}

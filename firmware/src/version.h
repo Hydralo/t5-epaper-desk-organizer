@@ -1,7 +1,7 @@
 #pragma once
 #include <string>
 
-constexpr char VERSION[] = "0.2.1";                 // a release has the tag v0.2.1
+constexpr char VERSION[] = "0.2.2";                 // a release has the tag v0.2.1
 constexpr char REPOSITORY[] = "Hydralo/t5-epaper-desk-organizer";
 
 // Is version `a` later than `b`? Both like "1.2.3", with or without a "v".

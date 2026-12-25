@@ -18,6 +18,7 @@ static DRAM_ATTR const gpio_num_t CASE_PINS[] = {GPIO_NUM_15, GPIO_NUM_10, GPIO_
 static DRAM_ATTR const Button CASE_BUTTONS[] = {PREVIOUS_BUTTON, SELECT_BUTTON, NEXT_BUTTON};
 static constexpr int CASE_COUNT = 3;
 RTC_DATA_ATTR static bool stuck[CASE_COUNT];        // always low, so something else is connected
+RTC_DATA_ATTR static bool jammed = false;           // the button of the board stays down
 static constexpr int BATTERY_ADC = 14;              // behind a 1:2 divider
 
 static constexpr gpio_num_t SHIFT_DATA = GPIO_NUM_13, SHIFT_CLOCK = GPIO_NUM_12, SHIFT_STROBE = GPIO_NUM_0;
@@ -197,7 +198,7 @@ void Board::message(Icon icon, const String &title, const String &text) {
 
 bool Board::buttonDown() { return digitalRead(BUTTON) == LOW; }
 
-Button Board::pressed() { return pressSeen != NO_BUTTON ? pressSeen : buttonDown() ? BOARD_BUTTON : NO_BUTTON; }
+Button Board::pressed() { return pressSeen != NO_BUTTON ? pressSeen : buttonDown() && !jammed ? BOARD_BUTTON : NO_BUTTON; }
 
 Button Board::wokenBy() {
     if (esp_sleep_get_wakeup_cause() != ESP_SLEEP_WAKEUP_EXT1) return NO_BUTTON;
@@ -273,6 +274,7 @@ uint32_t Board::clock() {
 void Board::begin() {
     rtc_gpio_deinit(BUTTON);
     pinMode(BUTTON, INPUT_PULLUP);
+    if (!isLow(BUTTON)) jammed = false;
     attachInterrupt(BUTTON, onPress, FALLING);
     for (gpio_num_t pin : CASE_PINS) {
         rtc_gpio_deinit(pin);
@@ -325,8 +327,11 @@ bool Board::batteryEmpty(float volts) { return volts > 0 && volts < 3.3f; }
 void Board::sleep(uint32_t seconds) {
     log_i("sleep %u s", seconds);
     Serial.flush();
-    while (buttonDown()) delay(20);                 // or it would wake at once
-    uint64_t pins = 1ULL << BUTTON;
+    // While it is down it would wake the board at once. One that never comes up is left out.
+    for (uint32_t start = millis(); !jammed && buttonDown() && millis() - start < 20000;) delay(20);
+    jammed = buttonDown();
+    uint64_t pins = jammed ? 0 : 1ULL << BUTTON;
+    if (jammed && !seconds) seconds = 3600;
     for (int i = 0; i < CASE_COUNT; i++) {
         // One that stays low would wake the board at once, for ever: leave it out.
         for (uint32_t start = millis(); !stuck[i] && isLow(CASE_PINS[i]) && millis() - start < 3000;) delay(20);
@@ -336,9 +341,10 @@ void Board::sleep(uint32_t seconds) {
     Board::rest();
     usbPort(false);                                 // until RESET: survives deep sleep
     if (seconds) esp_sleep_enable_timer_wakeup(seconds * 1000000ULL);
-    esp_sleep_enable_ext1_wakeup(pins, ESP_EXT1_WAKEUP_ANY_LOW);
+    if (pins) esp_sleep_enable_ext1_wakeup(pins, ESP_EXT1_WAKEUP_ANY_LOW);
     esp_sleep_pd_config(ESP_PD_DOMAIN_RTC_PERIPH, ESP_PD_OPTION_ON);  // keeps the pull-up alive
-    rtc_gpio_pullup_en(BUTTON);
+    if (jammed) rtc_gpio_pullup_dis(BUTTON);        // or a current would flow all the time
+    else rtc_gpio_pullup_en(BUTTON);
     rtc_gpio_pulldown_dis(BUTTON);
     for (int i = 0; i < CASE_COUNT; i++) {
         rtc_gpio_pulldown_dis(CASE_PINS[i]);

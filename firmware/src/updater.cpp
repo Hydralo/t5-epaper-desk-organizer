@@ -8,6 +8,9 @@
 #include <esp_ota_ops.h>
 #include <esp_timer.h>
 
+#include "guard.h"
+#include "journal.h"
+
 static constexpr uint64_t TRIAL_US = 10 * 60 * 1000000ULL;
 
 // Tells the Arduino core not to approve a new version by itself. Without "C" it
@@ -81,6 +84,7 @@ String install(const String &version, const std::function<void(int)> &progress) 
     int done = 0;
     while (done < size && error.isEmpty()) {
         size_t got = http.getStreamPtr()->readBytes(piece, min((int)sizeof(piece), size - done));
+        Guard::feed();
         if (!got) error = "The connection broke";
         else error = write(piece, got, done == 0);
         done += got;
@@ -110,10 +114,12 @@ void begin() {
         esp_timer_handle_t timer;
         ESP_ERROR_CHECK(esp_timer_create(&args, &timer));
         ESP_ERROR_CHECK(esp_timer_start_once(timer, TRIAL_US));
-        log_i("version %s is on trial", VERSION);
     } else if (esp_reset_reason() != ESP_RST_DEEPSLEEP) {
         String tried = take("trying");                          // confirm() would have removed it
-        if (!tried.isEmpty()) store("undone", tried);
+        if (!tried.isEmpty()) {
+            store("undone", tried);
+            Journal::write(WENT_BACK, 0, versionCode(tried.c_str()));
+        }
     }
 }
 
@@ -121,11 +127,10 @@ void confirm() {
     if (!onTrial()) return;
     store("trying", "");
     esp_ota_mark_app_valid_cancel_rollback();
-    log_i("version %s works", VERSION);
+    Journal::write(INSTALLED, 0, versionCode(VERSION));
 }
 
 void undo() {
-    log_e("version %s does not work, going back", VERSION);
     esp_ota_mark_app_invalid_rollback_and_reboot();
     esp_restart();                                              // there was nothing to go back to
 }

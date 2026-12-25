@@ -4,6 +4,7 @@
 
 #include <algorithm>
 
+#include "../src/journal.h"
 #include "../src/mail.h"
 #include "../src/schedule.h"
 #include "../src/version.h"
@@ -33,6 +34,7 @@ static void testState() {
     CHECK(s.printer.doneAt == at("2026-12-22T16:05") && s.mail[0].unread == -1 && !s.hasLimits && !s.waiting);
     CHECK(s.calendar.size() == 2 && s.calendar[0].allDay && !s.calendar[1].allDay);
     CHECK(at("unknown") == NEVER && at("") == NEVER && parseTime(nullptr) == NEVER && at("2026-13-01") == NEVER);
+    CHECK(at("9999-12-31T00:00") == NEVER && at("2026-12-22T24:00") == NEVER && at("2026-12-22T10:-5") == NEVER && at("2100-12-31T23:59") > 0);
     for (Minutes day = at("2024-02-27"); day < at("2028-03-02"); day += DAY) {
         Date d = dateOf(day);
         char iso[16];
@@ -195,6 +197,89 @@ static void testSchedule() {
     q.fetchAt = now + 9;
     q.turnPage(Screen(frame, empty, now), now);
     CHECK(q.page == PAGE_MAIN && q.fetchDue(now) && q.toDraw(empty, now) == Schedule::ALL);
+}
+
+// Mail comes every 10 minutes, the rest once an hour.
+static void testOccasions() {
+    CHECK(Schedule::due(NEVER, 100, 60, 10) && Schedule::due(200, 100, 60, 10));
+    CHECK(!Schedule::due(100, 110, 60, 10) && !Schedule::due(100, 150, 60, 10) && Schedule::due(100, 160, 60, 10));
+    CHECK(Schedule::due(100, 110, 10, 10) && Schedule::due(100, 109, 10, 10) && !Schedule::due(100, 102, 10, 10));
+    CHECK(Schedule::due(100, 100 + DAY, 60, DAY));
+
+    Letters a, b;
+    Letters::Letter one = {1000, 1, "Anna", "Hello"};
+    a.add(one);
+    b.add(one);
+    b.at = 5;
+    CHECK(a.looksLike(b));
+    b.unread[4] = -1;
+    CHECK(!a.looksLike(b));
+    b = a;
+    strcpy(b.letters[0].subject, "Hell");
+    CHECK(!a.looksLike(b));
+}
+
+static void testJournal() {
+    constexpr int ALL = JournalFlash::SECTOR * JournalFlash::SECTORS, IN_SECTOR = JournalFlash::SECTOR / sizeof(Entry);
+    constexpr uint32_t NOW = 1798000000;
+    static uint8_t cells[ALL];
+    memset(cells, 0xFF, ALL);
+    int erased = 0, room = ALL;                     // how many bytes until the power goes
+    JournalFlash flash = {
+        [&](int at, void *to, int size) { return at + size <= ALL && memcpy(to, cells + at, size); },
+        [&](int at, const void *from, int size) {
+            CHECK(at >= 0 && at + size <= ALL);
+            for (int i = 0; i < size && room > 0; i++, room--) {
+                CHECK(cells[at + i] == 0xFF);       // flash cannot be written twice
+                cells[at + i] &= static_cast<const uint8_t *>(from)[i];
+            }
+            return true;
+        },
+        [&](int at) {
+            CHECK(at % JournalFlash::SECTOR == 0);
+            erased++;
+            memset(cells + at, 0xFF, JournalFlash::SECTOR);
+            return true;
+        }};
+    CHECK(lastEntries(flash, 10).empty());
+    for (int i = 0; i < 5000; i++) {
+        room = ALL;
+        addEntry(flash, NOW + i, FETCH_FAILED, FROM_HOME, i);
+        auto last = lastEntries(flash, 3);
+        CHECK(last.size() == (size_t)std::min(i + 1, 3) && last[0].b == i && last[0].number == (uint32_t)i && last[0].at == NOW + i);
+        CHECK((int)lastEntries(flash, 9999).size() >= std::min(i + 1, IN_SECTOR * 3));      // rotation takes only the oldest
+    }
+    CHECK(erased == (5000 - 1) / IN_SECTOR - 3);
+
+    // The power goes in the middle of an entry, at any byte of it.
+    for (int left = 0; left < 16; left++) {
+        const int before = lastEntries(flash, 1)[0].b;
+        room = left;
+        addEntry(flash, NOW, STARTED, 1, 77);
+        room = ALL;
+        addEntry(flash, NOW, STARTED, 1, before + 1);
+        const auto last = lastEntries(flash, 2);
+        CHECK(last[0].b == before + 1 && last[1].b == before);
+    }
+
+    // What other firmware has left there is no journal.
+    for (int fill : {0x00, 0x20, 0x55, 0xA5}) {
+        memset(cells, fill, ALL);
+        CHECK(lastEntries(flash, 10).empty());
+        addEntry(flash, 0, SETTINGS_SAVED, 0, 0);
+        addEntry(flash, NOW, HUNG, 0, 0);
+        CHECK(lastEntries(flash, 10).size() == 2);
+    }
+
+    CHECK(versionCode("0.2.2") == 202 && versionCode("1.10.3") == 11003 && versionCode("The new version") == 0);
+    CHECK(describe({0, 0, STARTED, 0, 4, 202}) == "Start of version 0.2.2: crash (4)");
+    CHECK(describe({0, 0, FETCH_FAILED, 0, FROM_HOME, 401}) == "Home Assistant failed, code 401");
+    CHECK(mailReason(WRONG_PASSWORD) == 2 && mailReason("mail.example.org does not answer") == 1 && mailReason("anything") == 0);
+    const std::string refused = describe({0, 0, MAIL_FAILED, 0, 2, mailReason("the server refused: anna@example.org is blocked")});
+    CHECK(refused == "Mailbox 2 failed: refused");
+    for (int event = 0; event < 256; event++) {
+        for (int n : {-40000, -1, 0, 1, 99, 1 << 30}) CHECK(!describe({0, 0, (Incident)event, 0, (int16_t)n, n}).empty());
+    }
 }
 
 static const char FORECAST[] = R"({"current":{"apparent_temperature":-8.1,"relative_humidity_2m":82,"wind_speed_10m":5.1},
@@ -386,6 +471,8 @@ int main() {
     testMail();
     testMenu();
     testVersions();
+    testOccasions();
+    testJournal();
     testZone();
     testSchedule();
     puts(failed ? "FAILED" : "OK");

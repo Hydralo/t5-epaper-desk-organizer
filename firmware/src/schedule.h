@@ -16,6 +16,10 @@ struct Schedule {
 
     enum Draw { NOTHING, CLOCK, ALL };
 
+    // Is it time for a source that was last read at `at`? With another one coming
+    // `every` minutes, take the nearest occasion: the radio is on anyway.
+    static bool due(Minutes at, Minutes now, int interval, int every);
+
     bool fetchDue(Minutes now);
     void fetched(const State &s, Minutes now, bool ok, int every);     // in minutes
     void turnPage(const Screen &screen, Minutes now, int step = 1);     // -1: back

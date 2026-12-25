@@ -7,6 +7,10 @@ static Minutes nightEnds(const State &s, Minutes now) {
     return end > now ? end : end + DAY;
 }
 
+bool Schedule::due(Minutes at, Minutes now, int interval, int every) {
+    return at == NEVER || at > now || now - at + every / 2 >= interval;
+}
+
 bool Schedule::fetchDue(Minutes now) {
     if (page != PAGE_MAIN && now >= pageUntil) page = PAGE_MAIN;
     if (page != PAGE_MAIN) return false;            // do not disturb who is reading

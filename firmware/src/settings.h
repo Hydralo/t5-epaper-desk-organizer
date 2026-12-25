@@ -23,6 +23,7 @@ struct Settings {
     bool mailQuiet = false;                         // Gmail: without promotions and social mail
     bool mailTitles = true;                         // who wrote and about what, not only how many
     bool mailNew = false;                           // the mailboxes have changed: say once that they work
+    bool unreadable = false;                        // the saved passwords cannot be decrypted
     bool exposed = false;                           // the flash still has passwords from before 0.2.0
     bool caseButtons = false;                       // the last press was on one of them
     Options options;

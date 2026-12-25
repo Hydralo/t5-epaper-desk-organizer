@@ -4,6 +4,7 @@
 #include <Preferences.h>
 #include <nvs_flash.h>
 
+#include "journal.h"
 #include "vault.h"
 
 static String pack(const Settings &s) {
@@ -47,7 +48,7 @@ Settings loadSettings() {
         if (!sealed.empty()) {
             p.getBytes("secrets", sealed.data(), sealed.size());
             String json = Vault::open(sealed);
-            if (json.isEmpty()) log_e("the passwords cannot be decrypted");
+            s.unreadable = json.isEmpty();
             unpack(json, s);
         } else {                                    // from before 0.2.0, or without a key in the chip
             s.password = p.getString("password");
@@ -116,8 +117,11 @@ String saveSettings(const Settings &s) {
     String error;
     Preferences p;
     p.begin("organizer", false);
-    std::vector<uint8_t> sealed = Vault::seal(pack(s));
-    if (!sealed.empty()) {
+    std::vector<uint8_t> sealed;
+    if (!s.unreadable) sealed = Vault::seal(pack(s));
+    if (s.unreadable) {
+        // Leave them alone: next time it may work, and there is nothing to write instead.
+    } else if (!sealed.empty()) {
         // Old open ones stay until hideExposed(): removing them here would not wipe them.
         if (p.putBytes("secrets", sealed.data(), sealed.size()) != sealed.size()) error = "No room for the passwords";
     } else if (!s.mail.empty()) {
@@ -155,13 +159,11 @@ String saveSettings(const Settings &s) {
 }
 
 void hideExposed(Settings &s) {
-    if (!Vault::hasKey()) return;
+    if (!Vault::hasKey() || Vault::seal(pack(s)).empty()) return;       // first be sure that it works
     eraseSettings();
     nvs_flash_init();
     s.exposed = false;
-    String error = saveSettings(s);
-    if (!error.isEmpty()) log_e("%s", error.c_str());
-    else log_i("the passwords are encrypted now");
+    saveSettings(s);
 }
 
 // Removing the keys would only mark them as deleted: the password and the token

@@ -7,6 +7,8 @@
 #include <mbedtls/md.h>
 #include <mbedtls/platform_util.h>
 
+#include "journal.h"
+
 static constexpr uint8_t FORMAT = 1;
 static constexpr size_t NONCE = 12, TAG = 16, HEAD = 1 + NONCE + TAG;
 // The six slots of the chip can never be emptied. Whatever goes wrong, leave
@@ -27,7 +29,7 @@ static bool writeKey() {
     if (tried) return false;
     tried = true;
     if (esp_efuse_count_unused_key_blocks() <= KEEP_FREE) {
-        log_e("too few free key slots in the chip");
+        Journal::write(NO_KEY);
         return false;
     }
     uint8_t key[32];
@@ -40,8 +42,8 @@ static bool writeKey() {
     if (!radio) WiFi.mode(WIFI_OFF);
     esp_err_t error = esp_efuse_write_key(esp_efuse_find_unused_key_block(), ESP_EFUSE_KEY_PURPOSE_HMAC_UP, key, sizeof(key));
     mbedtls_platform_zeroize(key, sizeof(key));
-    if (error) log_e("no key: %s", esp_err_to_name(error));
-    else log_i("a key was written into the chip");
+    if (error) Journal::write(NO_KEY, 0, error);
+    else Journal::write(KEY_WRITTEN, esp_efuse_count_unused_key_blocks());
     return !error;
 }
 

@@ -20,7 +20,11 @@
 #include <esp_sntp.h>
 #include <soc/reset_reasons.h>
 
+#include <memory>
+
 #include "board.h"
+#include "guard.h"
+#include "journal.h"
 #include "mail.h"
 #include "progress.h"
 #include "schedule.h"
@@ -51,6 +55,7 @@ RTC_DATA_ATTR static uint32_t updateCheckedAt = 0;  // UTC
 RTC_DATA_ATTR static uint32_t clockSetAt = 0;       // UTC
 RTC_DATA_ATTR static Schedule schedule = FRESH_SCHEDULE;
 RTC_DATA_ATTR static Minutes fetchedAt = NEVER;     // the last time all went well
+RTC_DATA_ATTR static Minutes homeAt = NEVER;        // the last answer of Home Assistant
 RTC_DATA_ATTR static bool lowBatteryShown = false;
 RTC_DATA_ATTR static float volts = 0;
 RTC_DATA_ATTR static int32_t channel = 0;           // of the last network used,
@@ -60,6 +65,19 @@ static Settings settings;
 static State state;                                 // `data`, parsed
 static bool online = false;                         // the last fetch got into the Wi-Fi
 static volatile uint8_t wifiReason = 0;             // why the router was not joined
+
+// What went wrong in the last fetch, for the journal. Texts may name the network
+// or a server, so they go only to the screen.
+struct Fault {
+    Source source;
+    int code;
+    bool operator==(const Fault &o) const { return source == o.source && code == o.code; }
+};
+static Fault fault = {FROM_WIFI, 0};
+static String fail(Source source, int code, const String &text) {
+    fault = {source, code};
+    return text;
+}
 
 // Says what the board itself sees of the network, not just that it failed.
 static String wifiError() {
@@ -81,7 +99,7 @@ static String wifiError() {
     error += " (" + String(reason);
     if (best >= 0) error += ", " + String(WiFi.RSSI(best)) + " dBm, sec " + String(WiFi.encryptionType(best));
     WiFi.scanDelete();
-    return error + ")";
+    return fail(FROM_WIFI, reason, error + ")");
 }
 
 static bool connectWifi() {
@@ -164,39 +182,66 @@ static String resolveLocal(const String &server) {
     return ip == IPAddress() ? server : server.substring(0, from) + ip.toString() + server.substring(end + 6);
 }
 
+// Instead of HTTPClient::getString(), which waits for ever if the other side
+// falls silent. Empty if not all of it came.
+static String readBody(HTTPClient &http) {
+    constexpr int MOST = 200000;
+    const int size = http.getSize();                // -1: until the other side hangs up
+    if (size > MOST) return "";
+    WiFiClient *from = http.getStreamPtr();
+    if (!from) return "";                           // it has hung up already
+    String body;
+    char piece[512];
+    for (uint32_t start = millis(); (int)body.length() != size;) {
+        if (millis() - start > 20000 || (int)body.length() > MOST) return "";
+        const int waiting = from->available();
+        const int got = waiting > 0 ? from->read(reinterpret_cast<uint8_t *>(piece), min(waiting, (int)sizeof(piece))) : 0;
+        if (got > 0) body.concat(piece, got);
+        else if (!from->connected()) break;
+        else delay(5);
+    }
+    return size < 0 || (int)body.length() == size ? body : "";
+}
+
 // Reads the sensor. Returns an error to show, or "" if all is well; the old
 // data stays in place after an error.
 static String download() {
+    Guard::feed();
     HTTPClient http;
     http.setConnectTimeout(5000);
     http.setTimeout(10000);
-    if (!http.begin(resolveLocal(settings.server) + "/api/states/" + SENSOR)) return "Bad Home Assistant address";
+    if (!http.begin(resolveLocal(settings.server) + "/api/states/" + SENSOR)) return fail(FROM_HOME, 0, "Bad Home Assistant address");
+    http.useHTTP10(true);                           // no chunks, for readBody()
     const char *wanted[] = {"Date"};
     http.collectHeaders(wanted, 1);
     http.addHeader("Authorization", "Bearer " + settings.token);
 
     int code = http.GET();
-    String body = code == HTTP_CODE_OK ? http.getString() : "";
+    String body = code == HTTP_CODE_OK ? readBody(http) : "";
     uint32_t utc = parseHttpDate(http.header("Date"));
     http.end();
 
-    if (code < 0) return "Home Assistant does not answer";
-    if (code == HTTP_CODE_UNAUTHORIZED) return "Home Assistant refused the token";
-    if (code == HTTP_CODE_NOT_FOUND) return String("no ") + SENSOR + " in Home Assistant";
-    if (code != HTTP_CODE_OK) return "Home Assistant error " + String(code);
-    if (body.length() > MAX_DATA) return "Too much data: " + String(body.length()) + " bytes";
+    if (code < 0) return fail(FROM_HOME, code, "Home Assistant does not answer");
+    if (code == HTTP_CODE_UNAUTHORIZED) return fail(FROM_HOME, code, "Home Assistant refused the token");
+    if (code == HTTP_CODE_NOT_FOUND) return fail(FROM_HOME, code, String("no ") + SENSOR + " in Home Assistant");
+    if (code != HTTP_CODE_OK) return fail(FROM_HOME, code, "Home Assistant error " + String(code));
+    if (body.length() > MAX_DATA) return fail(FROM_HOME, body.length(), "Too much data: " + String(body.length()) + " bytes");
+    if (body.isEmpty()) return fail(FROM_HOME, 0, "Home Assistant broke off");
     State fresh = state;
-    if (!parseState(body.c_str(), fresh)) return "Home Assistant sent no JSON";
-    if (!fresh.ready) return String(SENSOR) + " is not ready yet";
+    if (!parseState(body.c_str(), fresh)) return fail(FROM_HOME, 1, "Home Assistant sent no JSON");
+    if (!fresh.ready) return fail(FROM_HOME, 2, String(SENSOR) + " is not ready yet");
 
     memcpy(data, body.c_str(), body.length() + 1);
     state = fresh;
     if (utc) setClock(utc);
+    homeAt = localNow();
+    schedule.drawnAt = NEVER;
     return "";
 }
 
 // GET over HTTPS. The answer is empty if there is none.
 static String getPublic(const String &url) {
+    Guard::feed();
     WiFiClientSecure tls;
     tls.setCACertBundle(CERTIFICATES);
     tls.setHandshakeTimeout(10);
@@ -208,7 +253,7 @@ static String getPublic(const String &url) {
     const char *wanted[] = {"Date"};
     http.collectHeaders(wanted, 1);
     int code = http.GET();
-    String body = code == HTTP_CODE_OK ? http.getString() : "";
+    String body = code == HTTP_CODE_OK ? readBody(http) : "";
     uint32_t utc = parseHttpDate(http.header("Date"));
     http.end();
     if (code != HTTP_CODE_OK) log_w("%s: %d", url.substring(0, url.indexOf('?')).c_str(), code);
@@ -226,15 +271,15 @@ static String downloadWeather() {
     if (settings.place.name.empty()) {
         std::string query = settings.weather.c_str();
         String body = getPublic(String("https://geocoding-api.open-meteo.com") + placePath(query).c_str());
-        if (body.isEmpty()) return "The weather service does not answer";
-        if (!parsePlace(body.c_str(), query, settings.place)) return "No city \"" + settings.weather + "\" for the weather";
+        if (body.isEmpty()) return fail(FROM_WEATHER, 0, "The weather service does not answer");
+        if (!parsePlace(body.c_str(), query, settings.place)) return fail(FROM_WEATHER, 1, "No city \"" + settings.weather + "\" for the weather");
         savePlace(settings.place);
         state.place = settings.place.name;
     }
     String body = getPublic(String("https://api.open-meteo.com") + forecastPath(settings.place, settings.options.fahrenheit).c_str());
-    if (body.isEmpty()) return "The weather service does not answer";
+    if (body.isEmpty()) return fail(FROM_WEATHER, 0, "The weather service does not answer");
     // The clock may have been set only now, by that answer.
-    if (!parseForecast(body.c_str(), localNow(), weather)) return "The weather service sent no forecast";
+    if (!parseForecast(body.c_str(), localNow(), weather)) return fail(FROM_WEATHER, 2, "The weather service sent no forecast");
     state.weather = weather;
     return "";
 }
@@ -248,12 +293,21 @@ static void tell(Screen::News what, const String &text) {
 // Worth reading, but not worth staying for long.
 static bool goodNews() { return news == Screen::UPDATED || news == Screen::MAIL_WORKS; }
 
-static bool mailDue() {
-    const uint32_t now = Board::clock();
-    return !letters.at || letters.at > now || now + 60 - letters.at >= settings.mailMinutes * 60u;
+static bool mailDue(int every) {
+    return !letters.at || Schedule::due(letters.at / 60, Board::clock() / 60, settings.mailMinutes, every);
+}
+
+// Everything, however fresh it is.
+static void askAll() {
+    schedule.fetchAt = localNow();
+    homeAt = NEVER;
+    weather.at = -1;
+    if (letters.at) letters.at = 1;                 // long ago
 }
 
 static String readMailbox(int box, Letters &out) {
+    Guard::feed();
+    const uint32_t begun = millis();
     const MailAccount &m = settings.mail[box];
     WiFiClientSecure tls;
     tls.setCACertBundle(CERTIFICATES);
@@ -262,7 +316,8 @@ static String readMailbox(int box, Letters &out) {
     MailLink link;
     link.write = [&](const std::string &text) { return tls.write(reinterpret_cast<const uint8_t *>(text.data()), text.size()) == text.size(); };
     link.read = [&](char *to, int size) {
-        for (uint32_t start = millis(); millis() - start < 10000; delay(5)) {
+        // A minute for all of it, however slowly it drips.
+        for (uint32_t start = millis(); millis() - start < 10000 && millis() - begun < 60000; delay(5)) {
             int waiting = tls.available();
             if (waiting > 0) return tls.read(reinterpret_cast<uint8_t *>(to), min(waiting, size));
             if (waiting < 0 || !tls.connected()) break;
@@ -297,12 +352,13 @@ static void downloadMail() {
         before = fresh;
         String error = readMailbox(i, fresh);
         if (error.isEmpty()) {
+            if (mailFailures[i] > 1) Journal::write(MAIL_WORKS_AGAIN, i + 1);
             mailFailures[i] = 0;
             continue;
         }
-        log_w("mailbox %d: %s", (int)i + 1, error.c_str());
         fresh = before;
         if (mailFailures[i] < 255) mailFailures[i]++;
+        if (mailFailures[i] == 2) Journal::write(MAIL_FAILED, i + 1, mailReason(error.c_str()));
         if (error == WRONG_PASSWORD || mailFailures[i] > 1 || !letters.at) {
             fresh.unread[i] = -1;
             if (problems.isEmpty()) problems = settings.mail[i].name + ": " + error;
@@ -311,6 +367,7 @@ static void downloadMail() {
         fresh.unread[i] = letters.unread[i];
         for (int k = 0; k < letters.count; k++) if (letters.letters[k].box == i) fresh.add(letters.letters[k]);
     }
+    if (!fresh.looksLike(letters) || problems != mailProblem) schedule.drawnAt = NEVER;
     strlcpy(mailProblem, problems.c_str(), sizeof(mailProblem));
     letters = fresh;
     showMail();
@@ -335,12 +392,40 @@ static void checkForUpdate() {
     if (Updater::worthNews() && news == Screen::NO_NEWS) tell(Screen::NEW_VERSION, Updater::available());
 }
 
+static void checkBattery();
+
+// A single failure is nothing special, and the same one again is no news.
+static void noteFault(bool ok, int before) {
+    RTC_DATA_ATTR static Fault noted;
+    RTC_DATA_ATTR static bool failing = false;
+    if (ok) {
+        if (failing) Journal::write(FETCH_WORKS, before);
+        failing = false;
+    } else if (before > 0 && !(failing && noted == fault)) {
+        Journal::write(FETCH_FAILED, fault.source, fault.code);
+        noted = fault;
+        failing = true;
+    }
+}
+
+// How often to go online: as often as the most eager source wants.
+static int fetchInterval() {
+    int every = DAY;                                // with nothing to ask for, only to set the clock
+    if (settings.homeAssistant()) every = settings.options.refreshMinutes;
+    if (settings.weather.length()) every = min(every, max(settings.options.refreshMinutes, WEATHER_MINUTES));
+    if (settings.readsMail()) every = min(every, settings.mailMinutes);
+    return every;
+}
+
 // The clock, the battery and the data. Returns what went wrong, in several
 // lines, and keeps a short version for the toast.
 static String fetch() {
     // The battery pin shares its converter with the radio: read it first.
     volts = Board::batteryVolts();
     Board::rest();
+    checkBattery();                                 // the radio would only finish it off
+    Guard::feed();
+    const int every = fetchInterval();
     uint32_t before = clockSetAt;
     String error;
     online = connectWifi();
@@ -349,16 +434,18 @@ static String fetch() {
             news = Screen::NO_NEWS;
             schedule.drawnAt = NEVER;
         }
-        if (settings.homeAssistant()) error = download();
+        if (settings.homeAssistant() && Schedule::due(homeAt, localNow(), settings.options.refreshMinutes, every)) error = download();
         if (settings.weather.length() && weatherDue(localNow())) {
+            const Fault earlier = fault;
             String sky = downloadWeather();
+            if (!error.isEmpty()) fault = earlier;
             if (error.isEmpty()) error = sky;
         }
         uint32_t now = Board::clock();
         if (!now || now - clockSetAt > 24 * 3600) {
-            if (!syncClock() && !now) error = "Cannot get the time from the internet";
+            if (!syncClock() && !now) error = fail(FROM_TIME, 0, "Cannot get the time from the internet");
         }
-        if (settings.readsMail() && Board::clock() && mailDue()) downloadMail();
+        if (settings.readsMail() && Board::clock() && mailDue(every)) downloadMail();
         checkForUpdate();
     } else {
         error = wifiError();
@@ -366,17 +453,13 @@ static String fetch() {
     // The radio is the biggest consumer: off before the slow screen update.
     WiFi.disconnect(true);
     WiFi.mode(WIFI_OFF);
-    if (clockSetAt != before && !Board::saveClock()) log_w("no clock chip");
-    if (!error.isEmpty()) log_w("%s", error.c_str());
+    if (clockSetAt != before && !Board::saveClock()) Journal::write(NO_CLOCK_CHIP);
+    noteFault(error.isEmpty(), schedule.failures);
 
     int details = error.indexOf(" (");
     String brief = details < 0 ? error : error.substring(0, details);
     brief.replace("\n", ". ");
     strlcpy(problem, brief.c_str(), sizeof(problem));
-    int every = DAY;                                // with nothing to ask for, only to set the clock
-    if (settings.homeAssistant()) every = settings.options.refreshMinutes;
-    if (settings.weather.length()) every = min(every, max(settings.options.refreshMinutes, WEATHER_MINUTES));
-    if (settings.readsMail()) every = min(every, settings.mailMinutes);
     if (Board::clock() && error.isEmpty()) fetchedAt = localNow();
     if (Board::clock()) schedule.fetched(state, localNow(), error.isEmpty(), every);
     log_i("fetched at %d, next at %d, failures %d", localNow(), schedule.fetchAt, schedule.failures);
@@ -507,6 +590,7 @@ static void runMenu() {
 
     bool open = true;
     for (uint32_t start = millis(); open && millis() - start < 60000; delay(20)) {
+        Guard::feed();
         const Button button = Board::pressed();
         if (button == NO_BUTTON) continue;
         noteButton(button);
@@ -529,10 +613,8 @@ static void runMenu() {
             case Screen::REFRESH:
                 menu.busy = true;
                 paint(false);
-                schedule.fetchAt = localNow();
+                askAll();
                 schedule.failures = 1;                      // so that another one is shown
-                weather.at = -1;
-                if (letters.at) letters.at = 1;             // long ago
                 updateCheckedAt = 0;
                 open = false;
                 break;
@@ -548,8 +630,7 @@ static void runMenu() {
             default: open = false;
         }
         if (open) {
-            String error = saveSettings(settings);
-            if (!error.isEmpty()) log_e("%s", error.c_str());
+            saveSettings(settings);
             applyOptions();
             paint(whole);
         }
@@ -572,6 +653,7 @@ static void openMenu() {
 static void turnPage(int step) {
     newsSeen();
     schedule.turnPage(screen(localNow()), localNow(), step);
+    if (schedule.fetchDue(localNow())) askAll();    // there is no other page
     log_i("button: page %d", (int)schedule.page);
     update();
 }
@@ -601,6 +683,7 @@ static void act(Button button, bool held) {
 // Stays awake for `ms` or 10 s after the last press.
 static void waitForButton(uint32_t ms) {
     for (uint32_t start = millis(); millis() - start < ms; delay(20)) {
+        Guard::feed();
         const Button button = Board::pressed();
         if (button != NO_BUTTON) {
             act(button, button == BOARD_BUTTON && heldLong(millis()));
@@ -627,7 +710,7 @@ static void installUpdate(const String &version) {
     WiFi.disconnect(true);
     WiFi.mode(WIFI_OFF);
     if (error.isEmpty()) ESP.restart();
-    log_w("%s", error.c_str());
+    Journal::write(NOT_INSTALLED, 0, versionCode(version.c_str()));
     tell(Screen::UPDATE_FAILED, error);
     schedule.drawnAt = NEVER;
 }
@@ -635,7 +718,7 @@ static void installUpdate(const String &version) {
 // After power-on, RESET or setup somebody is watching. Without the time there is
 // nothing new to show: say what is going on and keep trying.
 static void firstRun() {
-    if (esp_reset_reason() == ESP_RST_SW) {         // setup has just ended, its page is still there
+    if (esp_reset_reason() == ESP_RST_SW && !Guard::hung()) {         // setup has just ended, its page is still there
         if (Updater::onTrial()) Board::message(ICON_DOWNLOAD, "Trying the new version", "It has to join the Wi-Fi first.\nIf it cannot, the old version comes back.");
         else Board::message(ICON_WIFI, "Connecting", "Wi-Fi: " + settings.ssid);
     } else {
@@ -668,12 +751,39 @@ static void checkBattery() {
     if (Board::batteryEmpty(volts)) volts = Board::batteryVolts();      // it may be charged by now
     if (Board::batteryEmpty(volts)) {
         // Below this a LiPo cell wears out. Look again in an hour.
+        if (!lowBatteryShown) Journal::write(BATTERY_EMPTY, volts * 1000);
         if (!lowBatteryShown) Board::message(ICON_ALERT, "Battery is empty", "Connect a USB-C cable.");
         lowBatteryShown = true;
         schedule.drawnAt = NEVER;
         Board::sleep(3600);
     }
     lowBatteryShown = false;
+}
+
+static void noteStart() {
+    const esp_reset_reason_t reason = esp_reset_reason();
+    Journal::write(STARTED, reason, versionCode(VERSION));
+    if (Guard::hung()) Journal::write(HUNG);
+    if (reason != ESP_RST_PANIC && reason != ESP_RST_INT_WDT && reason != ESP_RST_TASK_WDT) return;
+    std::unique_ptr<esp_core_dump_summary_t> crash(new esp_core_dump_summary_t());
+    if (esp_core_dump_get_summary(crash.get()) == ESP_OK) Journal::write(CRASHED, 0, crash->exc_pc);
+    esp_core_dump_image_erase();                    // the rest of it may hold a password
+}
+
+// It has failed again and again. Leaves the network and the data alone, so that
+// the settings can be reached, and tries once more after an hour.
+static void safeMode(esp_sleep_wakeup_cause_t cause) {
+    if (cause == ESP_SLEEP_WAKEUP_TIMER) return Guard::tryOnceMore();
+    if (cause == ESP_SLEEP_WAKEUP_EXT1) setupPortal();
+    Journal::write(SAFE_MODE, Guard::badStarts());
+    Board::message(ICON_ALERT, "Something keeps failing", "Press the button for the settings. There you can install\nanother version or see the journal, under This board.\nWithout that the board tries again in an hour.");
+    schedule.drawnAt = NEVER;
+    Board::forgetPress();
+    for (uint32_t start = millis(); millis() - start < 60000; delay(20)) {
+        Guard::feed();
+        if (Board::pressed() != NO_BUTTON) setupPortal();
+    }
+    Board::sleep(3600);
 }
 
 void setup() {
@@ -690,8 +800,11 @@ void setup() {
     }, ARDUINO_EVENT_WIFI_STA_DISCONNECTED);
 
     log_i("wake cause %d, reset reason %d", (int)cause, (int)esp_rom_get_reset_reason(0));
+    Guard::begin();
+    if (cause == ESP_SLEEP_WAKEUP_UNDEFINED) noteStart();
     Updater::begin();
     settings = loadSettings();
+    if (settings.unreadable && cause == ESP_SLEEP_WAKEUP_UNDEFINED) Journal::write(SECRETS_UNREADABLE);
     if (settings.exposed && cause == ESP_SLEEP_WAKEUP_TIMER && !Updater::onTrial() && !Board::batteryEmpty(volts)) {
         // Not on trial: the version before could not read them any more. The key
         // needs the radio and the wiping must not have it on, so one after the other.
@@ -699,17 +812,18 @@ void setup() {
         hideExposed(settings);
         updateCheckedAt = 0;
     }
-    // What is written to the flash after a crash may hold a password.
-    const esp_reset_reason_t reset = esp_reset_reason();
-    if (reset == ESP_RST_PANIC || reset == ESP_RST_INT_WDT || reset == ESP_RST_TASK_WDT) esp_core_dump_image_erase();
     applyOptions();
     showMail();
     if (settings.weather.length()) state.weather = weather;
     state.place = settings.place.name;
     if (!Board::frame()) Board::sleep(3600);
+    if (cause == ESP_SLEEP_WAKEUP_UNDEFINED) volts = Board::batteryVolts();     // not known after a restart
     checkBattery();
     const Button woken = Board::wokenBy();              // so the press began before millis() did
     if (!settings.complete()) setupPortal();
+    // Before anything that may be the reason for the trouble.
+    if (cause == ESP_SLEEP_WAKEUP_UNDEFINED && Board::buttonDown() && heldLong(0)) setupPortal();
+    if (Guard::helpless()) safeMode(cause);
     const bool held = woken == BOARD_BUTTON && heldLong(0);
 
     if (data[0]) parseState(data, state);
@@ -734,6 +848,7 @@ void setup() {
     if (!Board::clock()) Board::sleep(10 * 60);
     update();
     if (Board::pressed() != NO_BUTTON) waitForButton(10000);  // pressed while the board was busy
+    Guard::allWell();
 
     int32_t left = schedule.wakeAt(localNow()) * 60 - (int32_t)localSeconds();
     Board::sleep(left > 1 ? left : 1);

@@ -19,7 +19,7 @@ jobs:
         run: |
           git clone --quiet --depth 1 --branch v7.4.3 https://github.com/bblanchon/ArduinoJson /tmp/json
           core="src/screen.cpp src/state.cpp src/weather.cpp src/fonts.cpp"
-          g++ -std=c++17 -O1 -g -fsanitize=address,undefined -I/tmp/json/src -o /tmp/test tools/test.cpp src/schedule.cpp src/version.cpp src/mail.cpp $core
+          g++ -std=c++17 -O1 -g -fsanitize=address,undefined -I/tmp/json/src -o /tmp/test tools/test.cpp src/schedule.cpp src/version.cpp src/mail.cpp src/journal.cpp $core
           /tmp/test
 
   firmware:
@@ -32,7 +32,7 @@ jobs:
       - uses: actions/setup-python@v7
         with:
           python-version: "3.12"
-      - run: pip install platformio
+      - run: pip install platformio==6.2.0
       - run: pio run
         working-directory: firmware
       - uses: actions/upload-artifact@v7
@@ -57,4 +57,4 @@ jobs:
           case "$GITHUB_REF_NAME" in v0.*) beta=--prerelease;; esac
           # The release is there already if the tag was made on its page.
           gh release view "$GITHUB_REF_NAME" >/dev/null 2>&1 || gh release create "$GITHUB_REF_NAME" --generate-notes $beta
-          gh release upload "$GITHUB_REF_NAME" firmware.bin --clobber
+          gh release upload "$GITHUB_REF_NAME" firmware.bin        # fails if there is one: a published file never changes

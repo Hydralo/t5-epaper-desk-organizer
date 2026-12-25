@@ -9,12 +9,16 @@
 #include <memory>
 
 #include "board.h"
+#include "guard.h"
+#include "journal.h"
 #include "progress.h"
 #include "setup_page.h"
 #include "updater.h"
+#include "vault.h"
 
 static constexpr char NETWORK[] = "Desk-Organizer";
 static constexpr uint32_t TIMEOUT_MS = 15 * 60 * 1000;        // enough to make an app password meanwhile
+static constexpr size_t JOURNAL_LINES = 100;
 static constexpr int REFRESH_CHOICES[] = {5, 10, 15, 30, 60};        // minutes
 static constexpr int MAIL_CHOICES[] = {10, 15, 30, 60, 120};
 
@@ -55,6 +59,25 @@ static String clockValue(int minutes) {
     return text;
 }
 
+// The newest first. The code before the text is for a report of a fault.
+static String journal(const Settings &s) {
+    String out;
+    for (const Entry &e : Journal::read(JOURNAL_LINES)) {
+        char time[24] = "no time yet";
+        if (e.at) {
+            const Minutes at = e.at / 60 + offsetAt(s.zone.c_str(), e.at);
+            const Date d = dateOf(at);
+            snprintf(time, sizeof(time), "%04d-%02d-%02d %02d:%02d", d.year, d.month, d.day, at % DAY / 60, at % 60);
+        }
+        out += String("<li><small>") + time + "</small>" + describe(e).c_str();
+    }
+    return out.isEmpty() ? "<li>Nothing yet." : out;
+}
+
+// Changes with every start of the page. Another page that is open in the same
+// browser could send forms to the board too, but it does not know this.
+static String pageKey;
+
 // The value of a {{name}} in setup_page.h.
 static String value(const String &name, const Settings &s, const String &networks, const String &error) {
     const Options &o = s.options;
@@ -83,10 +106,16 @@ static String value(const String &name, const Settings &s, const String &network
     if (name == "mail") return checked(o.mail);
     if (name == "rotated") return checked(s.rotated);
     if (name == "version") return VERSION;
+    if (name == "key") return pageKey;
+    if (name == "journal") return journal(s);
+    if (name == "stored") {
+        if (s.exposed && !Vault::hasKey()) return "The passwords on this board are not encrypted: its chip has no key for that.";
+        return "All passwords are stored encrypted. The first save writes a key for that into the chip, once and for good. It does not get in the way of other firmware.";
+    }
     if (name == "upgrade") {
         String latest = Updater::available();
         if (latest.isEmpty()) return "";
-        return "<form method=post action=/upgrade class=news><b>Version " + escape(latest) +
+        return "<form method=post action=\"/upgrade?key=" + pageKey + "\" class=news><b>Version " + escape(latest) +
                " is out</b><small>This is " + VERSION + ". The settings stay. If the new version does not work, the board "
                "goes back to this one by itself.</small><button>Install " + escape(latest) + "</button></form>";
     }
@@ -179,6 +208,7 @@ static String readForm(WebServer &web, const Settings &current, const Settings &
     s.city = web.arg("city");
     s.rotated = web.hasArg("rotated");
     s.caseButtons = current.caseButtons;
+    s.exposed = current.exposed;
     s.weather = web.arg("weather");
     s.weather.trim();
     if (s.weather == current.weather) s.place = current.place;
@@ -228,11 +258,13 @@ static void receiveFirmware(HTTPUpload &upload, int size, const Options &options
     switch (upload.status) {
         case UPLOAD_FILE_START:
             Updater::abandon();                     // an earlier try that failed
+            Updater::confirm();                     // it goes over the version before this one, so there is no way back
             error = "";
             progress.reset(new Progress("", options));
             break;
         case UPLOAD_FILE_WRITE:
             if (error.isEmpty()) error = Updater::write(upload.buf, upload.currentSize, upload.totalSize == 0);
+            Guard::feed();
             // The size is that of the whole form, a little more than the file.
             if (error.isEmpty() && size > 0) progress->show(min<int64_t>(int64_t(upload.totalSize + upload.currentSize) * 100 / size, 99));
             break;
@@ -269,6 +301,15 @@ static void showSetup(const String &password, const String &address) {
     }
 }
 
+// Without the characters that look alike. Twelve are too many to try out, even
+// for someone who has recorded how the phone joined.
+static String randomText(int length) {
+    static const char LETTERS[] = "23456789abcdefghjkmnpqrstuvwxyz";
+    String out;
+    while (length--) out += LETTERS[esp_random() % (sizeof(LETTERS) - 1)];
+    return out;
+}
+
 void runSetupPortal(const Settings &current) {
     WiFi.mode(WIFI_AP_STA);
     WiFi.disconnect();
@@ -279,10 +320,10 @@ void runSetupPortal(const Settings &current) {
 
     // New on every start and visible only on the screen: the home Wi-Fi
     // password is about to travel over this network.
-    char password[9];
-    snprintf(password, sizeof(password), "%08u", (unsigned)(esp_random() % 100000000));
-    WiFi.mode(WIFI_AP);
-    WiFi.softAP(NETWORK, password);
+    WiFi.mode(WIFI_AP);                             // its noise makes the numbers random
+    const String password = randomText(12);
+    pageKey = randomText(20);
+    WiFi.softAP(NETWORK, password.c_str());
     IPAddress ip = WiFi.softAPIP();
     showSetup(password, "http://" + ip.toString());
 
@@ -291,7 +332,17 @@ void runSetupPortal(const Settings &current) {
     WebServer web(80);
     bool done = false;
     Settings draft = current;
+    auto home = [&] {
+        web.sendHeader("Location", "http://" + ip.toString() + "/");
+        web.send(302, "text/plain", "");
+    };
+    // The name matters too: here every name leads to the board, so a page from
+    // the internet could pass for this one and read the key.
+    auto ours = [&] { return web.hostHeader() == ip.toString(); };
+    auto refuse = [&] { web.send(403, "text/html", note("<p role=alert>This page is out of date, nothing was changed.<p><a href=/>Open it again</a>")); };
+    auto allowed = [&] { return ours() && web.arg("key") == pageKey; };
     web.on("/save", HTTP_POST, [&] {
+        if (!allowed()) return refuse();
         Settings s;
         String error = readForm(web, current, draft, s);
         if (error.isEmpty()) error = saveSettings(s);
@@ -300,11 +351,13 @@ void runSetupPortal(const Settings &current) {
             web.send(400, "text/html", page(s, networks, error));
             return;
         }
+        Journal::write(SETTINGS_SAVED);
         web.send(200, "text/html", note("<p>Saved. Watch the screen: it shows the picture or what went wrong."));
         done = true;
     });
     String updateError = "No file";
     web.on("/update", HTTP_POST, [&] {
+        if (!allowed()) return refuse();
         if (!updateError.isEmpty()) {
             showSetup(password, "http://" + ip.toString());
             web.send(400, "text/html", page(draft, networks, "Not updated. " + updateError));
@@ -313,10 +366,12 @@ void runSetupPortal(const Settings &current) {
         web.send(200, "text/html", note("<p><b>Sent.</b> The board restarts and tries the new version. Watch the screen: it says how it went."));
         done = true;
     }, [&] {
+        if (!allowed()) return;
         receiveFirmware(web.upload(), web.clientContentLength(), current.options, updateError);
         if (web.upload().status == UPLOAD_FILE_ABORTED) showSetup(password, "http://" + ip.toString());
     });
     web.on("/upgrade", HTTP_POST, [&] {
+        if (!allowed()) return refuse();
         Updater::request();
         web.send(200, "text/html", note("<p>The board joins your Wi-Fi and gets the new version. That takes a minute or two: "
                                         "watch the screen, and leave the cable in if there is one."));
@@ -324,29 +379,37 @@ void runSetupPortal(const Settings &current) {
     });
     bool erase = false;
     web.on("/erase", HTTP_POST, [&] {
+        if (!allowed()) return refuse();
         if (!web.hasArg("sure")) {
             web.send(200, "text/html", note("<p><b>Erase all passwords and settings?</b><p>The board will open this setup again."
-                                            "<form method=post action=/erase><button name=sure value=1>Erase</button></form><p><a href=/>Cancel</a>"));
+                                            "<form method=post action=\"/erase?key=" + pageKey + "\"><button name=sure value=1>Erase</button></form><p><a href=/>Cancel</a>"));
             return;
         }
         web.send(200, "text/html", note("<p>Erased."));
         done = erase = true;
     });
-    web.onNotFound([&] { web.send(200, "text/html", page(draft, networks, "")); });
+    web.onNotFound([&] {
+        if (!ours()) return home();                 // a phone looking for the internet
+        web.send(200, "text/html", page(draft, networks, ""));
+    });
     web.begin();
 
-    Updater::confirm();                             // whoever sees this page can install another version
     uint32_t start = millis();
     while (!done && millis() - start < TIMEOUT_MS) {
         dns.processNextRequest();
         web.handleClient();
+        Guard::feed();
         delay(2);
     }
     if (done) {
+        // The restart must not bring the version before back: it was this page that got us here.
+        Updater::confirm();
+        Guard::allWell();
         delay(1000);                                // let the answer reach the phone
         if (erase) {
             WiFi.mode(WIFI_OFF);
             eraseSettings();
+            Journal::clear();
         }
         ESP.restart();
     }
