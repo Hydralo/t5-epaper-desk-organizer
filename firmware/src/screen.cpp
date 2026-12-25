@@ -741,7 +741,7 @@ void Screen::foot(Page current) {
         static const char *const BELL[2][8] = {
             {"...##...", "..#..#..", ".#....#.", ".#....#.", ".#....#.", "########", "........", "...##..."},
             {"...##...", "..####..", ".######.", ".######.", ".######.", "########", "........", "...##..."}};
-        const int left = x - 40;
+        const int left = x - 28;                    // as far from the first square as the squares are from each other
         for (int r = 0; r < 8; r++) {
             for (int c = 0; c < 8; c++) {
                 if (BELL[current == PAGE_NOTICES][r][c] == '#') fill(left + c * 2, FOOT_Y - 8 + r * 2, left + c * 2 + 2, FOOT_Y - 6 + r * 2, BLACK);
