@@ -7,7 +7,7 @@
 constexpr int W = 960, H = 540;
 constexpr int FRAME_BYTES = W / 2 * H;      // two pixels per byte, the left one in the low half
 
-enum Page { PAGE_MAIN, PAGE_CALENDAR, PAGE_PRINTER, PAGE_WEATHER, PAGE_CLAUDE, PAGE_COUNT };
+enum Page { PAGE_MAIN, PAGE_CALENDAR, PAGE_PRINTER, PAGE_MAIL, PAGE_WEATHER, PAGE_CLAUDE, PAGE_COUNT };
 
 struct Area { int x, y, w, h; };
 constexpr Area TOAST{28, 446, W - 56, 56};
@@ -112,6 +112,7 @@ private:
     void weatherNow(int x, int y);
     int eventRows(int y, int bottom, Span span, const Events &events, bool roomy, bool live, bool paint);
     Events eventsOn(Minutes day) const;
+    std::vector<Mailbox> mailboxes() const;
     std::vector<Mail> newMail() const;
     Toast toast() const;
     void foot(Page current);
@@ -121,6 +122,7 @@ private:
     void printerPage();
     void spools(int top, int bottom);
     void spool(int x0, int y0, int x1, int y1, const Slot &slot);
+    void mailPage();
     void weatherPage();
     void claudePage();
 };

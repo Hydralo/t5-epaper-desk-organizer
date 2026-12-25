@@ -92,6 +92,8 @@ bool parseState(const char *json, State &out) {
     fresh.options = out.options;
     fresh.weather = out.weather;
     fresh.place = out.place;
+    fresh.ownMail = out.ownMail;
+    fresh.letters = out.letters;
     out = fresh;
     const Options &options = out.options;
 

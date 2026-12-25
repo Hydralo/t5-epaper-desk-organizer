@@ -22,6 +22,12 @@ struct Mailbox {
     int unread;                     // -1: this mailbox does not answer
 };
 
+// An unread message.
+struct Letter {
+    Minutes at;
+    std::string from, subject, mailbox;
+};
+
 struct Limit {
     int percent;
     Minutes resetsAt;
@@ -85,6 +91,8 @@ struct State {
     Options options;
     Weather weather;
     std::string place;              // that the weather is for
+    std::vector<Mailbox> ownMail;   // the mailboxes that the board reads itself
+    std::vector<Letter> letters;    // the newest ones in them
 };
 
 // `json` is an entity from /api/states/<entity_id>, or only its attributes.

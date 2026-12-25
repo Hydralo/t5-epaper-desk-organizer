@@ -1,7 +1,14 @@
 #pragma once
 #include <Arduino.h>
 
+#include "mail.h"
 #include "state.h"
+
+struct MailAccount {
+    String name;                                    // on the screen
+    String address, password;                       // an app password, never the real one
+    String server;
+};
 
 struct Settings {
     String ssid, password;
@@ -11,15 +18,24 @@ struct Settings {
     String city;                                    // its name, empty: the zone of the phone
     String weather;                                 // the city for it as typed, empty: no weather
     Place place;                                    // the same as found on the map, no name: not looked up yet
+    std::vector<MailAccount> mail;                  // MAX_MAILBOXES at most
+    int mailMinutes = 30;                           // how often to look into them
+    bool mailPrimary = true;                        // Gmail: without promotions and the like
+    bool mailTitles = true;                         // who wrote and about what, not only how many
+    bool exposed = false;                           // the flash still has passwords from before 0.2.0
     bool caseButtons = false;                       // the last press was on one of them
     Options options;
     // Only Wi-Fi and the zone are needed: the clock runs without the rest.
     bool complete() const { return !ssid.isEmpty() && !zone.isEmpty(); }
     bool homeAssistant() const { return !server.isEmpty() && !token.isEmpty(); }
+    bool readsMail() const { return options.mail && !mail.empty(); }
 };
 
 Settings loadSettings();
-void saveSettings(const Settings &s);
+// The passwords and the token are encrypted, see vault.h. The first time this
+// writes a key into the chip. Returns what went wrong, or "".
+String saveSettings(const Settings &s);
+void hideExposed(Settings &s);                      // wipes the flash and saves again. Only with Wi-Fi off
 void savePlace(const Place &place);
 void saveCaseButtons(bool on);
 void eraseSettings();                               // wipes the flash they were in

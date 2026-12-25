@@ -2,8 +2,8 @@
 //
 // Every minute the board wakes up and moves the digits of the clock. Every ten
 // minutes it asks for fresh data and draws the whole screen. The rest of the
-// time it sleeps. The weather comes from the internet, the calendar, the printer
-// and mail from one sensor of Home Assistant. Both are optional.
+// time it sleeps. The weather and mail come from the internet, the calendar, the
+// printer and more mail from one sensor of Home Assistant. All are optional.
 //
 // The button of the board (GPIO21) does everything: a press shows the next page,
 // holding it for 3 s opens a menu. Three more for a case are optional: back,
@@ -14,17 +14,20 @@
 #include <HTTPClient.h>
 #include <WiFi.h>
 #include <WiFiClientSecure.h>
+#include <esp_core_dump.h>
 #include <esp_rom_sys.h>
 #include <esp_sleep.h>
 #include <esp_sntp.h>
 #include <soc/reset_reasons.h>
 
 #include "board.h"
+#include "mail.h"
 #include "progress.h"
 #include "schedule.h"
 #include "settings.h"
 #include "setup_portal.h"
 #include "updater.h"
+#include "vault.h"
 
 static constexpr char SENSOR[] = "sensor.desk_organizer";
 static constexpr uint32_t WIFI_TIMEOUT_MS = 15000;
@@ -36,6 +39,10 @@ RTC_DATA_ATTR static char data[MAX_DATA + 1];       // the last answer of Home A
 static constexpr Schedule FRESH_SCHEDULE;           // constexpr, or each wake-up would reset it
 static constexpr Weather NO_WEATHER;
 RTC_DATA_ATTR static Weather weather = NO_WEATHER;
+static constexpr Letters NO_LETTERS;
+RTC_DATA_ATTR static Letters letters = NO_LETTERS;
+RTC_DATA_ATTR static uint8_t mailFailures[MAX_MAILBOXES];       // in a row
+RTC_DATA_ATTR static char mailProblem[80];
 RTC_DATA_ATTR static char problem[100];             // the last fetch failed because of this
 RTC_DATA_ATTR static Screen::News news = Screen::NO_NEWS;       // until a button is pressed
 RTC_DATA_ATTR static char newsText[100];
@@ -232,6 +239,74 @@ static String downloadWeather() {
     return "";
 }
 
+static bool mailDue() {
+    const uint32_t now = Board::clock();
+    return !letters.at || letters.at > now || now + 60 - letters.at >= settings.mailMinutes * 60u;
+}
+
+static String readMailbox(int box, Letters &out) {
+    const MailAccount &m = settings.mail[box];
+    WiFiClientSecure tls;
+    tls.setCACertBundle(CERTIFICATES);
+    tls.setHandshakeTimeout(10);
+    if (!tls.connect(m.server.c_str(), 993, 5000)) return m.server + " does not answer";
+    MailLink link;
+    link.write = [&](const std::string &text) { return tls.write(reinterpret_cast<const uint8_t *>(text.data()), text.size()) == text.size(); };
+    link.read = [&](char *to, int size) {
+        for (uint32_t start = millis(); millis() - start < 10000; delay(5)) {
+            int waiting = tls.available();
+            if (waiting > 0) return tls.read(reinterpret_cast<uint8_t *>(to), min(waiting, size));
+            if (waiting < 0 || !tls.connected()) break;
+        }
+        return 0;
+    };
+    const bool gmail = m.server == "imap.gmail.com";
+    return readInbox(link, m.address.c_str(), m.password.c_str(), gmail && settings.mailPrimary, settings.mailTitles, box, out).c_str();
+}
+
+// `letters` in words that the screen understands.
+static void showMail() {
+    state.ownMail.clear();
+    state.letters.clear();
+    if (!settings.readsMail() || !letters.at) return;
+    for (size_t i = 0; i < settings.mail.size(); i++) state.ownMail.push_back({settings.mail[i].name.c_str(), letters.unread[i]});
+    for (int i = 0; i < letters.count; i++) {
+        const Letters::Letter &l = letters.letters[i];
+        if (l.box >= settings.mail.size()) continue;
+        Minutes at = (l.at + offsetAt(settings.zone.c_str(), l.at) * 60) / 60;
+        state.letters.push_back({at, l.from, l.subject, settings.mail[l.box].name.c_str()});
+    }
+}
+
+// A mailbox that does not answer once keeps what is known about it.
+static void downloadMail() {
+    static Letters fresh, before;                   // not on the stack, TLS needs that
+    String problems;
+    fresh = NO_LETTERS;
+    fresh.at = Board::clock();
+    for (size_t i = 0; i < settings.mail.size(); i++) {
+        before = fresh;
+        String error = readMailbox(i, fresh);
+        if (error.isEmpty()) {
+            mailFailures[i] = 0;
+            continue;
+        }
+        log_w("mailbox %d: %s", (int)i + 1, error.c_str());
+        fresh = before;
+        if (mailFailures[i] < 255) mailFailures[i]++;
+        if (error == WRONG_PASSWORD || mailFailures[i] > 1 || !letters.at) {
+            fresh.unread[i] = -1;
+            if (problems.isEmpty()) problems = settings.mail[i].name + ": " + error;
+            continue;
+        }
+        fresh.unread[i] = letters.unread[i];
+        for (int k = 0; k < letters.count; k++) if (letters.letters[k].box == i) fresh.add(letters.letters[k]);
+    }
+    strlcpy(mailProblem, problems.c_str(), sizeof(mailProblem));
+    letters = fresh;
+    showMail();
+}
+
 static void tell(Screen::News what, const String &text) {
     news = what;
     strlcpy(newsText, text.c_str(), sizeof(newsText));
@@ -269,6 +344,7 @@ static String fetch() {
         if (!now || now - clockSetAt > 24 * 3600) {
             if (!syncClock() && !now) error = "Cannot get the time from the internet";
         }
+        if (settings.readsMail() && Board::clock() && mailDue()) downloadMail();
         checkForUpdate();
     } else {
         error = wifiError();
@@ -283,9 +359,10 @@ static String fetch() {
     String brief = details < 0 ? error : error.substring(0, details);
     brief.replace("\n", ". ");
     strlcpy(problem, brief.c_str(), sizeof(problem));
-    // With nothing to ask for, only to set the clock.
-    int every = settings.homeAssistant() ? settings.options.refreshMinutes
-              : settings.weather.length() ? max(settings.options.refreshMinutes, WEATHER_MINUTES) : DAY;
+    int every = DAY;                                // with nothing to ask for, only to set the clock
+    if (settings.homeAssistant()) every = settings.options.refreshMinutes;
+    if (settings.weather.length()) every = min(every, max(settings.options.refreshMinutes, WEATHER_MINUTES));
+    if (settings.readsMail()) every = min(every, settings.mailMinutes);
     if (Board::clock() && error.isEmpty()) fetchedAt = localNow();
     if (Board::clock()) schedule.fetched(state, localNow(), error.isEmpty(), every);
     log_i("fetched at %d, next at %d, failures %d", localNow(), schedule.fetchAt, schedule.failures);
@@ -309,9 +386,10 @@ static Screen screen(Minutes now) {
     out.news = news;
     out.newsText = newsText;
     out.caseButtons = settings.caseButtons;
-    out.connected = settings.homeAssistant() || settings.weather.length();
+    out.connected = settings.homeAssistant() || settings.weather.length() || settings.readsMail();
     // One lost connection is not worth a word, unless there is no data at all.
     if (schedule.failures > 1 || (settings.homeAssistant() && !data[0])) out.problem = problem;
+    else if (settings.readsMail()) out.problem = mailProblem;
     return out;
 }
 
@@ -440,6 +518,7 @@ static void runMenu() {
                 schedule.fetchAt = localNow();
                 schedule.failures = 1;                      // so that another one is shown
                 weather.at = -1;
+                if (letters.at) letters.at = 1;             // long ago
                 updateCheckedAt = 0;
                 open = false;
                 break;
@@ -455,7 +534,8 @@ static void runMenu() {
             default: open = false;
         }
         if (open) {
-            saveSettings(settings);
+            String error = saveSettings(settings);
+            if (!error.isEmpty()) log_e("%s", error.c_str());
             applyOptions();
             paint(whole);
         }
@@ -594,7 +674,18 @@ void setup() {
     log_i("wake cause %d, reset reason %d", (int)cause, (int)esp_rom_get_reset_reason(0));
     Updater::begin();
     settings = loadSettings();
+    if (settings.exposed && cause == ESP_SLEEP_WAKEUP_TIMER && !Updater::onTrial() && !Board::batteryEmpty(volts)) {
+        // Not on trial: the version before could not read them any more. The key
+        // needs the radio and the wiping must not have it on, so one after the other.
+        if (!Vault::hasKey() && Vault::ready()) Board::sleep(1);
+        hideExposed(settings);
+        updateCheckedAt = 0;
+    }
+    // What is written to the flash after a crash may hold a password.
+    const esp_reset_reason_t reset = esp_reset_reason();
+    if (reset == ESP_RST_PANIC || reset == ESP_RST_INT_WDT || reset == ESP_RST_TASK_WDT) esp_core_dump_image_erase();
     applyOptions();
+    showMail();
     if (settings.weather.length()) state.weather = weather;
     state.place = settings.place.name;
     if (!Board::frame()) Board::sleep(3600);

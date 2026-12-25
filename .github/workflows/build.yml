@@ -19,7 +19,7 @@ jobs:
         run: |
           git clone --quiet --depth 1 --branch v7.4.3 https://github.com/bblanchon/ArduinoJson /tmp/json
           core="src/screen.cpp src/state.cpp src/weather.cpp src/fonts.cpp"
-          g++ -std=c++17 -O1 -g -fsanitize=address,undefined -I/tmp/json/src -o /tmp/test tools/test.cpp src/schedule.cpp src/version.cpp $core
+          g++ -std=c++17 -O1 -g -fsanitize=address,undefined -I/tmp/json/src -o /tmp/test tools/test.cpp src/schedule.cpp src/version.cpp src/mail.cpp $core
           /tmp/test
 
   firmware:

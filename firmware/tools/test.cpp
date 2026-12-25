@@ -2,6 +2,7 @@
 #include <stdio.h>
 #include <string.h>
 
+#include "../src/mail.h"
 #include "../src/schedule.h"
 #include "../src/version.h"
 
@@ -237,6 +238,79 @@ static void testWeather() {
     CHECK(forecastPath({"", 42.3584f, -71.0598f}, true).find("latitude=42.36&longitude=-71.06&") != std::string::npos);
 }
 
+// A mail server that answers with `script`, a few bytes at a time.
+static std::string inbox(const std::string &script, Letters &out, std::string *sent = nullptr, bool primary = false) {
+    size_t at = 0;
+    std::string heard;
+    MailLink link;
+    link.read = [&](char *to, int size) {
+        int n = std::min<size_t>({script.size() - at, (size_t)size, 5});
+        memcpy(to, script.data() + at, n);
+        at += n;
+        return n;
+    };
+    link.write = [&](const std::string &text) { heard += text; return true; };
+    std::string error = readInbox(link, "a@example.org", "p\"w\\", primary, true, 1, out);
+    if (sent) *sent = heard;
+    return error;
+}
+
+static void testMail() {
+    const std::string hello = "* OK hi\r\n", in = hello + "* CAPABILITY X\r\na1 OK in\r\n* 7 EXISTS\r\na2 OK read-only\r\n";
+    auto fetched = [](const char *date, const std::string &headers) {
+        return std::string("* 1 FETCH (UID 5 INTERNALDATE \"") + date + "\" BODY[HEADER.FIELDS (FROM SUBJECT)] {" + std::to_string(headers.size()) + "}\r\n" + headers + ")\r\n";
+    };
+    Letters l;
+    std::string sent;
+    CHECK(inbox(in + "* SEARCH 1 2 3 40 50 60\r\na3 OK\r\n" +
+                fetched("24-Dec-2026 09:00:00 -0500", "From: Bob <bob@example.org>\r\nSubject: a5 OK\r\n not the end\r\n\r\n") +
+                fetched("25-Dec-2026 00:30:00 +0100", "Subject: =?utf-8?B?0J/RgNC4?=\r\n =?utf-8?B?0LLQtdGC?=\r\nFrom: <x@example.org>\r\n\r\n") +
+                "a4 OK\r\n* BYE\r\na5 OK\r\n", l, &sent, true).empty());
+    CHECK(l.unread[1] == 6 && l.count == 2 && !strcmp(l.letters[0].subject, "Привет") && !strcmp(l.letters[0].from, "x@example.org"));
+    CHECK(!strcmp(l.letters[1].from, "Bob") && !strcmp(l.letters[1].subject, "a5 OK not the end") && l.letters[1].box == 1);
+    CHECK(l.letters[1].at == 1798120800 && l.letters[0].at == l.letters[1].at + 34200);
+    CHECK(sent.find("LOGIN \"a@example.org\" \"p\\\"w\\\\\"") != std::string::npos && sent.find("X-GM-RAW") != std::string::npos);
+    CHECK(sent.find("UID FETCH 2,3,40,50,60 (") != std::string::npos && sent.find("BODY.PEEK") != std::string::npos);
+
+    // Nothing unread, refusals, a broken line and nonsense.
+    Letters none;
+    CHECK(inbox(in + "* SEARCH\r\na3 OK\r\n", none).empty() && none.unread[1] == 0 && !none.count);
+    CHECK(inbox(hello + "a1 NO [AUTHENTICATIONFAILED] a@example.org\r\n", none) == WRONG_PASSWORD);
+    CHECK(!inbox("", none).empty() && !inbox("* BYE busy\r\n", none).empty() && !inbox(in, none).empty());
+    CHECK(!inbox(in + "* SEARCH 1\r\na3 OK\r\n* 1 FETCH (X {4000000000}\r\nabc", none).empty());
+    CHECK(!inbox(std::string(100000, 'x'), none).empty() && !none.count);
+
+    // Only the newest stay, in order.
+    for (uint32_t i = 0; i < 20; i++) {
+        Letters::Letter letter{};
+        letter.at = i * 7 % 20;
+        none.add(letter);
+    }
+    CHECK(none.count == Letters::COUNT);
+    for (int i = 0; i < none.count; i++) CHECK(none.letters[i].at == 19u - i);
+
+    CHECK(decodeHeader(" plain  text ") == "plain text" && decodeHeader("=?utf-8?Q?a_=3D=?= b") == "a == b" && decodeHeader("=?x") == "=?x");
+    CHECK(decodeHeader("=?koi8-r?B?8NLJ18XU?=") == "Привет" && decodeHeader("=?windows-1251?Q?=CF=F0=E8=E2=E5=F2?=") == "Привет");
+    CHECK(decodeHeader("=?utf-8?Q?=D0?= =?utf-8?Q?=9F?=") == "П" && decodeHeader("=?iso-8859-1?q?caf=E9?=") == "café");
+    CHECK(mailServer("A@GMail.com") == "imap.gmail.com" && mailServer("a@example.org").empty() && mailServer("a").empty());
+    CHECK(mailRefuses("a@gmail.com").empty() && !mailRefuses("a@outlook.com").empty() && !mailRefuses("a@proton.me").empty() && !mailRefuses("gmail.com").empty());
+
+    // On the screen, next to mailboxes of Home Assistant.
+    State s;
+    Minutes now = at("2026-12-22T14:20");
+    CHECK(!Screen(frame, s, now).has(PAGE_MAIL));
+    s.ownMail = {{"own", 3}, {"silent", -1}};
+    for (int i = 0; i < 9; i++) s.letters.push_back({now - i * 700, std::string(i * 6, 'W'), std::string(i * 15, 'W'), std::string(i * 3, 'M')});
+    CHECK(parseState(DATA, s) && s.ownMail.size() == 2 && s.letters.size() == 9 && s.mail.size() == 1);
+    for (int mix = 0; mix < 4; mix++) {
+        s.options.russian = mix & 1;
+        s.options.hours12 = mix & 2;
+        CHECK(Screen(frame, s, now).has(PAGE_MAIL));
+        Screen(frame, s, now).draw(PAGE_MAIL);
+        Screen(frame, s, now).draw(PAGE_MAIN);
+    }
+}
+
 static void testMenu() {
     State s;
     Screen::Menu menu;
@@ -296,6 +370,7 @@ int main() {
     testSpools();
     testClock();
     testWeather();
+    testMail();
     testMenu();
     testVersions();
     testZone();

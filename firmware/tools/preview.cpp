@@ -1,6 +1,7 @@
 // Draws a page on a computer, with the same code as the board:
-//   preview state.json out.pgm [main|calendar|printer|weather|claude|menu|install] [now] [battery] [alone | problem] [ru] [12h] [dark] [case]
+//   preview state.json out.pgm [main|calendar|printer|mail|weather|claude|menu|install] [now] [battery] [alone | problem] [ru] [12h] [dark] [case]
 //   If state.json has "weather", that is an answer of Open-Meteo.
+//   "own_mail" and "letters" are what the board has read itself.
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
@@ -27,7 +28,7 @@ int main(int argc, char **argv) {
     }
     if (!parseState(json.str().c_str(), state)) return fprintf(stderr, "%s: bad state\n", argv[1]), 1;
 
-    const char *names[] = {"main", "calendar", "printer", "weather", "claude"};
+    const char *names[] = {"main", "calendar", "printer", "mail", "weather", "claude"};
     int page = 0;
     for (int i = 0; argc > 3 && i < PAGE_COUNT; i++) {
         if (!strcmp(argv[3], names[i])) page = i;
@@ -40,6 +41,10 @@ int main(int argc, char **argv) {
         serializeJson(doc["weather"], weather);
         if (!parseForecast(weather.c_str(), now, state.weather)) return fprintf(stderr, "%s: bad weather\n", argv[1]), 1;
         state.place = doc["place"] | "";
+    }
+    for (JsonObject m : doc["own_mail"].as<JsonArray>()) state.ownMail.push_back({m["name"] | "", m["unread"] | -1});
+    for (JsonObject m : doc["letters"].as<JsonArray>()) {
+        state.letters.push_back({parseTime(m["at"]), m["from"] | "", m["subject"] | "", m["mailbox"] | ""});
     }
     static uint8_t frame[FRAME_BYTES];
     Screen screen(frame, state, now);

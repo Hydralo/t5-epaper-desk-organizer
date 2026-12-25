@@ -1,5 +1,6 @@
 #include "setup_portal.h"
 
+#include <ArduinoJson.h>
 #include <DNSServer.h>
 #include <WebServer.h>
 #include <WiFi.h>
@@ -15,12 +16,37 @@
 static constexpr char NETWORK[] = "Desk-Organizer";
 static constexpr uint32_t TIMEOUT_MS = 10 * 60 * 1000;
 static constexpr int REFRESH_CHOICES[] = {5, 10, 15, 30, 60};        // minutes
+static constexpr int MAIL_CHOICES[] = {10, 15, 30, 60, 120};
 
 static String escape(String s) {
     s.replace("&", "&amp;");
     s.replace("<", "&lt;");
     s.replace("\"", "&quot;");
     return s;
+}
+
+template <size_t N>
+static String minuteOptions(const int (&choices)[N], int chosen) {
+    String options;
+    for (int minutes : choices) options += "<option value=" + String(minutes) + (minutes == chosen ? " selected>" : ">") + minutes + " minutes";
+    return options;
+}
+
+// For the script on the page. Without the passwords.
+static String mailboxes(const Settings &s) {
+    JsonDocument doc;
+    JsonArray list = doc.to<JsonArray>();
+    for (const MailAccount &m : s.mail) {
+        JsonObject o = list.add<JsonObject>();
+        o["name"] = m.name;
+        o["address"] = m.address;
+        o["server"] = m.server;
+        o["saved"] = !m.password.isEmpty();
+    }
+    String out;
+    serializeJson(doc, out);
+    out.replace("<", "\\u003c");                    // or it could end the script
+    return out;
 }
 
 static String clockValue(int minutes) {
@@ -66,12 +92,14 @@ static String value(const String &name, const Settings &s, const String &network
     }
     if (name == "address") return WiFi.softAPIP().toString();
     if (name == "refresh") {
-        String options;
-        for (int minutes : REFRESH_CHOICES) {
-            options += "<option value=" + String(minutes) + selected(minutes == o.refreshMinutes) + ">" + minutes + " minutes";
-        }
-        return options;
+        return minuteOptions(REFRESH_CHOICES, o.refreshMinutes);
     }
+    if (name == "mail_every") return minuteOptions(MAIL_CHOICES, s.mailMinutes);
+    if (name == "mail_titles") return checked(s.mailTitles);
+    if (name == "mail_primary") return checked(s.mailPrimary);
+    if (name == "mail_max") return String(MAX_MAILBOXES);
+    if (name == "mail_domains") return mailDomains();
+    if (name == "mailboxes") return mailboxes(s);
     log_e("no value for %s", name.c_str());
     return "";
 }
@@ -97,8 +125,46 @@ static String note(const String &text) {
            "max-width:420px;margin:24px auto;padding:0 20px}button{font:inherit;padding:12px 20px}</style>" + text;
 }
 
-// Reads the form. What was left empty comes from `current`; returns what is wrong.
-static String readForm(WebServer &web, const Settings &current, Settings &s) {
+// The mailboxes of the form, `known` are the earlier ones. Returns what is wrong.
+static String readMailboxes(WebServer &web, const std::vector<const Settings *> &known, Settings &s) {
+    String error;
+    for (int i = 0; i < MAX_MAILBOXES && web.hasArg("address" + String(i)); i++) {
+        const String n(i);
+        MailAccount m;
+        m.address = web.arg("address" + n);
+        m.password = web.arg("secret" + n);
+        m.name = web.arg("label" + n);
+        m.server = web.arg("imap" + n);
+        for (String *text : {&m.address, &m.name, &m.server}) text->trim();
+        m.password.replace(" ", "");                // Google shows them in groups of four
+        m.address.toLowerCase();
+        m.server.toLowerCase();
+        std::string server = mailServer(m.address.c_str());
+        if (!server.empty()) m.server = server.c_str();
+        if (m.name.isEmpty()) m.name = m.address.substring(0, m.address.indexOf('@'));
+        // Only for the same server: another one must not get the saved password.
+        for (const Settings *k : known) {
+            for (const MailAccount &old : k->mail) {
+                if (m.password.isEmpty() && old.address == m.address && old.server == m.server) m.password = old.password;
+            }
+        }
+        String wrong = mailRefuses(m.address.c_str()).c_str();
+        if (wrong.isEmpty() && m.server.isEmpty()) wrong = "Enter the mail server";
+        if (wrong.isEmpty() && m.password.isEmpty()) wrong = "Enter the app password";
+        if (error.isEmpty() && !wrong.isEmpty()) error = m.address + ": " + wrong;
+        s.mail.push_back(m);
+    }
+    s.mailTitles = web.hasArg("mail_titles");
+    s.mailPrimary = web.hasArg("mail_primary");
+    for (int minutes : MAIL_CHOICES) {
+        if (web.arg("mail_every").toInt() == minutes) s.mailMinutes = minutes;
+    }
+    return error;
+}
+
+// Reads the form. What was left empty comes from the last try, `draft`, or from
+// what is saved, `current`. Returns what is wrong.
+static String readForm(WebServer &web, const Settings &current, const Settings &draft, Settings &s) {
     s.ssid = web.arg("ssid");
     s.password = web.arg("password");
     s.server = web.arg("server");
@@ -114,9 +180,12 @@ static String readForm(WebServer &web, const Settings &current, Settings &s) {
     s.token.trim();
     s.server.toLowerCase();
     while (s.server.endsWith("/")) s.server.remove(s.server.length() - 1);
-    if (s.password.isEmpty() && s.ssid == current.ssid) s.password = current.password;
-    // Only for the same address: another one must not get the saved token.
-    if (s.token.isEmpty() && s.server == current.server) s.token = current.token;
+    for (const Settings *known : {&draft, &current}) {
+        if (s.password.isEmpty() && s.ssid == known->ssid) s.password = known->password;
+        // Only for the same address: another one must not get the saved token.
+        if (s.token.isEmpty() && s.server == known->server) s.token = known->token;
+    }
+    const String mailError = readMailboxes(web, {&draft, &current}, s);
 
     Options &o = s.options;
     o.russian = web.arg("lang") == "ru";
@@ -144,7 +213,7 @@ static String readForm(WebServer &web, const Settings &current, Settings &s) {
     if (s.token.isEmpty() && !s.server.isEmpty() && !current.token.isEmpty()) {
         return "The address is new: enter the token again, or clear the address to go without Home Assistant";
     }
-    return "";
+    return mailError;
 }
 
 // The board changes over only after the whole file has been checked.
@@ -215,14 +284,16 @@ void runSetupPortal(const Settings &current) {
     dns.start(53, "*", ip);                         // phones open the page by themselves
     WebServer web(80);
     bool done = false;
+    Settings draft = current;
     web.on("/save", HTTP_POST, [&] {
         Settings s;
-        String error = readForm(web, current, s);
+        String error = readForm(web, current, draft, s);
+        if (error.isEmpty()) error = saveSettings(s);
         if (!error.isEmpty()) {
+            draft = s;
             web.send(400, "text/html", page(s, networks, error));
             return;
         }
-        saveSettings(s);
         web.send(200, "text/html", note("<p>Saved. Watch the screen: it shows the picture or what went wrong."));
         done = true;
     });
@@ -230,7 +301,7 @@ void runSetupPortal(const Settings &current) {
     web.on("/update", HTTP_POST, [&] {
         if (!updateError.isEmpty()) {
             showSetup(password, "http://" + ip.toString());
-            web.send(400, "text/html", page(current, networks, "Not updated. " + updateError));
+            web.send(400, "text/html", page(draft, networks, "Not updated. " + updateError));
             return;
         }
         web.send(200, "text/html", note("<p><b>Sent.</b> The board restarts and tries the new version. Watch the screen: it says how it went."));
@@ -248,14 +319,14 @@ void runSetupPortal(const Settings &current) {
     bool erase = false;
     web.on("/erase", HTTP_POST, [&] {
         if (!web.hasArg("sure")) {
-            web.send(200, "text/html", note("<p><b>Erase the Wi-Fi password, the token and all settings?</b><p>The board will open this setup again."
+            web.send(200, "text/html", note("<p><b>Erase all passwords and settings?</b><p>The board will open this setup again."
                                             "<form method=post action=/erase><button name=sure value=1>Erase</button></form><p><a href=/>Cancel</a>"));
             return;
         }
         web.send(200, "text/html", note("<p>Erased."));
         done = erase = true;
     });
-    web.onNotFound([&] { web.send(200, "text/html", page(current, networks, "")); });
+    web.onNotFound([&] { web.send(200, "text/html", page(draft, networks, "")); });
     web.begin();
 
     Updater::confirm();                             // whoever sees this page can install another version

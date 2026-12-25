@@ -1,16 +1,62 @@
 #include "settings.h"
 
+#include <ArduinoJson.h>
 #include <Preferences.h>
 #include <nvs_flash.h>
+
+#include "vault.h"
+
+static String pack(const Settings &s) {
+    JsonDocument doc;
+    doc["password"] = s.password;
+    doc["token"] = s.token;
+    for (const MailAccount &m : s.mail) {
+        JsonObject o = doc["mail"].add<JsonObject>();
+        o["name"] = m.name;
+        o["address"] = m.address;
+        o["password"] = m.password;
+        o["server"] = m.server;
+    }
+    String out;
+    serializeJson(doc, out);
+    return out;
+}
+
+static void unpack(const String &json, Settings &s) {
+    JsonDocument doc;
+    if (deserializeJson(doc, json)) return;
+    s.password = doc["password"] | "";
+    s.token = doc["token"] | "";
+    for (JsonObject o : doc["mail"].as<JsonArray>()) {
+        MailAccount m;
+        m.name = o["name"] | "";
+        m.address = o["address"] | "";
+        m.password = o["password"] | "";
+        m.server = o["server"] | "";
+        s.mail.push_back(m);
+    }
+}
 
 Settings loadSettings() {
     Settings s;
     Preferences p;
     if (p.begin("organizer", true)) {
         s.ssid = p.getString("ssid");
-        s.password = p.getString("password");
         s.server = p.getString("server");
-        s.token = p.getString("token");
+        std::vector<uint8_t> sealed(p.getBytesLength("secrets"));
+        if (!sealed.empty()) {
+            p.getBytes("secrets", sealed.data(), sealed.size());
+            String json = Vault::open(sealed);
+            if (json.isEmpty()) log_e("the passwords cannot be decrypted");
+            unpack(json, s);
+        } else {                                    // from before 0.2.0, or without a key in the chip
+            s.password = p.getString("password");
+            s.token = p.getString("token");
+        }
+        s.exposed = p.isKey("password") || p.isKey("token");
+        s.mailMinutes = p.getInt("mail_every", s.mailMinutes);
+        s.mailPrimary = p.getBool("mail_primary", s.mailPrimary);
+        s.mailTitles = p.getBool("mail_titles", s.mailTitles);
         s.zone = p.getString("zone");
         s.city = p.getString("city");
         s.weather = p.getString("weather");
@@ -58,13 +104,26 @@ void saveCaseButtons(bool on) {
     p.end();
 }
 
-void saveSettings(const Settings &s) {
+String saveSettings(const Settings &s) {
+    String error;
     Preferences p;
     p.begin("organizer", false);
+    std::vector<uint8_t> sealed = Vault::seal(pack(s));
+    if (!sealed.empty()) {
+        // Old open ones stay until hideExposed(): removing them here would not wipe them.
+        if (p.putBytes("secrets", sealed.data(), sealed.size()) != sealed.size()) error = "No room for the passwords";
+    } else if (!s.mail.empty()) {
+        error = "This chip cannot encrypt, so it does not keep mail passwords. Remove the mailboxes";
+    } else {
+        p.remove("secrets");
+        p.putString("password", s.password);
+        p.putString("token", s.token);
+    }
     p.putString("ssid", s.ssid);
-    p.putString("password", s.password);
     p.putString("server", s.server);
-    p.putString("token", s.token);
+    p.putInt("mail_every", s.mailMinutes);
+    p.putBool("mail_primary", s.mailPrimary);
+    p.putBool("mail_titles", s.mailTitles);
     p.putString("zone", s.zone);
     p.putString("city", s.city);
     p.putString("weather", s.weather);
@@ -83,6 +142,17 @@ void saveSettings(const Settings &s) {
     p.putBool("printer", o.printer);
     p.putBool("mail", o.mail);
     p.end();
+    return error;
+}
+
+void hideExposed(Settings &s) {
+    if (!Vault::hasKey()) return;
+    eraseSettings();
+    nvs_flash_init();
+    s.exposed = false;
+    String error = saveSettings(s);
+    if (!error.isEmpty()) log_e("%s", error.c_str());
+    else log_i("the passwords are encrypted now");
 }
 
 // Removing the keys would only mark them as deleted: the password and the token

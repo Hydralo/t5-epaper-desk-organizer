@@ -20,6 +20,7 @@ enum { TODAY, TOMORROW, ALL_DAY, MORE, PRINTER, PREPARING, PAUSED, FAILED, FINIS
        MENU, VERSION_NOW, INSTALL_NOW, GET_DATA, UPDATED_AT, ONE_MOMENT, SETTINGS, ON_PHONE, COLORS, LIGHT_COLORS, DARK_COLORS,
        NIGHT_PAUSE, OFF, ON, SCREEN_LANGUAGE, THIS_LANGUAGE, UPSIDE_DOWN, GO_BACK, PRESS, HOLD,
        INSTALLING, KEEP_CABLE, CHECKING,
+       UNREAD, NO_SUBJECT,
        CASE_ADD_SOURCES, CASE_INSTALL_IT, CASE_HIDE, CHOOSE };
 
 static const char *const EN[] = {
@@ -35,6 +36,7 @@ static const char *const EN[] = {
     "Colors", "black on white", "white on black", "No updates at night", "off", "on", "Language", "English", "Upside down", "Back",
     "Press: next", "Hold: choose",
     "Installing %s", "Leave the cable in if there is one. The board restarts by itself.", "Checking every single byte",
+    "%d unread", "No subject",
     "add more in the settings", "is out, install it from the menu", "middle button hides this", "choose"};
 
 static const char *const RU[] = {
@@ -50,6 +52,7 @@ static const char *const RU[] = {
     "Цвета", "чёрным по белому", "белым по чёрному", "Ночью не обновлять", "выкл", "вкл", "Язык", "Русский", "Вверх ногами", "Назад",
     "Нажать: дальше", "Держать: выбрать",
     "Установка %s", "Кабель, если он подключён, не вынимай. Плата перезапустится сама.", "Проверяю каждый байт",
+    "непрочитанных: %d", "Без темы",
     "добавь ещё в настройках", "вышла, установи её из меню", "средняя кнопка скроет", "выбрать"};
 
 // Something to read while an update runs. Not to be taken seriously.
@@ -454,7 +457,7 @@ int Screen::mail(int y, int bottom, Span c) {
     if (!rows) {
         int sum = 0;
         bool silent = false;
-        for (const Mailbox &m : s.mail) (m.unread < 0 ? silent = true : sum += m.unread);
+        for (const Mailbox &m : mailboxes()) (m.unread < 0 ? silent = true : sum += m.unread);
         text(c.x1, y + 40, sum ? format("%d", sum) : silent ? "–" : "0", bold26, BLACK, true);
     }
     for (int i = 0; i < rows; i++) {
@@ -464,12 +467,38 @@ int Screen::mail(int y, int bottom, Span c) {
     return y + 50 + step * rows;
 }
 
+std::vector<Mailbox> Screen::mailboxes() const {
+    std::vector<Mailbox> all = s.ownMail;
+    all.insert(all.end(), s.mail.begin(), s.mail.end());
+    return all;
+}
+
 std::vector<Screen::Mail> Screen::newMail() const {
     std::vector<Mail> out;
-    for (const Mailbox &m : s.mail) {
+    for (const Mailbox &m : mailboxes()) {
         if (m.unread) out.push_back({m.name, m.unread < 0 ? "–" : m.unread < 1000 ? format("%d", m.unread) : "999+"});
     }
     return out;
+}
+
+// Who wrote and about what. Only the mailboxes that the board reads itself.
+void Screen::mailPage() {
+    int sum = 0;
+    for (const Mailbox &m : mailboxes()) sum += std::max(m.unread, 0);
+    title(ICON_MAIL, t(MAIL), format(t(UNREAD), sum));
+    const int x = M + (s.options.hours12 ? 124 : 90);
+    int y = 148;
+    for (const Letter &letter : s.letters) {
+        if (y > 460) break;
+        // The time for today, then the weekday, then the date.
+        const Minutes age = now / DAY - letter.at / DAY;
+        text(M, y, age < 1 ? clockText(letter.at) : age < 7 ? shortWeekday(letter.at) : format("%d.%02d", dateOf(letter.at).day, dateOf(letter.at).month), medium26, GRAY);
+        int w = text(W - M, y, letter.mailbox, medium24, GRAY, true, 260);
+        text(x, y, letter.from, bold26, BLACK, false, W - M - x - w - 24);
+        const bool empty = letter.subject.empty();
+        text(x, y + 30, empty ? t(NO_SUBJECT) : letter.subject, medium26, empty ? GRAY : BLACK, false, W - M - x);
+        y += 76;
+    }
 }
 
 // --- weather -----------------------------------------------------------------
@@ -612,6 +641,7 @@ bool Screen::has(Page page) const {
     switch (page) {
         case PAGE_CALENDAR: return !eventsOn(now).empty() || !eventsOn(now + DAY).empty();
         case PAGE_PRINTER: return s.printer.status != Printer::NONE || !s.printer.ams.empty();
+        case PAGE_MAIL: return !s.letters.empty();
         case PAGE_WEATHER: return s.weather.known(now);
         case PAGE_CLAUDE: return s.hasLimits || s.waiting;
         default: return page == PAGE_MAIN;
@@ -625,6 +655,7 @@ Clock Screen::draw(Page page) {
     switch (page) {
         case PAGE_CALENDAR: return calendarPage(), none;
         case PAGE_PRINTER: return printerPage(), none;
+        case PAGE_MAIL: return mailPage(), none;
         case PAGE_WEATHER: return weatherPage(), none;
         case PAGE_CLAUDE: return claudePage(), none;
         default: return mainPage();

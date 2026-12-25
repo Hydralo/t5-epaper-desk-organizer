@@ -26,8 +26,8 @@ No server, no cloud account. The board gets its data and draws everything itself
 - **Weather** now, for the next hours and days, for any city. It comes straight from [Open-Meteo](https://open-meteo.com), without a key or an account.
 - **Calendar** for today and tomorrow, with the current event highlighted. Any calendar in Home Assistant works, such as iCloud or Google.
 - **3D printer**: progress and finish time of a Bambu Lab print, temperatures, and every AMS with the filament left on each spool.
-- **Mail**: how many unread messages wait in each mailbox.
-- **Works alone.** Clock and weather need only Wi-Fi. Home Assistant is optional and adds the calendar, the printer and mail.
+- **Mail**: how many unread messages wait in each mailbox, who wrote and about what. Up to five mailboxes, read directly over IMAP.
+- **Works alone.** Clock, weather and mail need only Wi-Fi. Home Assistant is optional and adds the calendar, the printer and more mailboxes.
 - **Only what matters.** Blocks with nothing to show disappear, and the rest takes their place.
 - **Setup from a phone.** Scan the QR code on the screen; there is no app to install and no file to edit on the board.
 - **Sleeps between updates**, and Wi-Fi rests at night while the clock goes on.
@@ -39,9 +39,8 @@ No server, no cloud account. The board gets its data and draws everything itself
 | Without Home Assistant: clock and forecast | Weather page |
 | ![Printer page with four spools](docs/screens/page_printer.png) | ![Calendar page](docs/screens/page_calendar.png) |
 | Printer page with the spools in the AMS | Calendar page |
-
-| ![Main page, white on black](docs/screens/dark.png) | ![Menu of the board](docs/screens/menu.png) |
-| White on black | Menu of the board |
+| ![Mail page with five messages](docs/screens/page_mail.png) | ![Main page, white on black](docs/screens/dark.png) |
+| Mail page | White on black |
 
 <sub>These pictures are drawn on a computer by the same code that runs on the board.</sub>
 
@@ -64,10 +63,29 @@ The button in use is the third one on the board, next to RST and BOOT. [Three mo
 
 <img src="docs/screens/setup.png" alt="The setup screen with a QR code, the name of the network and its password" width="480">
 
-That is all it needs. For the calendar, the printer and mail, connect [Home Assistant](#home-assistant).
+That is all it needs. [Mail](#mail) is added on the same page. For the calendar and the printer, connect [Home Assistant](#home-assistant).
 
 > [!TIP]
 > The USB port disappears while the board sleeps. Press RST and it is back for a minute. If Upload still fails, hold BOOT, press RST, release BOOT and try again.
+
+## Mail
+
+Optional. Make an app password for each mailbox first, because the settings page has no internet:
+
+| Mailbox | What you need |
+|---|---|
+| Gmail | an [app password](https://support.google.com/accounts/answer/185833), after turning on 2-Step Verification |
+| iCloud | an [app-specific password](https://support.apple.com/102654) |
+| Another one with IMAP, such as Fastmail or GMX | usually an app password from its security settings, for some also the name of the mail server |
+| Outlook.com, Hotmail | not possible: Microsoft has [stopped accepting passwords](https://support.microsoft.com/office/c5d65390-9676-4763-b41f-d7986499a90d). Try Home Assistant. |
+| Proton Mail | only with [Proton Bridge](https://proton.me/mail/bridge), which needs a paid plan and a computer, so not directly |
+
+Then hold the button, choose **Settings**, scan the QR code and press **Add a mailbox**. The address is enough for the board to know the server of the common services.
+
+The board only looks: messages stay unread. If others can see your desk, switch off "Show senders and subjects", and only the numbers remain. For Gmail it leaves out promotions and social mail unless you say otherwise.
+
+> [!IMPORTANT]
+> An app password opens the whole mailbox, not only the subjects. Read [how it is stored](#security). You can revoke it at any time where you made it.
 
 ## Home Assistant
 
@@ -91,7 +109,7 @@ Then add the sources you want. The board finds them by itself:
 |---|---|
 | Calendar | Any calendar integration, for example [CalDAV](https://www.home-assistant.io/integrations/caldav/) for iCloud |
 | Printer | [ha-bambulab](https://github.com/greghesp/ha-bambulab), with its default English entity IDs |
-| Mail | [IMAP](https://www.home-assistant.io/integrations/imap/), once for each mailbox. Gmail needs an app password. The name of the device in Home Assistant is the name on the screen, so make it short. |
+| Mail, instead of [directly](#mail) | [IMAP](https://www.home-assistant.io/integrations/imap/), once for each mailbox. Gmail needs an app password. The name of the device in Home Assistant is the name on the screen, so make it short. |
 
 <details>
 <summary><b>What the printer page shows</b></summary>
@@ -104,11 +122,11 @@ Every AMS that ha-bambulab reports, of any kind and number, with humidity and th
 
 Hold the button for 3 seconds to open the menu. There a press goes to the next line and holding the button for a second chooses it: install a new version, fetch fresh data, switch the colors, the language and the pause at night, or turn the picture upside down.
 
-What needs typing is on a page for a phone or a computer: Wi-Fi, the city, Home Assistant. Choose **Settings** in the menu and scan the QR code.
+What needs typing is on a page for a phone or a computer: Wi-Fi, the city, mailboxes, Home Assistant. Choose **Settings** in the menu and scan the QR code.
 
-<img src="docs/settings.png" alt="The settings page on a phone: Wi-Fi, weather, Home Assistant, time, updates, screen and firmware update" width="800">
+<img src="docs/settings.png" alt="The settings page on a phone: Wi-Fi, weather, mail, Home Assistant, time, updates, screen and firmware update" width="800">
 
-A short press turns the page: main, calendar, printer, weather. The main page returns after 3 minutes. If there is only one page, a press fetches fresh data.
+A short press turns the page: main, calendar, printer, mail, weather. The main page returns after 3 minutes. If there is only one page, a press fetches fresh data.
 
 **Update.** Once a day the board looks for a new version among the [releases](https://github.com/Hydralo/t5-epaper-desk-organizer/releases) and says so on the screen once. It never installs anything by itself: choose **Install** in the menu or on the settings page. You can also choose a `firmware.bin` there. The window that a phone opens by itself after joining the Wi-Fi cannot choose files: open http://192.168.4.1 in a browser, on the phone or on a computer. The settings stay, and the screen shows how far it is.
 
@@ -116,7 +134,7 @@ A new version is on trial until it has joined your Wi-Fi and drawn the screen. I
 
 <img src="docs/screens/install.png" alt="An update at 70 percent, with the remark: Reticulating splines" width="480">
 
-**Erase everything** wipes the Wi-Fi password, the token and the settings from the board. Do it before giving the board away.
+**Erase everything** wipes all passwords, the token and the settings from the board. Do it before giving the board away.
 
 ### Buttons for a case
 
@@ -137,12 +155,13 @@ The button on the board is enough. Three more are optional: connect each between
 flowchart LR
     C[Calendars] --> HA
     P[Bambu Lab printer] --> HA
-    M[Mailboxes] --> HA
+    N[More mailboxes] --> HA
     HA["Home Assistant, optional<br>sensor.desk_organizer"] -- "every 10 minutes" --> B["T5 board<br>draws the screen"]
     O[Open-Meteo] -- "every 30 minutes" --> B
+    M[Mailboxes] -- "every 30 minutes" --> B
 ```
 
-The board wakes up once a minute to move the digits of the clock, with the time from the clock chip and Wi-Fi off. Every 10 minutes it reads one sensor from Home Assistant, every 30 minutes it asks for the forecast, and it draws the whole screen. The rest of the time it sleeps.
+The board wakes up once a minute to move the digits of the clock, with the time from the clock chip and Wi-Fi off. Every 10 minutes it reads one sensor from Home Assistant, every 30 minutes it asks for the forecast and looks for mail, and it draws the whole screen. The rest of the time it sleeps.
 
 A black bar at the bottom says when something needs attention: the battery is low, Home Assistant does not answer, or one of the sources fails.
 
@@ -150,7 +169,11 @@ A black bar at the bottom says when something needs attention: the battery is lo
 
 - The forecast is fetched over HTTPS. Open-Meteo gets the coordinates of the city, not of your home.
 - The board talks plain HTTP to Home Assistant, so keep it in your home network.
-- The Wi-Fi password and the token are stored on the board unencrypted. That is why the token should belong to a user without administrator rights.
+- Mail is read over TLS. The passwords go only to your mail server.
+- The Wi-Fi password, the token and the mail passwords are stored encrypted (AES-256-GCM). The key is derived from one inside the chip that software can use but not read, so a copy of the flash is worth nothing.
+- **That key is permanent.** The first time you save the settings, or after an update from a version before 0.2.0, the firmware writes a random key into one of the six key slots of the ESP32-S3. This happens once and cannot be undone. If a suitable key is there already, it is used and nothing is written, and at least three slots always stay free. The board can still be flashed with any firmware, over USB as before.
+- Encryption does not protect against someone who takes the board and puts their own program on it: that program can use the key as well. If the board gets lost, revoke the app passwords and the token.
+- The token should belong to a user without administrator rights.
 - Updates come over HTTPS from the releases of this repository. They are not signed separately.
 - The settings page is reachable only through the board's own network, and its password is new each time and visible only on the screen.
 
@@ -168,7 +191,7 @@ c++ -std=c++17 -I$JSON -o preview tools/preview.cpp $CORE
 ./preview tools/states/desk.json desk.pgm main
 
 # run the tests
-c++ -std=c++17 -I$JSON -o test tools/test.cpp src/schedule.cpp src/version.cpp $CORE && ./test
+c++ -std=c++17 -I$JSON -o test tools/test.cpp src/schedule.cpp src/version.cpp src/mail.cpp $CORE && ./test
 ```
 
 | Path | What is there |
@@ -176,6 +199,8 @@ c++ -std=c++17 -I$JSON -o test tools/test.cpp src/schedule.cpp src/version.cpp $
 | `firmware/src/screen.cpp` | everything that is drawn |
 | `firmware/src/icons.h` | the icons, as text |
 | `firmware/src/weather.cpp` | the forecast of Open-Meteo |
+| `firmware/src/mail.cpp` | reads mailboxes over IMAP |
+| `firmware/src/vault.cpp` | encrypts the passwords |
 | `firmware/src/schedule.cpp` | when to fetch and what to redraw |
 | `firmware/src/board.cpp` | everything specific to the LilyGO board |
 | `firmware/src/updater.cpp` | new versions and the way back |
@@ -190,7 +215,8 @@ New blocks and pages follow the [design rules](docs/design.md), so that everythi
 - [x] Clock, weather, calendar, printer, mail
 - [x] Settings page, updates from GitHub with a way back
 - [ ] Battery life has not been measured yet
-- [ ] Mail, printer and calendar straight from the source, without Home Assistant
+- [x] Mail straight from the mailboxes
+- [ ] Printer and calendar straight from the source, without Home Assistant
 - [ ] Claude usage limits: the screen is ready, the source in Home Assistant is not
 - [ ] Printed enclosure
 - [ ] Installation from the browser, without VS Code
