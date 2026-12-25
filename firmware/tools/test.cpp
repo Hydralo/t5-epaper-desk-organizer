@@ -178,6 +178,14 @@ static void testSchedule() {
     p.fetchDue(now);
     CHECK(p.page == PAGE_MAIN && p.toDraw(today, now) == Schedule::ALL);
 
+    // A press hides news only if it is what the bar shows.
+    Screen bar(frame, today, now);
+    CHECK(!bar.showsNews());
+    bar.news = Screen::UPDATED;
+    CHECK(bar.showsNews());
+    bar.battery = 10;
+    CHECK(!bar.showsNews());
+
     // Nothing but the clock: a press asks for fresh data.
     State empty;
     Schedule q;

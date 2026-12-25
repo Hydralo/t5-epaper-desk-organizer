@@ -349,6 +349,11 @@ static String fetch() {
     } else {
         error = wifiError();
     }
+    // It has been read by now, or nobody is there to read it.
+    if (error.isEmpty() && news == Screen::UPDATED) {
+        news = Screen::NO_NEWS;
+        schedule.drawnAt = NEVER;
+    }
     // The radio is the biggest consumer: off before the slow screen update.
     WiFi.disconnect(true);
     WiFi.mode(WIFI_OFF);
@@ -562,16 +567,20 @@ static void turnPage(int step) {
     update();
 }
 
-// `held` only matters for the button of the board. Before the clock is set there
+static bool newsOnScreen() { return schedule.drawnPage == PAGE_MAIN && screen(localNow()).showsNews(); }
+
+// `held` only matters for the button of the board. A press that hides a message
+// does nothing else, as the message says. The arrows still turn the page. Before the clock is set there
 // are no pages, only setup.
 static void act(Button button, bool held) {
     noteButton(button);
     if (button != BOARD_BUTTON) Board::forgetPress();
-    if (held || (button == SELECT_BUTTON && (!Board::clock() || news == Screen::NO_NEWS))) {
+    const bool hides = Board::clock() && button != PREVIOUS_BUTTON && button != NEXT_BUTTON && newsOnScreen();
+    if (held || (button == SELECT_BUTTON && !hides)) {
         openMenu();
     } else if (!Board::clock()) {
         return;
-    } else if (button == SELECT_BUTTON) {
+    } else if (hides) {
         newsSeen();
         schedule.drawnAt = NEVER;
         update();

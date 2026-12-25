@@ -571,6 +571,8 @@ Screen::Events Screen::eventsOn(Minutes at) const {
 // --- toast and page dots ---------------------------------------------------
 
 // What the owner should know or do. One at a time, the most urgent first.
+bool Screen::showsNews() const { return news != NO_NEWS && !s.waiting && !(battery >= 0 && battery <= 20); }
+
 Screen::Toast Screen::toast() const {
     const char *hide = t(caseButtons ? CASE_HIDE : HIDE);
     if (s.waiting) {
