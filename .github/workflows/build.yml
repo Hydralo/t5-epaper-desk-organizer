@@ -19,13 +19,16 @@ jobs:
         run: |
           git clone --quiet --depth 1 --branch v7.4.3 https://github.com/bblanchon/ArduinoJson /tmp/json
           core="src/screen.cpp src/state.cpp src/weather.cpp src/fonts.cpp"
-          g++ -std=c++17 -O1 -g -fsanitize=address,undefined -I/tmp/json/src -o /tmp/test tools/test.cpp src/schedule.cpp $core
+          g++ -std=c++17 -O1 -g -fsanitize=address,undefined -I/tmp/json/src -o /tmp/test tools/test.cpp src/schedule.cpp src/version.cpp $core
           /tmp/test
 
   firmware:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v7
+      - name: The tag must match the version in the code
+        if: startsWith(github.ref, 'refs/tags/v')
+        run: grep -F "VERSION[] = \"${GITHUB_REF_NAME#v}\"" firmware/src/version.h
       - uses: actions/setup-python@v7
         with:
           python-version: "3.12"
@@ -51,4 +54,5 @@ jobs:
           GH_REPO: ${{ github.repository }}
         run: |
           gh run download ${{ github.run_id }} --name firmware
-          gh release create "$GITHUB_REF_NAME" firmware.bin --generate-notes
+          case "$GITHUB_REF_NAME" in v0.*) beta=--prerelease;; esac
+          gh release create "$GITHUB_REF_NAME" firmware.bin --generate-notes $beta

@@ -1,14 +1,13 @@
 #include "setup_portal.h"
 
 #include <DNSServer.h>
-#include <Update.h>
 #include <WebServer.h>
 #include <WiFi.h>
-#include <esp_app_format.h>
 #include <qrcode.h>
 
 #include "board.h"
 #include "setup_page.h"
+#include "updater.h"
 
 static constexpr char NETWORK[] = "Desk-Organizer";
 static constexpr uint32_t TIMEOUT_MS = 10 * 60 * 1000;
@@ -55,6 +54,13 @@ static String value(const String &name, const Settings &s, const String &network
     if (name == "mail") return checked(o.mail);
     if (name == "rotated") return checked(s.rotated);
     if (name == "version") return VERSION;
+    if (name == "upgrade") {
+        String latest = Updater::available();
+        if (latest.isEmpty()) return "";
+        return "<form method=post action=/upgrade><fieldset><legend>New version</legend><small>Version " + escape(latest) +
+               " is on GitHub, this is " + VERSION + ". The settings stay. If the new version does not work, the board "
+               "goes back to this one by itself.</small><button>Install " + escape(latest) + "</button></fieldset></form>";
+    }
     if (name == "address") return WiFi.softAPIP().toString();
     if (name == "refresh") {
         String options;
@@ -137,35 +143,21 @@ static String readForm(WebServer &web, const Settings &current, Settings &s) {
     return "";
 }
 
-// Writes a new firmware beside the running one, piece by piece. The board
-// changes over only after the whole file has been checked.
+// The board changes over only after the whole file has been checked.
 static void receiveFirmware(HTTPUpload &upload, String &error) {
     switch (upload.status) {
         case UPLOAD_FILE_START:
-            Update.abort();                         // of an earlier try that failed
+            Updater::abandon();                     // an earlier try that failed
             error = "";
             break;
-        case UPLOAD_FILE_WRITE: {
-            if (!error.isEmpty()) return;
-            if (upload.totalSize == 0) {
-                // The files for a cable also hold a boot loader, and would be accepted without this check.
-                const size_t at = sizeof(esp_image_header_t) + sizeof(esp_image_segment_header_t);
-                uint32_t magic = 0;
-                if (upload.currentSize >= at + sizeof(magic)) memcpy(&magic, upload.buf + at, sizeof(magic));
-                if (magic != ESP_APP_DESC_MAGIC_WORD) {
-                    error = "This is not an update for the board: choose firmware.bin";
-                    return;
-                }
-                if (!Update.begin(UPDATE_SIZE_UNKNOWN)) error = Update.errorString();
-            }
-            if (error.isEmpty() && Update.write(upload.buf, upload.currentSize) != upload.currentSize) error = Update.errorString();
+        case UPLOAD_FILE_WRITE:
+            if (error.isEmpty()) error = Updater::write(upload.buf, upload.currentSize, upload.totalSize == 0);
             break;
-        }
         case UPLOAD_FILE_END:
-            if (error.isEmpty() && !Update.end(true)) error = Update.errorString();
+            if (error.isEmpty()) error = Updater::finish();
             break;
         default:
-            Update.abort();
+            Updater::abandon();
             error = "The file did not arrive completely";
     }
 }
@@ -229,6 +221,12 @@ void runSetupPortal(const Settings &current) {
         web.send(200, "text/html", note("<p>Updated. The board starts again with the new version."));
         done = true;
     }, [&] { receiveFirmware(web.upload(), updateError); });
+    web.on("/upgrade", HTTP_POST, [&] {
+        Updater::request();
+        web.send(200, "text/html", note("<p>The board joins your Wi-Fi and gets the new version. That takes a minute or two: "
+                                        "watch the screen, and leave the cable in if there is one."));
+        done = true;
+    });
     bool erase = false;
     web.on("/erase", HTTP_POST, [&] {
         if (!web.hasArg("sure")) {
@@ -242,6 +240,7 @@ void runSetupPortal(const Settings &current) {
     web.onNotFound([&] { web.send(200, "text/html", page(current, networks, "")); });
     web.begin();
 
+    Updater::confirm();                             // whoever sees this page can install another version
     uint32_t start = millis();
     while (!done && millis() - start < TIMEOUT_MS) {
         dns.processNextRequest();

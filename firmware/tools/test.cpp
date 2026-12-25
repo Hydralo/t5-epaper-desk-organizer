@@ -3,6 +3,7 @@
 #include <string.h>
 
 #include "../src/schedule.h"
+#include "../src/version.h"
 
 static int failed = 0;
 #define CHECK(x) ((x) ? (void)0 : (void)(failed++, printf("FAILED %s:%d %s\n", __FILE__, __LINE__, #x)))
@@ -231,11 +232,21 @@ static void testWeather() {
     CHECK(forecastPath({"", 42.3584f, -71.0598f}, true).find("latitude=42.36&longitude=-71.06&") != std::string::npos);
 }
 
+static void testVersions() {
+    CHECK(newer("0.1.1", "0.1.0") && newer("v0.10.0", "0.9.9") && newer("1.0.0", "0.99.99"));
+    CHECK(!newer("0.1.0", "0.1.0") && !newer("0.1.0", "0.2.0") && !newer("", "0.1.0") && !newer("1.0", "0.1.0") && !newer("9.0.0/..", "0.1.0"));
+    CHECK(newer("999.0.0", VERSION));
+    CHECK(latestRelease(R"([{"tag_name":"v0.3.0","draft":true,"assets":[{"name":"firmware.bin"}]},{"tag_name":"v0.2.0","prerelease":true,"assets":[]},
+        {"tag_name":"v0.1.9","assets":[{"name":"notes.txt"},{"name":"firmware.bin"}]},{"tag_name":"v0.1.10","assets":[{"name":"firmware.bin"}]}])") == "0.1.10");
+    CHECK(latestRelease("[]").empty() && latestRelease("").empty() && latestRelease(R"({"message":"rate limit"})").empty());
+}
+
 int main() {
     testState();
     testSpools();
     testClock();
     testWeather();
+    testVersions();
     testZone();
     testSchedule();
     puts(failed ? "FAILED" : "OK");

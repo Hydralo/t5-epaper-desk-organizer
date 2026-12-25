@@ -26,6 +26,7 @@ button.plain{background:none;color:inherit;border:1px solid var(--line);font-wei
 </style>
 <h1>Desk organizer</h1>
 {{error}}
+{{upgrade}}
 <form method=post action=/save>
 <fieldset><legend>Wi-Fi</legend>
 <label>Network (2.4 GHz)<input name=ssid list=networks required autocapitalize=none autocorrect=off maxlength=32 value="{{ssid}}"></label>
@@ -65,7 +66,7 @@ button.plain{background:none;color:inherit;border:1px solid var(--line);font-wei
 <button>Save and restart</button>
 </form>
 <form method=post action=/update enctype=multipart/form-data>
-<fieldset><legend>Update</legend>
+<fieldset><legend>Update from a file</legend>
 <small>Version {{version}}. The settings stay. If the file cannot be chosen here, open http://{{address}} in the browser of the phone.</small>
 <label>Firmware file, firmware.bin<input name=file type=file accept=.bin required></label>
 <button class=plain>Install</button>

@@ -17,6 +17,9 @@ No server, no cloud account. The board gets its data and draws everything itself
 
 </div>
 
+> [!NOTE]
+> This is a beta: expect rough edges.
+
 ## Features
 
 - **Clock** that moves every minute without flashing the whole screen, in 24 or 12 hours.
@@ -102,7 +105,9 @@ Hold the button for 3 seconds and scan the QR code.
 
 A short press turns the page: main, calendar, printer, weather. The main page returns after 3 minutes. If there is only one page, a press fetches fresh data.
 
-**Update.** Choose a new `firmware.bin` at the bottom of the settings page. The settings stay.
+**Update.** Once a day the board looks for a new version among the [releases](https://github.com/Hydralo/t5-epaper-desk-organizer/releases) and says so on the screen once. It never installs anything by itself: press **Install** on the settings page. You can also choose a `firmware.bin` there. The settings stay.
+
+A new version is on trial until it has joined your Wi-Fi and drawn the screen. If it crashes, hangs or fails to do so, the board goes back to the version before.
 
 **Erase everything** wipes the Wi-Fi password, the token and the settings from the board. Do it before giving the board away.
 
@@ -126,6 +131,7 @@ A black bar at the bottom says when something needs attention: the battery is lo
 - The forecast is fetched over HTTPS. Open-Meteo gets the coordinates of the city, not of your home.
 - The board talks plain HTTP to Home Assistant, so keep it in your home network.
 - The Wi-Fi password and the token are stored on the board unencrypted. That is why the token should belong to a user without administrator rights.
+- Updates come over HTTPS from the releases of this repository. They are not signed separately.
 - The settings page is reachable only through the board's own network, and its password is new each time and visible only on the screen.
 
 ## Development
@@ -142,7 +148,7 @@ c++ -std=c++17 -I$JSON -o preview tools/preview.cpp $CORE
 ./preview tools/states/desk.json desk.pgm main
 
 # run the tests
-c++ -std=c++17 -I$JSON -o test tools/test.cpp src/schedule.cpp $CORE && ./test
+c++ -std=c++17 -I$JSON -o test tools/test.cpp src/schedule.cpp src/version.cpp $CORE && ./test
 ```
 
 | Path | What is there |
@@ -152,6 +158,7 @@ c++ -std=c++17 -I$JSON -o test tools/test.cpp src/schedule.cpp $CORE && ./test
 | `firmware/src/weather.cpp` | the forecast of Open-Meteo |
 | `firmware/src/schedule.cpp` | when to fetch and what to redraw |
 | `firmware/src/board.cpp` | everything specific to the LilyGO board |
+| `firmware/src/updater.cpp` | new versions and the way back |
 | `firmware/src/setup_page.h` | the settings page |
 | `firmware/tools` | preview, tests, sample data, font maker |
 | `homeassistant` | the file for Home Assistant |
@@ -161,7 +168,7 @@ New blocks and pages follow the [design rules](docs/design.md), so that everythi
 ## Status
 
 - [x] Clock, weather, calendar, printer, mail
-- [x] Settings page and updates over Wi-Fi
+- [x] Settings page, updates from GitHub with a way back
 - [ ] Battery life has not been measured yet
 - [ ] Mail, printer and calendar straight from the source, without Home Assistant
 - [ ] Claude usage limits: the screen is ready, the source in Home Assistant is not

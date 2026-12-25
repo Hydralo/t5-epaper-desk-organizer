@@ -28,6 +28,8 @@ public:
     int battery = -1;                       // percent, -1: runs on a cable
     bool connected = true;                  // is there anything set up but the clock?
     std::string problem;                    // why the data is old, if it is
+    enum News { NO_NEWS, NEW_VERSION, UPDATE_FAILED, UPDATE_UNDONE } news = NO_NEWS;
+    std::string newsText;                   // the version, or why it failed
 
     bool has(Page page) const;              // is there anything to show on it?
     Clock draw(Page page);                  // returns where the clock is, if there is one

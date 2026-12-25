@@ -15,7 +15,8 @@ static constexpr int BLACK = 0, GRAY = 4, LIGHT = 11, WHITE = 15;
 enum { TODAY, TOMORROW, ALL_DAY, MORE, PRINTER, PREPARING, PAUSED, FAILED, FINISHED, DONE_AT, LAYER, SESSION, WEEK,
        RESETS, CALENDAR, MAIL, NOTHING, WAITING, BATTERY, CHARGE, NOT_UPDATED, NO_DATA,
        ALSO_TOMORROW, NOT_PRINTING, EMPTY, NOZZLE, BED, CHAMBER, HUMIDITY, DRYING,
-       HOLDER, GRAMS, FEELS, WIND, CREDIT, ONLY_CLOCK, ADD_SOURCES };
+       HOLDER, GRAMS, FEELS, WIND, CREDIT, ONLY_CLOCK, ADD_SOURCES,
+       IS_OUT, INSTALL_IT, NOT_INSTALLED, OLD_IS_BACK, DID_NOT_WORK };
 
 static const char *const EN[] = {
     "Today", "Tomorrow", "all day", "+%d more", "Printer", "Preparing", "Paused", "Print failed", "Print finished",
@@ -23,7 +24,8 @@ static const char *const EN[] = {
     "Claude is waiting", "Battery %d%%", "connect a charger",
     "Not updated", "No data", "tomorrow %d", "not printing", "empty", "nozzle %d°", "bed %d°", "chamber %d°",
     "humidity %d%%", "drying, %d:%02d left", "External", "%d g",
-    "feels like %s", "wind %d %s", "Weather data by Open-Meteo.com", "Only the clock", "hold the button for 3 s to add more"};
+    "feels like %s", "wind %d %s", "Weather data by Open-Meteo.com", "Only the clock", "hold the button for 3 s to add more",
+    "Version %s", "is out, hold the button for 3 s to install it", "Not installed", "The old version is back", "%s did not work"};
 
 static const char *const RU[] = {
     "Сегодня", "Завтра", "день", "ещё %d", "Принтер", "Подготовка", "Пауза", "Ошибка печати", "Печать готова",
@@ -31,7 +33,8 @@ static const char *const RU[] = {
     "Claude ждёт", "Батарея %d%%", "подключи зарядку",
     "Нет обновления", "Нет данных", "завтра %d", "не печатает", "пусто", "сопло %d°", "стол %d°", "камера %d°",
     "влажность %d%%", "сушка, ещё %d:%02d", "Внешняя", "%d г",
-    "ощущается %s", "ветер %d %s", "Weather data by Open-Meteo.com", "Только часы", "держи кнопку 3 с, чтобы добавить ещё"};
+    "ощущается %s", "ветер %d %s", "Weather data by Open-Meteo.com", "Только часы", "держи кнопку 3 с, чтобы добавить ещё",
+    "Версия %s", "вышла, держи кнопку 3 с, чтобы установить", "Не установлено", "Вернулась старая версия", "%s не заработала"};
 
 // In the order of Sky.
 static const char *const SKY_EN[] = {"Clear", "Partly cloudy", "Cloudy", "Fog", "Drizzle", "Rain", "Snow", "Thunderstorm"};
@@ -515,6 +518,9 @@ Screen::Toast Screen::toast() const {
         return {t(WAITING), what, s.waitingSince == NEVER ? "" : when(s.waitingSince), ICON_TERMINAL};
     }
     if (battery >= 0 && battery <= 20) return {format(t(BATTERY), battery), t(CHARGE), ""};
+    if (news == UPDATE_FAILED) return {t(NOT_INSTALLED), newsText, ""};
+    if (news == UPDATE_UNDONE) return {t(OLD_IS_BACK), format(t(DID_NOT_WORK), newsText.c_str()), ""};
+    if (news == NEW_VERSION) return {format(t(IS_OUT), newsText.c_str()), t(INSTALL_IT), ""};
     if (!connected) return {t(ONLY_CLOCK), t(ADD_SOURCES), ""};
     if (!problem.empty()) return {t(NOT_UPDATED), problem, ""};
     std::string silent;

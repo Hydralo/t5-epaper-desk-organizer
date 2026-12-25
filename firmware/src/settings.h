@@ -3,8 +3,6 @@
 
 #include "state.h"
 
-constexpr char VERSION[] = "1.0.0";
-
 struct Settings {
     String ssid, password;
     String server, token;                           // Home Assistant: http://host:port

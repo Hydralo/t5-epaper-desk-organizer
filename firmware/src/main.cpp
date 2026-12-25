@@ -21,6 +21,7 @@
 #include "schedule.h"
 #include "settings.h"
 #include "setup_portal.h"
+#include "updater.h"
 
 static constexpr char SENSOR[] = "sensor.desk_organizer";
 static constexpr uint32_t WIFI_TIMEOUT_MS = 15000;
@@ -33,6 +34,9 @@ static constexpr Schedule FRESH_SCHEDULE;           // constexpr, or each wake-u
 static constexpr Weather NO_WEATHER;
 RTC_DATA_ATTR static Weather weather = NO_WEATHER;
 RTC_DATA_ATTR static char problem[100];             // the last fetch failed because of this
+RTC_DATA_ATTR static Screen::News news = Screen::NO_NEWS;       // until a button is pressed
+RTC_DATA_ATTR static char newsText[100];
+RTC_DATA_ATTR static uint32_t updateCheckedAt = 0;  // UTC
 RTC_DATA_ATTR static uint32_t clockSetAt = 0;       // UTC
 RTC_DATA_ATTR static Schedule schedule = FRESH_SCHEDULE;
 RTC_DATA_ATTR static bool lowBatteryShown = false;
@@ -42,6 +46,7 @@ RTC_DATA_ATTR static uint8_t bssid[6];              // to skip the Wi-Fi scan
 
 static Settings settings;
 static State state;                                 // `data`, parsed
+static bool online = false;                         // the last fetch got into the Wi-Fi
 static volatile uint8_t wifiReason = 0;             // why the router was not joined
 
 // Says what the board itself sees of the network, not just that it failed.
@@ -178,9 +183,6 @@ static String download() {
     return "";
 }
 
-// The certificates of all public authorities, part of the libraries of the chip.
-extern const uint8_t CERTIFICATES[] asm("_binary_x509_crt_bundle_start");
-
 // GET over HTTPS. The answer is empty if there is none.
 static String getPublic(const String &url) {
     WiFiClientSecure tls;
@@ -225,6 +227,23 @@ static String downloadWeather() {
     return "";
 }
 
+static void tell(Screen::News what, const String &text) {
+    news = what;
+    strlcpy(newsText, text.c_str(), sizeof(newsText));
+}
+
+// Once a day. If it fails, there is always tomorrow.
+static void checkForUpdate() {
+    uint32_t now = Board::clock();
+    if (!now || (updateCheckedAt && now - updateCheckedAt < 24 * 3600)) return;
+    updateCheckedAt = now;
+    String body = getPublic(String("https://api.github.com/repos/") + REPOSITORY + "/releases?per_page=3");
+    std::string latest = latestRelease(body.c_str());
+    if (latest.empty()) return;
+    Updater::noteLatest(latest.c_str());
+    if (Updater::worthNews() && news == Screen::NO_NEWS) tell(Screen::NEW_VERSION, Updater::available());
+}
+
 // The clock, the battery and the data. Returns what went wrong, in several
 // lines, and keeps a short version for the toast.
 static String fetch() {
@@ -233,7 +252,8 @@ static String fetch() {
     Board::rest();
     uint32_t before = clockSetAt;
     String error;
-    if (connectWifi()) {
+    online = connectWifi();
+    if (online) {
         if (settings.homeAssistant()) error = download();
         if (settings.weather.length() && weatherDue(localNow())) {
             String sky = downloadWeather();
@@ -243,6 +263,7 @@ static String fetch() {
         if (!now || now - clockSetAt > 24 * 3600) {
             if (!syncClock() && !now) error = "Cannot get the time from the internet";
         }
+        checkForUpdate();
     } else {
         error = wifiError();
     }
@@ -269,6 +290,8 @@ static String fetch() {
 static Screen screen(Minutes now) {
     Screen out(Board::frame(), state, now);
     out.battery = Board::batteryPercent(volts);
+    out.news = news;
+    out.newsText = newsText;
     out.connected = settings.homeAssistant() || settings.weather.length();
     // One lost connection is not worth a word, unless there is no data at all.
     if (schedule.failures > 1 || (settings.homeAssistant() && !data[0])) out.problem = problem;
@@ -319,7 +342,13 @@ static bool heldLong(uint32_t pressedAt) {
     return false;
 }
 
+static void newsSeen() {
+    if (news == Screen::NEW_VERSION) Updater::newsSeen();
+    news = Screen::NO_NEWS;
+}
+
 [[noreturn]] static void setupPortal() {
+    newsSeen();
     Board::message("Setup", "Starting, you can release the button");
     runSetupPortal(settings);                       // restarts once saved
     Board::message("Setup is off", "Press the button to open it again");
@@ -328,6 +357,7 @@ static bool heldLong(uint32_t pressedAt) {
 }
 
 static void turnPage() {
+    newsSeen();
     schedule.turnPage(screen(localNow()), localNow());
     log_i("button: page %d", (int)schedule.page);
     update();
@@ -352,6 +382,22 @@ static void waitForButton(uint32_t ms) {
 
 // --- wake-ups --------------------------------------------------------------
 
+// The owner has asked for it on the settings page. Restarts if all is well.
+static void installUpdate(const String &version) {
+    Board::message("Installing version " + version, "This takes a minute or two.", "The board restarts by itself.");
+    String error;
+    int percent = Board::batteryPercent(volts);
+    if (percent >= 0 && percent < 20) error = "Charge the battery first";
+    else if (!connectWifi()) error = "No Wi-Fi";
+    else error = Updater::install(version);
+    WiFi.disconnect(true);
+    WiFi.mode(WIFI_OFF);
+    if (error.isEmpty()) ESP.restart();
+    log_w("%s", error.c_str());
+    tell(Screen::UPDATE_FAILED, error);
+    schedule.drawnAt = NEVER;
+}
+
 // After power-on, RESET or setup somebody is watching. Without the time there is
 // nothing new to show: say what is going on and keep trying.
 static void firstRun() {
@@ -365,7 +411,12 @@ static void firstRun() {
     String shown;
     for (uint32_t start = millis(); millis() - start < 5 * 60000;) {
         String error = fetch();
-        if (Board::clock()) {                       // other problems go to the toast
+        // A new version has to show that it can draw and be replaced by another one.
+        if (Updater::onTrial() && Board::clock()) {
+            update();
+            if (online) Updater::confirm();
+        }
+        if (Board::clock() && !Updater::onTrial()) {    // other problems go to the toast
             // Keep the USB port up for a minute, so that new firmware can be
             // uploaded without the BOOT button.
             waitForButton(60000);
@@ -403,6 +454,7 @@ void setup() {
     }, ARDUINO_EVENT_WIFI_STA_DISCONNECTED);
 
     log_i("wake cause %d, reset reason %d", (int)cause, (int)esp_rom_get_reset_reason(0));
+    Updater::begin();
     settings = loadSettings();
     Board::rotated = settings.rotated;
     state.options = settings.options;
@@ -415,9 +467,16 @@ void setup() {
 
     if (data[0]) parseState(data, state);
 
+    if (cause == ESP_SLEEP_WAKEUP_UNDEFINED) {
+        String undone = Updater::takeUndone(), version = Updater::takeRequest();
+        if (!undone.isEmpty()) tell(Screen::UPDATE_UNDONE, undone);
+        if (!version.isEmpty()) installUpdate(version);
+    }
+
     bool brownout = esp_rom_get_reset_reason(0) == RESET_REASON_SYS_BROWN_OUT;
     if (cause == ESP_SLEEP_WAKEUP_UNDEFINED && !(brownout && Board::clock())) {
         firstRun();                                 // after a dip of the supply just go on
+        if (Updater::onTrial()) Updater::undo();
     } else if (!Board::clock()) {
         fetch();                                    // the error is on the screen already
     } else if (pressed) {
