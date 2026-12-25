@@ -22,6 +22,7 @@ struct Settings {
     int mailMinutes = 30;                           // how often to look into them
     bool mailPrimary = true;                        // Gmail: without promotions and the like
     bool mailTitles = true;                         // who wrote and about what, not only how many
+    bool mailNew = false;                           // the mailboxes have changed: say once that they work
     bool exposed = false;                           // the flash still has passwords from before 0.2.0
     bool caseButtons = false;                       // the last press was on one of them
     Options options;
@@ -38,4 +39,5 @@ String saveSettings(const Settings &s);
 void hideExposed(Settings &s);                      // wipes the flash and saves again. Only with Wi-Fi off
 void savePlace(const Place &place);
 void saveCaseButtons(bool on);
+void saveMailNew(bool on);
 void eraseSettings();                               // wipes the flash they were in

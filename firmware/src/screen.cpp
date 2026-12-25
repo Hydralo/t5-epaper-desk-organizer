@@ -20,7 +20,7 @@ enum { TODAY, TOMORROW, ALL_DAY, MORE, PRINTER, PREPARING, PAUSED, FAILED, FINIS
        MENU, VERSION_NOW, INSTALL_NOW, GET_DATA, UPDATED_AT, UPDATING, SETTINGS, ON_PHONE, COLORS, LIGHT_COLORS, DARK_COLORS,
        NIGHT_PAUSE, OFF, ON, SCREEN_LANGUAGE, THIS_LANGUAGE, UPSIDE_DOWN, GO_BACK, PRESS, HOLD,
        INSTALLING, KEEP_CABLE, CHECKING,
-       UNREAD, NO_SUBJECT,
+       UNREAD, NO_SUBJECT, MAIL_CONNECTED,
        CASE_ADD_SOURCES, CASE_INSTALL_IT, CASE_HIDE, CHOOSE };
 
 static const char *const EN[] = {
@@ -36,7 +36,7 @@ static const char *const EN[] = {
     "Colors", "black on white", "white on black", "No updates at night", "off", "on", "Language", "English", "Upside down", "Back",
     "Press: next", "Hold: choose",
     "Installing %s", "Leave the cable in if there is one. The board restarts by itself.", "Checking every single byte",
-    "%d unread", "No subject",
+    "%d unread", "No subject", "Mail works",
     "add more in the settings", "is out, install it from the menu", "middle button hides this", "choose"};
 
 static const char *const RU[] = {
@@ -52,7 +52,7 @@ static const char *const RU[] = {
     "Цвета", "чёрным по белому", "белым по чёрному", "Ночью не обновлять", "выкл", "вкл", "Язык", "Русский", "Вверх ногами", "Назад",
     "Нажать: дальше", "Держать: выбрать",
     "Установка %s", "Кабель, если он подключён, не вынимай. Плата перезапустится сама.", "Проверяю каждый байт",
-    "непрочитанных: %d", "Без темы",
+    "непрочитанных: %d", "Без темы", "Почта подключена",
     "добавь ещё в настройках", "вышла, установи её из меню", "средняя кнопка скроет", "выбрать"};
 
 // Something to read while an update runs. Not to be taken seriously.
@@ -583,6 +583,7 @@ Screen::Toast Screen::toast() const {
     if (news == UPDATE_FAILED) return {t(NOT_INSTALLED), newsText, hide};
     if (news == UPDATE_UNDONE) return {t(OLD_IS_BACK), format(t(DID_NOT_WORK), newsText.c_str()), hide};
     if (news == UPDATED) return {t(INSTALLED), format(t(WORKS), newsText.c_str()), hide, ICON_DOWNLOAD};
+    if (news == MAIL_WORKS) return {t(MAIL_CONNECTED), format(t(UNREAD), atoi(newsText.c_str())), hide, ICON_MAIL};
     if (news == NEW_VERSION) return {format(t(IS_OUT), newsText.c_str()), t(caseButtons ? CASE_INSTALL_IT : INSTALL_IT), "", ICON_DOWNLOAD};
     if (!connected) return {t(ONLY_CLOCK), t(caseButtons ? CASE_ADD_SOURCES : ADD_SOURCES), ""};
     if (!problem.empty()) return {t(NOT_UPDATED), problem, ""};

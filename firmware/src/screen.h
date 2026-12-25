@@ -29,8 +29,8 @@ public:
     bool connected = true;                  // is there anything set up but the clock?
     bool caseButtons = false;               // three of them, or the one on the board
     std::string problem;                    // why the data is old, if it is
-    enum News { NO_NEWS, NEW_VERSION, UPDATE_FAILED, UPDATE_UNDONE, UPDATED } news = NO_NEWS;
-    std::string newsText;                   // the version, or why it failed
+    enum News { NO_NEWS, NEW_VERSION, UPDATE_FAILED, UPDATE_UNDONE, UPDATED, MAIL_WORKS } news = NO_NEWS;
+    std::string newsText;                   // the version, why it failed or how many unread
 
     bool showsNews() const;                 // on the main page, or is something more urgent there?
     bool has(Page page) const;              // is there anything to show on it?

@@ -183,6 +183,9 @@ static void testSchedule() {
     CHECK(!bar.showsNews());
     bar.news = Screen::UPDATED;
     CHECK(bar.showsNews());
+    bar.news = Screen::MAIL_WORKS;
+    bar.newsText = "49995";
+    bar.draw(PAGE_MAIN);
     bar.battery = 10;
     CHECK(!bar.showsNews());
 

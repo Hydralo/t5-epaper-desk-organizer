@@ -239,6 +239,15 @@ static String downloadWeather() {
     return "";
 }
 
+static void tell(Screen::News what, const String &text) {
+    news = what;
+    strlcpy(newsText, text.c_str(), sizeof(newsText));
+    newsSince = Board::clock();
+}
+
+// Worth reading, but not worth staying for long.
+static bool goodNews() { return news == Screen::UPDATED || news == Screen::MAIL_WORKS; }
+
 static bool mailDue() {
     const uint32_t now = Board::clock();
     return !letters.at || letters.at > now || now + 60 - letters.at >= settings.mailMinutes * 60u;
@@ -305,12 +314,13 @@ static void downloadMail() {
     strlcpy(mailProblem, problems.c_str(), sizeof(mailProblem));
     letters = fresh;
     showMail();
-}
-
-static void tell(Screen::News what, const String &text) {
-    news = what;
-    strlcpy(newsText, text.c_str(), sizeof(newsText));
-    newsSince = Board::clock();
+    if (settings.mailNew && problems.isEmpty() && news == Screen::NO_NEWS) {
+        int unread = 0;
+        for (size_t i = 0; i < settings.mail.size(); i++) unread += letters.unread[i];
+        tell(Screen::MAIL_WORKS, String(unread));
+        settings.mailNew = false;
+        saveMailNew(false);
+    }
 }
 
 // Once a day. If it fails, there is always tomorrow.
@@ -335,6 +345,10 @@ static String fetch() {
     String error;
     online = connectWifi();
     if (online) {
+        if (goodNews()) {                           // it has been read by now, or nobody is there to read it
+            news = Screen::NO_NEWS;
+            schedule.drawnAt = NEVER;
+        }
         if (settings.homeAssistant()) error = download();
         if (settings.weather.length() && weatherDue(localNow())) {
             String sky = downloadWeather();
@@ -348,11 +362,6 @@ static String fetch() {
         checkForUpdate();
     } else {
         error = wifiError();
-    }
-    // It has been read by now, or nobody is there to read it.
-    if (error.isEmpty() && news == Screen::UPDATED) {
-        news = Screen::NO_NEWS;
-        schedule.drawnAt = NEVER;
     }
     // The radio is the biggest consumer: off before the slow screen update.
     WiFi.disconnect(true);
@@ -381,7 +390,7 @@ static void dropOldNews() {
     uint32_t now = Board::clock();
     if (!now || news == Screen::NO_NEWS || news == Screen::NEW_VERSION) return;
     if (!newsSince) newsSince = now;
-    if (now - newsSince >= (news == Screen::UPDATED ? 3600 : 24 * 3600)) news = Screen::NO_NEWS;
+    if (now - newsSince >= (goodNews() ? 3600 : 24 * 3600)) news = Screen::NO_NEWS;
 }
 
 static Screen screen(Minutes now) {

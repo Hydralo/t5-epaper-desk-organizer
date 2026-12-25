@@ -154,6 +154,12 @@ static String readMailboxes(WebServer &web, const std::vector<const Settings *> 
         if (error.isEmpty() && !wrong.isEmpty()) error = m.address + ": " + wrong;
         s.mail.push_back(m);
     }
+    // Without a word, a mailbox with nothing unread would look like one that does not work.
+    const std::vector<MailAccount> &before = known.back()->mail;
+    s.mailNew = known.back()->mailNew || s.mail.size() != before.size();
+    for (size_t i = 0; !s.mailNew && i < s.mail.size(); i++) {
+        s.mailNew = s.mail[i].address != before[i].address || s.mail[i].password != before[i].password || s.mail[i].server != before[i].server;
+    }
     s.mailTitles = web.hasArg("mail_titles");
     s.mailPrimary = web.hasArg("mail_primary");
     for (int minutes : MAIL_CHOICES) {

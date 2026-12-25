@@ -63,6 +63,7 @@ Settings loadSettings() {
         s.place = {p.getString("place").c_str(), p.getFloat("latitude"), p.getFloat("longitude")};
         s.rotated = p.getBool("rotated");
         s.caseButtons = p.getBool("case");
+        s.mailNew = p.getBool("mail_new", true);
         Options &o = s.options;
         o.russian = p.getBool("russian", o.russian);
         o.hours12 = p.getBool("hours12", o.hours12);
@@ -104,6 +105,13 @@ void saveCaseButtons(bool on) {
     p.end();
 }
 
+void saveMailNew(bool on) {
+    Preferences p;
+    p.begin("organizer", false);
+    p.putBool("mail_new", on);
+    p.end();
+}
+
 String saveSettings(const Settings &s) {
     String error;
     Preferences p;
@@ -122,6 +130,7 @@ String saveSettings(const Settings &s) {
     p.putString("ssid", s.ssid);
     p.putString("server", s.server);
     p.putInt("mail_every", s.mailMinutes);
+    p.putBool("mail_new", s.mailNew);
     p.putBool("mail_primary", s.mailPrimary);
     p.putBool("mail_titles", s.mailTitles);
     p.putString("zone", s.zone);
