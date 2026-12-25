@@ -118,7 +118,7 @@ read_news() {
 # launchd listens at the port and starts this for each request, with the
 # connection as input and output. The board says which news it has already,
 # "GET /?news=1766700000". Then the answer waits until there are others, or for
-# 50 seconds.
+# three quarters of a minute: 40 rounds take a little longer than 40 seconds.
 serve() {
     end=$(printf '\r')
     patience=
@@ -131,7 +131,7 @@ serve() {
     { : > "$DIR/asked"; } 2> /dev/null || true
     read_news
     seconds=0
-    while [ -n "$known" ] && [ $seconds -lt 50 ]; do
+    while [ -n "$known" ] && [ $seconds -lt 40 ]; do
         case "$news" in "{\"news\":$known,"*) ;; *) break ;; esac
         sleep 1
         seconds=$((seconds + 1))

@@ -832,7 +832,7 @@ static void waitForButton(uint32_t ms) {
 // --- news ------------------------------------------------------------------
 
 // Asks the computer for news of Claude. It answers when there are some, or after
-// 50 seconds, so this does not wait for it.
+// less than a minute, so this does not wait for it.
 struct NewsLine {
     WiFiClient line;
     String answer;
