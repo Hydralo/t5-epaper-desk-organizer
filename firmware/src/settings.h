@@ -27,6 +27,7 @@ struct Settings {
     bool exposed = false;                           // the flash still has passwords from before 0.2.0
     bool caseButtons = false;                       // the last press was on one of them
     String sealed;                                  // the encrypted part as it was, with what a newer version put there
+    String computer;                                // that knows the limits of Claude, empty: look for it
     Options options;
     // Only Wi-Fi and the zone are needed: the clock runs without the rest.
     bool complete() const { return !ssid.isEmpty() && !zone.isEmpty(); }
@@ -41,7 +42,7 @@ struct Switch {
     bool Options::*on;
     bool box;                                       // to tick on the page, not one of two choices in a list
 };
-constexpr int SWITCH_COUNT = 8;
+constexpr int SWITCH_COUNT = 9;
 extern const Switch SWITCHES[SWITCH_COUNT];
 
 Settings loadSettings();

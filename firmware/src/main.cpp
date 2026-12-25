@@ -47,9 +47,12 @@ static constexpr Weather NO_WEATHER;
 RTC_DATA_ATTR static Weather weather = NO_WEATHER;
 static constexpr Letters NO_LETTERS;
 RTC_DATA_ATTR static Letters letters = NO_LETTERS;
+RTC_DATA_ATTR static Usage usage = NO_USAGE;
+RTC_DATA_ATTR static uint32_t computerIp = 0;       // where it was found last
+RTC_DATA_ATTR static uint16_t computerPort = 0;
 RTC_DATA_ATTR static uint8_t mailFailures[MAX_MAILBOXES];       // in a row
 static constexpr Feed NEW_FEED;
-RTC_DATA_ATTR static Feed wifi = NEW_FEED, homeAssistant = NEW_FEED, sky = NEW_FEED, mail = NEW_FEED;
+RTC_DATA_ATTR static Feed wifi = NEW_FEED, homeAssistant = NEW_FEED, sky = NEW_FEED, mail = NEW_FEED, claude = NEW_FEED;
 static constexpr Notices NO_NOTICES;
 RTC_DATA_ATTR static Notices notices = NO_NOTICES;
 RTC_DATA_ATTR static uint8_t noticePart = 0;        // see Screen::part
@@ -259,6 +262,54 @@ static String download() {
     return "";
 }
 
+constexpr int COMPUTER_PORT = 8765;                 // the same as in claude_usage.sh
+
+static bool askComputer(const String &host) {
+    Guard::feed();
+    HTTPClient http;
+    http.setConnectTimeout(2000);
+    http.setTimeout(5000);
+    if (!http.begin("http://" + host + "/")) return false;
+    http.useHTTP10(true);                           // no chunks, for readBody()
+    const int code = http.GET();
+    const String body = code == HTTP_CODE_OK ? readBody(http) : "";
+    http.end();
+    if (!parseUsage(body.c_str(), offsetAt(settings.zone.c_str(), Board::clock()), usage)) return false;
+    state.ownUsage = usage;
+    return true;
+}
+
+// It announces itself the way printers do.
+static bool findComputer() {
+    if (!MDNS.begin("desk-organizer")) return false;
+    const bool found = MDNS.queryService("desk-organizer", "tcp") > 0 && MDNS.IP(0) != IPAddress();
+    if (found) {
+        computerIp = MDNS.IP(0);
+        computerPort = MDNS.port(0);
+    }
+    MDNS.end();
+    return found;
+}
+
+// How much of the limits of Claude is used. The computer may be asleep, which is
+// no failure: for a day the numbers of before will do.
+static String downloadUsage() {
+    const Minutes now = localNow();
+    bool got;
+    if (settings.computer.length()) {
+        const String host = resolveLocal("http://" + settings.computer).substring(7);
+        got = askComputer(host.indexOf(':') < 0 ? host + ":" + COMPUTER_PORT : host);
+    } else {
+        auto ask = [] { return askComputer(IPAddress(computerIp).toString() + ":" + computerPort); };
+        got = computerIp && ask();
+        // The search takes seconds, so not each time.
+        const bool patient = claude.askedAt != NEVER && usage.known && now - usage.at < 60;
+        if (!got && !patient) got = findComputer() && ask();
+    }
+    if (got || usage.fresh(now)) return "";
+    return fail(0, "No computer with the limits of Claude");
+}
+
 // GET over HTTPS. The answer is empty if there is none.
 static String getPublic(const String &url) {
     Guard::feed();
@@ -415,6 +466,9 @@ static const Supplier SUPPLIERS[] = {
     {sky, [] { return settings.weather.length() > 0; }, [] { return max(settings.options.refreshMinutes, WEATHER_MINUTES); },
      [] { return weather.fahrenheit != settings.options.fahrenheit || !weather.known(localNow()); }, false,
      [] { return noted(sky, FROM_WEATHER, downloadWeather()); }},
+    {claude, [] { return settings.options.claude; }, [] { return settings.options.refreshMinutes; },
+     [] { return false; }, true,
+     [] { return noted(claude, FROM_COMPUTER, downloadUsage()); }},
     // Each mailbox has its own failures, so it takes care of them itself.
     {mail, [] { return settings.readsMail(); }, [] { return settings.mailMinutes; },
      [] { return false; }, true,
@@ -503,10 +557,10 @@ static Screen screen(Minutes now) {
     out.part = noticePart;
     out.updateProblem = updateProblem;
     out.caseButtons = settings.caseButtons;
-    out.connected = settings.homeAssistant() || settings.weather.length() || settings.readsMail();
+    out.connected = settings.homeAssistant() || settings.weather.length() || settings.readsMail() || settings.options.claude;
     // One lost connection is not worth a word, unless there is no data at all.
     const int bearable = settings.homeAssistant() && !homeSize ? 0 : 1;
-    for (const Feed *feed : {&wifi, &homeAssistant, &sky}) {
+    for (const Feed *feed : {&wifi, &homeAssistant, &sky, &claude}) {
         if (feed->failures > bearable && out.problem.empty()) out.problem = feed->problem;
     }
     if (settings.readsMail()) out.mailProblem = mail.problem;
@@ -868,6 +922,7 @@ void setup() {
     applyOptions();
     showMail();
     if (settings.weather.length()) state.weather = weather;
+    if (settings.options.claude) state.ownUsage = usage;
     state.place = settings.place.name;
     if (!Board::frame()) Board::sleep(3600);
     if (cause == ESP_SLEEP_WAKEUP_UNDEFINED) volts = Board::batteryVolts();     // not known after a restart

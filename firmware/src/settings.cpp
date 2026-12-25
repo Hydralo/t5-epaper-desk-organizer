@@ -11,6 +11,7 @@ const Switch SWITCHES[SWITCH_COUNT] = {
     {"russian", &Options::russian, false}, {"hours12", &Options::hours12, false}, {"fahrenheit", &Options::fahrenheit, false},
     {"dark", &Options::dark, true}, {"night", &Options::night, true},
     {"calendar", &Options::calendar, true}, {"printer", &Options::printer, true}, {"mail", &Options::mail, true},
+    {"claude", &Options::claude, true},
 };
 
 // Whatever this version does not know stays, for the newer one that wrote it:
@@ -79,6 +80,7 @@ Settings loadSettings() {
         Options &o = s.options;
         for (const Switch &w : SWITCHES) o.*w.on = p.getBool(w.name, o.*w.on);
         o.main = p.getString("main").c_str();
+        s.computer = p.getString("computer");
         o.refreshMinutes = p.getInt("refresh", o.refreshMinutes);
         o.nightStart = p.getInt("night_from", o.nightStart);
         o.nightEnd = p.getInt("night_to", o.nightEnd);
@@ -151,6 +153,7 @@ String saveSettings(const Settings &s) {
     const Options &o = s.options;
     for (const Switch &w : SWITCHES) p.putBool(w.name, o.*w.on);
     p.putString("main", o.main.c_str());
+    p.putString("computer", s.computer);
     p.putInt("refresh", o.refreshMinutes);
     p.putInt("night_from", o.nightStart);
     p.putInt("night_to", o.nightEnd);

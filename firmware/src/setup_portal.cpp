@@ -99,6 +99,7 @@ static String value(const String &name, const Settings &s, const String &network
     if (name == "ssid") return escape(s.ssid);
     if (name == "password") return saved(s.password);
     if (name == "server") return escape(s.server);
+    if (name == "computer") return escape(s.computer);
     if (name == "token") return saved(s.token);
     if (name == "weather") return escape(s.weather);
     if (name == "city") return escape(s.city);
@@ -214,6 +215,11 @@ static String readForm(WebServer &web, const Settings &current, const Settings &
     s.caseButtons = current.caseButtons;
     s.exposed = current.exposed;
     s.sealed = current.sealed;
+    s.computer = web.arg("computer");
+    s.computer.trim();
+    s.computer.toLowerCase();
+    s.computer.replace("http://", "");
+    while (s.computer.endsWith("/")) s.computer.remove(s.computer.length() - 1);
     s.weather = web.arg("weather");
     s.weather.trim();
     if (s.weather == current.weather) s.place = current.place;

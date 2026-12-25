@@ -91,7 +91,7 @@ static const char *startReason(int reason) {
 }
 
 std::string describe(const Entry &e) {
-    static const char *const SOURCES[] = {"Wi-Fi", "Home Assistant", "The weather service", "The time server"};
+    static const char *const SOURCES[] = {"Wi-Fi", "Home Assistant", "The weather service", "The time server", "The computer with Claude"};
     char text[100];
     const int a = e.a, b = e.b;
     switch (e.event) {
@@ -99,8 +99,8 @@ std::string describe(const Entry &e) {
         case HUNG: return "It hung and was restarted";
         case CRASHED: snprintf(text, sizeof(text), "The crash was at 0x%08x", (unsigned)b); break;
         case SAFE_MODE: snprintf(text, sizeof(text), "Safe mode after %d failed starts", a); break;
-        case FETCH_FAILED: snprintf(text, sizeof(text), "%s failed, code %d", a >= 0 && a < 4 ? SOURCES[a] : "A source", b); break;
-        case FETCH_WORKS: snprintf(text, sizeof(text), "%s works again after %d failed tries", b > 0 && b <= 4 ? SOURCES[b - 1] : "A source", a); break;
+        case FETCH_FAILED: snprintf(text, sizeof(text), "%s failed, code %d", a >= 0 && a < 5 ? SOURCES[a] : "A source", b); break;
+        case FETCH_WORKS: snprintf(text, sizeof(text), "%s works again after %d failed tries", b > 0 && b <= 5 ? SOURCES[b - 1] : "A source", a); break;
         case MAIL_FAILED: {
             const bool known = b >= 0 && b < (int)(sizeof(MAIL_REASONS) / sizeof(MAIL_REASONS[0]));
             snprintf(text, sizeof(text), "Mailbox %d failed: %s", a, MAIL_REASONS[known ? b : 0]);

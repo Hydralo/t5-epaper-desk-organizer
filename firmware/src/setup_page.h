@@ -97,6 +97,17 @@ legend{font-weight:700;padding:0}
 <label>Address<input name=server type=url autocapitalize=none autocorrect=off placeholder="http://192.168.1.10:8123" value="{{server}}"></label>
 <label>Token<input name=token type=password autocomplete=off maxlength=1000 placeholder="{{token}}"></label>
 </section>
+<section id=usage data-title="Claude" hidden><a class=back href="#">Settings</a><h1 tabindex=-1>Claude</h1>
+<small>Optional. How much of the limits of a Claude plan is used. The numbers come from a computer with Claude Code in this Wi-Fi.</small>
+<label class=check style="margin-top:10px"><input type=checkbox role=switch name=claude{{claude}} onclick="computing.hidden=!this.checked">Get usage limits from a computer</label>
+<div id=computing>
+<label>Computer<input name=computer autocapitalize=none autocorrect=off maxlength=60 placeholder="found automatically" value="{{computer}}"></label>
+<small>Leave it empty. Only if the board does not find the computer, enter the address that the script shows.</small>
+<details class=help><summary>How to set up the computer</summary>
+<ol><li>On a Mac with Claude Code, open <b>github.com/Hydralo/t5-epaper-desk-organizer</b> and find “Claude usage limits”.<li>Copy the command from there into Terminal.<li>It says “Ready” and shows the numbers. Then save here.</ol>
+<p>Only percentages and times leave the computer, never your sign-in.</details>
+</div>
+</section>
 <section id=time data-title="Time" hidden><a class=back href="#">Settings</a><h1 tabindex=-1>Time</h1>
 <label>Time zone<select name=city id=city data-saved="{{city}}"><option value="">Same as this device</select></label>
 <input type=hidden name=zone id=zone value="{{zone}}">
@@ -281,6 +292,7 @@ const VALUES={
   sky:()=>weather.value||'off',
   letters:()=>mails().length?mails().length+(mails().length>1?' mailboxes':' mailbox'):'off',
   ha:()=>f.server.value.replace('http://','')||'off',
+  usage:()=>f.claude.checked?'on':'off',
   time:()=>(city.value||phone).split('/').pop().replace(/_/g,' ')+', '+f.hours.value+' h',
   fresh:()=>'every '+chosen('refresh'),
   front:()=>KINDS.find(k=>k[0]==kind)[1],
@@ -376,6 +388,7 @@ settings.addEventListener('submit',e=>{if(wrongIn(settings))e.preventDefault()},
 settings.addEventListener('keydown',e=>{if(e.key=='Enter'&&e.target.matches('input')){e.preventDefault();done.click()}})
 for(const m of {{mailboxes}})mailbox(m)
 frontPage()
+computing.hidden=!f.claude.checked
 for(const id in VALUES)before[id]=read(id)
 add.onclick=()=>location.hash=mailbox({}).id
 // The first time, guess the city from the time zone of the phone.

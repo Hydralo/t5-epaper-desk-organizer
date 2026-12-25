@@ -32,7 +32,7 @@ Firmware for the **LilyGO T5 4.7" E-Paper S3 (V2.3)**, 960×540.
 - **3D printer**: progress and finish time of a Bambu Lab print, temperatures, and every AMS with the filament left on each spool.
 - **Mail**: how many unread messages wait in each mailbox, who wrote and about what. Up to five mailboxes, read directly over IMAP.
 - **Claude**: how much of the usage limits of a plan is used and when they reset.
-- **Works alone.** Clock, weather and mail need only Wi-Fi. Home Assistant is optional and adds the calendar, the printer and more mailboxes.
+- **Works alone.** Clock, weather and mail need only Wi-Fi, and Claude a Mac. Home Assistant is optional and adds the calendar, the printer and more mailboxes.
 - **Only what matters.** Blocks with nothing to show disappear, and the rest takes their place.
 - **Setup from a phone.** Scan the QR code on the screen; there is no app to install and no file to edit on the board.
 - **Sleeps between updates**, and Wi-Fi rests at night while the clock goes on.
@@ -68,7 +68,7 @@ The button in use is the third one on the board, next to RST and BOOT. [Three mo
 
 <img src="docs/screens/setup.png" alt="The setup screen with a QR code, the name of the network and its password" width="480">
 
-That is all it needs. [Mail](#mail) is added on the same page. For the calendar and the printer, connect [Home Assistant](#home-assistant).
+That is all it needs. [Mail](#mail) and the [limits of Claude](#claude-usage-limits) are added on the same page. For the calendar and the printer, connect [Home Assistant](#home-assistant).
 
 > [!TIP]
 > The USB port disappears while the board sleeps. Press RST and it is back for a minute. If Upload still fails, hold BOOT, press RST, release BOOT and try again.
@@ -91,6 +91,35 @@ The board only looks: messages stay unread. If others can see your desk, switch 
 
 > [!IMPORTANT]
 > An app password opens the whole mailbox, not only the subjects. Read [how it is stored](#security). You can revoke it at any time where you made it.
+
+## Claude usage limits
+
+Optional. How much of the 5 hours and of the week of a Claude plan is used, without Home Assistant. The numbers come from a Mac in the same network with [Claude Code](https://code.claude.com/docs/en/overview), signed in with a Pro or Max plan.
+
+1. On the Mac, paste this into Terminal. If macOS asks about the local network, allow it.
+
+   ```sh
+   curl -fsSLO https://raw.githubusercontent.com/Hydralo/t5-epaper-desk-organizer/development/computer/claude_usage.sh
+   sh claude_usage.sh install
+   ```
+
+   It says "Ready" and shows the numbers.
+2. Hold the button on the board, choose **Settings**, scan the QR code, open **Claude**, switch it on and save. The board finds the Mac by itself.
+
+If it does not, for example because the two are in different networks behind one router, enter the address that the script shows in the field **Computer**. The router has to let the board reach port 8765 of the Mac, and the address should not change.
+
+**How it works.** Every 15 minutes the script asks Claude Code with `claude -p /usage`, which sends no message to a model and uses up nothing. macOS itself waits at the port and starts the script for a moment when the board asks. **Neither the script nor the board ever sees the sign-in of Claude.** While the Mac sleeps, the numbers stay as they were. After an hour the screen says from when they are, after a day they disappear.
+
+`sh claude_usage.sh uninstall` removes everything again. If no numbers come, look at `~/Library/Application Support/desk-organizer/last.log`. Claude Code calls the [format of its report](https://code.claude.com/docs/en/agent-sdk/typescript#sdkusagereport) experimental, so an update of it may break this.
+
+<details>
+<summary><b>By way of Home Assistant, or from Linux</b></summary>
+
+With the address of Home Assistant, the script sends the numbers there as well: `sh claude_usage.sh install http://192.168.1.10:8123`. It needs [`desk_organizer.yaml`](homeassistant/desk_organizer.yaml) in there. Leave the switch on the board off, then it takes them from Home Assistant, which also works while the Mac sleeps.
+
+On Linux, call `claude_usage.sh refresh` from cron every 15 minutes and let systemd or inetd start `claude_usage.sh serve` at port 8765. Or call `claude_usage.sh refresh http://192.168.1.10:8123` for Home Assistant alone.
+
+</details>
 
 ## Home Assistant
 
@@ -115,7 +144,7 @@ Then add the sources you want. The board finds them by itself:
 | Calendar | Any calendar integration, for example [CalDAV](https://www.home-assistant.io/integrations/caldav/) for iCloud |
 | Printer | [ha-bambulab](https://github.com/greghesp/ha-bambulab), with its default English entity IDs |
 | Mail, instead of [directly](#mail) | [IMAP](https://www.home-assistant.io/integrations/imap/), once for each mailbox. Gmail needs an app password. The name of the device in Home Assistant is the name on the screen, so make it short. |
-| Claude usage limits | A small script on your computer, [see below](#claude-usage-limits) |
+| Claude usage limits, instead of [directly](#claude-usage-limits) | The same script, with the address of Home Assistant |
 
 <details>
 <summary><b>What the printer page shows</b></summary>
@@ -124,25 +153,11 @@ Every AMS that ha-bambulab reports, of any kind and number, with humidity and th
 
 </details>
 
-### Claude usage limits
-
-How much of the 5 hours and of the week a Claude plan has left. You need a Mac with [Claude Code](https://code.claude.com/docs/en/overview), signed in with a Pro or Max plan, and `desk_organizer.yaml` from this version in Home Assistant. In the folder of this repository, with the address of your Home Assistant:
-
-```sh
-homeassistant/claude_usage.sh install http://192.168.1.10:8123
-```
-
-Every 15 minutes it asks Claude Code with `claude -p /usage`, which sends no message to a model and uses up nothing. Only two percentages and two times go to Home Assistant. **Neither the script nor the board ever sees the sign-in of Claude.** If macOS asks whether it may find devices on your local network, allow it. `claude_usage.sh uninstall` removes it again; on Linux, call it with `send` from cron.
-
-While the computer sleeps, the numbers stay as they were. After an hour the screen says from when they are, after a day they disappear. If nothing arrives, look at `~/Library/Application Support/desk-organizer/last.log`.
-
-Claude Code calls the [format of this report](https://code.claude.com/docs/en/agent-sdk/typescript#sdkusagereport) experimental, so an update of it may break this.
-
 ## Settings
 
 Hold the button for 3 seconds to open the menu. There a press goes to the next line and holding the button for a second chooses it: install a new version, fetch fresh data, switch the colors, the language and the pause at night, or turn the picture upside down.
 
-What needs typing is on a page for a phone or a computer: Wi-Fi, the city, mailboxes, Home Assistant. Choose **Settings** in the menu and scan the QR code. The list shows what everything is set to; tap a line to change it, then press **Save and restart**.
+What needs typing is on a page for a phone or a computer: Wi-Fi, the city, mailboxes, Claude, Home Assistant. Choose **Settings** in the menu and scan the QR code. The list shows what everything is set to; tap a line to change it, then press **Save and restart**.
 
 <img src="docs/settings.png" alt="The settings page on a phone: Wi-Fi, weather, mail, Home Assistant, time, updates, screen and firmware update" width="800">
 
@@ -218,7 +233,7 @@ The board wakes up once a minute to move the digits of the clock, with the time 
 - **That key is permanent.** The first time you save the settings, or after an update from a version before 0.2.0, the firmware writes a random key into one of the six key slots of the ESP32-S3. This happens once and cannot be undone. If a suitable key is there already, it is used and nothing is written, and at least three slots always stay free. The board can still be flashed with any firmware, over USB as before.
 - Encryption does not protect against someone who takes the board and puts their own program on it: that program can use the key as well. If the board gets lost, revoke the app passwords and the token.
 - The token should belong to a user without administrator rights.
-- Anyone in your home network can send false Claude limits to Home Assistant, but nothing else that way.
+- The script for the limits of Claude gives two percentages and three times to anyone who asks the computer in its network, also in a café. Anyone in your home network can send false ones to Home Assistant. Nothing else is possible that way.
 - Updates come over HTTPS from the releases of this repository. They are not signed separately: whoever could publish a release here could also read the passwords on the boards that install it.
 - The settings page is reachable only through the board's own network. Its password of 12 characters is new each time and visible only on the screen. Pages of other sites cannot send anything to it.
 - The board checks who issued the certificate of a server and for which name, but not whether it has expired.

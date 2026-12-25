@@ -32,7 +32,7 @@ static void testState() {
     CHECK(!parseState("<html>", s) && !parseState("[]", s) && !parseState("", s));
     CHECK(parseState(R"({"state":"unavailable","attributes":{}})", s) && !s.ready);
     CHECK(parseState(DATA, s) && s.ready && s.mailError && !s.printerError);
-    CHECK(s.printer.doneAt == at("2026-12-22T16:05") && s.mail[0].unread == -1 && !s.hasLimits && !s.waiting);
+    CHECK(s.printer.doneAt == at("2026-12-22T16:05") && s.mail[0].unread == -1 && !s.usage.known && !s.waiting);
     CHECK(s.calendar.size() == 2 && s.calendar[0].allDay && !s.calendar[1].allDay);
     CHECK(at("unknown") == NEVER && at("") == NEVER && parseTime(nullptr) == NEVER && at("2026-13-01") == NEVER);
     CHECK(at("9999-12-31T00:00") == NEVER && at("2026-12-22T24:00") == NEVER && at("2026-12-22T10:-5") == NEVER && at("2100-12-31T23:59") > 0);
@@ -306,7 +306,7 @@ static void testLimits() {
     auto same = [&](const char *a, const char *b, Page page) {
         State s;
         s.options.main = "whole claude";
-        CHECK(parseState(a, s) && s.hasLimits);
+        CHECK(parseState(a, s) && s.usage.known);
         Screen(first, s, now).draw(page);
         CHECK(parseState(b, s));
         Screen(frame, s, now).draw(page);
@@ -316,10 +316,32 @@ static void testLimits() {
         // The window has ended since the limits were read.
         CHECK(same(R"({"state":"ok","attributes":{"claude":{"limits":{"at":"2026-12-22T14:00","session":{"percent":42,"resets_at":"2026-12-22T14:20"},"week":{"percent":60,"resets_at":"2026-12-25T00:00"}}}}})",
                    R"({"state":"ok","attributes":{"claude":{"limits":{"session":{"percent":0,"resets_at":null},"week":{"percent":60,"resets_at":"2026-12-25T00:00"}}}}})", page));
+        // A day later there are none.
+        State s;
+        s.usage = {true, {42, NEVER}, {60, NEVER}, now - DAY + 1};
+        CHECK(Screen(frame, s, now).has(PAGE_CLAUDE) && !Screen(frame, s, now + 1).has(PAGE_CLAUDE));
         // Old ones say so.
         CHECK(!same(R"({"state":"ok","attributes":{"claude":{"limits":{"at":"2026-12-22T13:20","session":{"percent":42,"resets_at":null},"week":{"percent":60,"resets_at":null}}}}})",
                     R"({"state":"ok","attributes":{"claude":{"limits":{"at":"2026-12-22T13:21","session":{"percent":42,"resets_at":null},"week":{"percent":60,"resets_at":null}}}}})", page));
     }
+}
+
+// The same from a computer.
+static void testUsage() {
+    const char *ANSWER = R"({"at":"2026-12-22T19:10:05+00:00","session":{"percent":27,"resets_at":"2026-12-23T00:00:00+00:00"},"week":{"percent":54,"resets_at":null}})";
+    State s;
+    CHECK(parseUsage(ANSWER, -300, s.ownUsage));
+    CHECK(s.ownUsage.at == at("2026-12-22T14:10") && s.ownUsage.session.resetsAt == at("2026-12-22T19:00") && s.ownUsage.session.percent == 27);
+    CHECK(s.ownUsage.week.percent == 54 && s.ownUsage.week.resetsAt == NEVER);
+    for (const char *bad : {"", "[]", "{}", "<html>", R"({"session":{"percent":1},"week":{"percent":2}})", R"({"at":"2026-12-22T19:10","session":null,"week":{"percent":2}})"}) {
+        CHECK(!parseUsage(bad, 0, s.ownUsage) && s.ownUsage.week.percent == 54);
+    }
+    // Only one of the two ways counts, and Home Assistant does not touch the other.
+    s.usage = {true, {1, NEVER}, {2, NEVER}, NEVER};
+    CHECK(s.limits().week.percent == 2);
+    s.options.claude = true;
+    CHECK(s.limits().week.percent == 54);
+    CHECK(parseState(R"({"state":"ok","attributes":{}})", s) && s.limits().week.percent == 54 && !s.usage.known);
 }
 
 // What Home Assistant sent looks the same after deep sleep.
@@ -334,7 +356,7 @@ static void testPacking() {
         State back;
         back.place = "Oslo";
         CHECK(unpackState(packed, back) && back.ready == s.ready && back.place == "Oslo");
-        CHECK(back.mailError == s.mailError && back.waitingSince == s.waitingSince && back.week.resetsAt == s.week.resetsAt);
+        CHECK(back.mailError == s.mailError && back.waitingSince == s.waitingSince && back.usage.week.resetsAt == s.usage.week.resetsAt);
         CHECK(packState(back, 3000) == packed);
         back.place = "";
         for (Page page : {PAGE_MAIN, PAGE_CALENDAR, PAGE_PRINTER, PAGE_MAIL, PAGE_CLAUDE}) {
@@ -423,7 +445,7 @@ static void testLayout() {
             full.printer.job = longest;
             for (Ams &a : full.printer.ams) for (Slot &slot : a.slots) slot.type = longest;
             full.printer.status = mix & 16 ? Printer::FAILED : Printer::PAUSED;
-            full.session.percent = full.week.percent = 100;
+            full.usage.session.percent = full.usage.week.percent = 100;
         }
         Screen view(frame, full, now);
         for (const Widget *w : WIDGETS) {
@@ -591,7 +613,7 @@ static void testWeather() {
             State part = s;
             if (mix & 1) part.calendar.clear();
             if (mix & 2) part.printer.status = Printer::NONE;
-            if (mix & 4) part.hasLimits = true;
+            if (mix & 4) part.usage.known = true;
             if (mix & 8) part.mail.assign(mix & 1 ? 9 : 2, Mailbox{"A mailbox", 12345});
             part.options.hours12 = mix & 16;
             part.options.russian = mix & 32;
@@ -754,6 +776,7 @@ int main() {
     testNotices();
     testOccasions();
     testLimits();
+    testUsage();
     testPacking();
     testJournal();
     testZone();

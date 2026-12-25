@@ -13,7 +13,7 @@ static const Text NAME = {"Claude", "Claude"};
 constexpr int OLD = 60;                     // minutes
 
 static std::string asOf(const View &v) {
-    const Minutes at = v.s.limitsAt;
+    const Minutes at = v.s.limits().at;
     return at == NEVER || v.now - at < OLD ? "" : format(v.t(AS_OF), v.when(at).c_str());
 }
 
@@ -23,7 +23,7 @@ static Limit current(const View &v, const Limit &read) {
 }
 
 static void block(View &v, int y, int bottom, Span c) {
-    const Limit both[] = {current(v, v.s.session), current(v, v.s.week)};
+    const Limit both[] = {current(v, v.s.limits().session), current(v, v.s.limits().week)};
     bool wide = c.x1 - c.x0 > COLUMN;
     int half = (c.x1 - c.x0 - GAP) / 2;
     // The 5 hours end within a day: the time alone is clear, and with a weekday it would not fit.
@@ -67,9 +67,9 @@ static bool tell(const View &v, Notice what, int, Told &out) {
 }
 
 static void page(View &v) {
-    v.title(ICON_TERMINAL, "Claude", v.s.hasLimits ? asOf(v) : "");
-    if (v.s.hasLimits) {
-        const Limit both[] = {current(v, v.s.session), current(v, v.s.week)};
+    v.title(ICON_TERMINAL, "Claude", v.s.limits().fresh(v.now) ? asOf(v) : "");
+    if (v.s.limits().fresh(v.now)) {
+        const Limit both[] = {current(v, v.s.limits().session), current(v, v.s.limits().week)};
         for (int i = 0; i < 2; i++) {
             int y = 122 + i * 160;
             v.number(M, y, format("%d%%", both[i].percent), 12);
@@ -91,10 +91,10 @@ const Widget CLAUDE_WIDGET = {
     .key = "claude",
     .name = NAME,
     .place = Widget::COLUMN,
-    .hasBlock = [](const View &v) { return v.s.hasLimits; },
+    .hasBlock = [](const View &v) { return v.s.limits().fresh(v.now); },
     .block = block,
     .corner = nullptr,
-    .hasPage = [](const View &v) { return v.s.hasLimits || v.s.waiting; },
+    .hasPage = [](const View &v) { return v.s.limits().fresh(v.now) || v.s.waiting; },
     .page = page,
     .silent = &State::claudeError,
     .problems = [](const View &v) -> NoticeSet { return v.s.waiting ? bitOf(Notice::CLAUDE_WAITS) : 0; },

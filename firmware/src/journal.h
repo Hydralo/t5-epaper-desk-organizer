@@ -31,7 +31,7 @@ enum Incident : uint8_t {
     NO_CLOCK_CHIP,
 };
 
-enum Source : uint8_t { FROM_WIFI, FROM_HOME, FROM_WEATHER, FROM_TIME };
+enum Source : uint8_t { FROM_WIFI, FROM_HOME, FROM_WEATHER, FROM_TIME, FROM_COMPUTER };
 
 struct Entry {
     uint32_t number;                        // counts on for ever

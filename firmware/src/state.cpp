@@ -94,6 +94,7 @@ static State withoutHome(const State &s) {
     out.place = s.place;
     out.ownMail = s.ownMail;
     out.letters = s.letters;
+    out.ownUsage = s.ownUsage;
     return out;
 }
 
@@ -150,10 +151,7 @@ bool parseState(const char *json, State &out) {
     }
 
     JsonVariantConst limits = claude["limits"], attention = claude["attention"];
-    out.hasLimits = limits.is<JsonObjectConst>();
-    out.session = limit(limits["session"]);
-    out.week = limit(limits["week"]);
-    out.limitsAt = parseTime(limits["at"]);
+    out.usage = {limits.is<JsonObjectConst>(), limit(limits["session"]), limit(limits["week"]), parseTime(limits["at"])};
     out.waiting = attention.is<JsonObjectConst>();
     out.waitingProject = str(attention["project"]);
     out.waitingMessage = str(attention["message"]);
@@ -161,6 +159,16 @@ bool parseState(const char *json, State &out) {
 
     out.ready = str(doc["state"]) == "ok";
     leaveOut(out);
+    return true;
+}
+
+bool parseUsage(const char *json, int offset, Usage &out) {
+    JsonDocument doc;
+    if (deserializeJson(doc, json) || !doc["session"]["percent"].is<int>() || !doc["week"]["percent"].is<int>()) return false;
+    Usage read = {true, limit(doc["session"]), limit(doc["week"]), parseTime(doc["at"])};
+    if (read.at == NEVER) return false;
+    for (Minutes *time : {&read.at, &read.session.resetsAt, &read.week.resetsAt}) if (*time != NEVER) *time += offset;
+    out = read;
     return true;
 }
 
@@ -267,12 +275,12 @@ template <class Way> static void fields(Way &way, State &s) {
         way(box.name);
         number(way, box.unread);
     }
-    for (bool *v : {&s.hasLimits, &s.waiting, &s.printerError, &s.calendarError, &s.mailError, &s.claudeError, &s.ready}) flag(way, *v);
-    for (Limit *l : {&s.session, &s.week}) {
+    for (bool *v : {&s.usage.known, &s.waiting, &s.printerError, &s.calendarError, &s.mailError, &s.claudeError, &s.ready}) flag(way, *v);
+    for (Limit *l : {&s.usage.session, &s.usage.week}) {
         number(way, l->percent);
         way(l->resetsAt);
     }
-    way(s.limitsAt);
+    way(s.usage.at);
     way(s.waitingProject);
     way(s.waitingMessage);
     way(s.waitingSince);

@@ -33,6 +33,16 @@ struct Limit {
     Minutes resetsAt;               // then it begins again at 0
 };
 
+// How much of the limits of a Claude plan is used.
+struct Usage {
+    bool known;
+    Limit session, week;
+    Minutes at;                     // when it was read, NEVER: just now
+
+    bool fresh(Minutes now) const { return known && (at == NEVER || now - at < DAY); }
+};
+constexpr Usage NO_USAGE = {false, {0, NEVER}, {0, NEVER}, NEVER};
+
 struct Slot {
     std::string type, color;        // type is empty: no spool
     int shade = 15;                 // of the filament on the screen, 0 black .. 15 white
@@ -67,6 +77,7 @@ struct Options {
     int nightStart = 23 * 60, nightEnd = 7 * 60;
     bool dark = false;                      // white on black
     bool calendar = true, printer = true, mail = true;   // blocks to show
+    bool claude = false;                    // ask a computer for the limits, not Home Assistant
     // A Layout and the key of a Widget for each of its places, such as
     // "wide-halves calendar printer mail". Anything else: the board decides.
     std::string main;
@@ -79,9 +90,7 @@ struct State {
     Printer printer;
     std::vector<Event> calendar;
     std::vector<Mailbox> mail;
-    bool hasLimits = false;
-    Limit session{}, week{};
-    Minutes limitsAt = NEVER;       // when they were read, NEVER: just now
+    Usage usage = NO_USAGE;
     bool waiting = false;           // Claude needs an answer
     std::string waitingProject, waitingMessage;
     Minutes waitingSince = NEVER;
@@ -97,6 +106,9 @@ struct State {
     std::string place;              // that the weather is for
     std::vector<Mailbox> ownMail;   // the mailboxes that the board reads itself
     std::vector<Letter> letters;    // the newest ones in them
+    Usage ownUsage = NO_USAGE;      // from a computer, see Options::claude
+
+    const Usage &limits() const { return options.claude ? ownUsage : usage; }
 };
 
 // `json` is an entity from /api/states/<entity_id>, or only its attributes.
@@ -112,6 +124,10 @@ bool unpackState(const std::string &packed, State &out);
 
 // "2026-12-22T14:20..." or "2026-12-22"; NEVER if it is something else.
 Minutes parseTime(const char *iso);
+
+// The answer of claude_usage.sh, its times are UTC. `offset`: see offsetAt().
+// False if it is something else.
+bool parseUsage(const char *json, int offset, Usage &out);
 
 // "23:05" in minutes; -1 if it is something else.
 int parseClock(const char *text);
