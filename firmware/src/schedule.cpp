@@ -13,13 +13,12 @@ bool Schedule::fetchDue(Minutes now) {
     return now >= fetchAt || fetchAt > now + 2 * DAY;   // the latter if the clock was wrong
 }
 
-void Schedule::fetched(const State &s, Minutes now, bool ok, bool homeAssistant) {
+void Schedule::fetched(const State &s, Minutes now, bool ok, int every) {
     failures = ok ? 0 : failures + 1;
     if (!ok) fetchAt = now + (failures == 1 ? 2 : failures < 8 ? 10 : 60);
-    else if (!homeAssistant) fetchAt = now + DAY;   // only to set the clock
-    else fetchAt = now + s.options.refreshMinutes;
+    else fetchAt = now + every;
     // At night the radio is off, but the clock goes on.
-    if (homeAssistant && s.options.isNight(fetchAt)) fetchAt = nightEnds(s, fetchAt);
+    if (every < DAY && s.options.isNight(fetchAt)) fetchAt = nightEnds(s, fetchAt);
 }
 
 // The next page that has something to show; with none, asks for fresh data.

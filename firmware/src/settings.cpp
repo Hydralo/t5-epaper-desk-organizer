@@ -13,10 +13,13 @@ Settings loadSettings() {
         s.token = p.getString("token");
         s.zone = p.getString("zone");
         s.city = p.getString("city");
+        s.weather = p.getString("weather");
+        s.place = {p.getString("place").c_str(), p.getFloat("latitude"), p.getFloat("longitude")};
         s.rotated = p.getBool("rotated");
         Options &o = s.options;
         o.russian = p.getBool("russian", o.russian);
         o.hours12 = p.getBool("hours12", o.hours12);
+        o.fahrenheit = p.getBool("fahrenheit", o.fahrenheit);
         o.refreshMinutes = p.getInt("refresh", o.refreshMinutes);
         o.nightStart = p.getInt("night_from", o.nightStart);
         o.nightEnd = p.getInt("night_to", o.nightEnd);
@@ -28,6 +31,19 @@ Settings loadSettings() {
     return s;
 }
 
+static void putPlace(Preferences &p, const Place &place) {
+    p.putString("place", place.name.c_str());
+    p.putFloat("latitude", place.latitude);
+    p.putFloat("longitude", place.longitude);
+}
+
+void savePlace(const Place &place) {
+    Preferences p;
+    p.begin("organizer", false);
+    putPlace(p, place);
+    p.end();
+}
+
 void saveSettings(const Settings &s) {
     Preferences p;
     p.begin("organizer", false);
@@ -37,10 +53,13 @@ void saveSettings(const Settings &s) {
     p.putString("token", s.token);
     p.putString("zone", s.zone);
     p.putString("city", s.city);
+    p.putString("weather", s.weather);
+    putPlace(p, s.place);
     p.putBool("rotated", s.rotated);
     const Options &o = s.options;
     p.putBool("russian", o.russian);
     p.putBool("hours12", o.hours12);
+    p.putBool("fahrenheit", o.fahrenheit);
     p.putInt("refresh", o.refreshMinutes);
     p.putInt("night_from", o.nightStart);
     p.putInt("night_to", o.nightEnd);

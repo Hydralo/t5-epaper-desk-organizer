@@ -33,8 +33,13 @@ button.plain{background:none;color:inherit;border:1px solid var(--line);font-wei
 <label>Password<input name=password id=password type=password autocomplete=off maxlength=63 placeholder="{{password}}"></label>
 <label class=check><input type=checkbox onclick="password.type=this.checked?'text':'password'">Show password</label>
 </fieldset>
+<fieldset><legend>Weather</legend>
+<label>City or ZIP code<input name=weather autocorrect=off maxlength=60 placeholder="Portland, Maine" value="{{weather}}"></label>
+<small>If there are several, add the state or the country. Leave it empty for no weather. The forecast comes from Open-Meteo.com.</small>
+<label>Degrees<select name=degrees><option value=C>Celsius, wind in m/s<option value=F{{fahrenheit}}>Fahrenheit, wind in mph</select></label>
+</fieldset>
 <fieldset><legend>Home Assistant</legend>
-<small>Optional. Without it the screen shows only the clock.</small>
+<small>Optional. It adds the calendar, the printer and mail.</small>
 <label>Address<input name=server type=url autocapitalize=none autocorrect=off placeholder="http://192.168.1.10:8123" value="{{server}}"></label>
 <label>Token<input name=token type=password autocomplete=off maxlength=1000 placeholder="{{token}}"></label>
 </fieldset>

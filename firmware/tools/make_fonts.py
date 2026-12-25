@@ -10,10 +10,9 @@ from PIL import Image, ImageDraw, ImageFont
 
 ROOT = Path(__file__).resolve().parent.parent
 SIZES = [("Medium", 24), ("Medium", 26), ("Medium", 32),
-         ("Bold", 24), ("Bold", 26), ("Bold", 28), ("Bold", 30), ("Bold", 32), ("Bold", 44), ("Bold", 120)]
+         ("Bold", 24), ("Bold", 26), ("Bold", 32), ("Bold", 44)]
 CHARS = sorted(set(map(chr, range(0x20, 0x7F))) | set(map(chr, range(0xA0, 0x180))) | set(map(chr, range(0x410, 0x450)))
                | set("ЁёІіЇїЄєҐґЎў–—‘’“”„•…€№−"))
-BIG_CHARS = "0123456789%"            # the 120 px size
 
 
 def glyph(font, char):
@@ -36,7 +35,7 @@ def main():
         font = ImageFont.truetype(str(ROOT / "fonts" / f"Inter-{weight}.otf"), size)
         name = f"{weight.lower()}{size}"
         data, rows = b"", []
-        for char in sorted(BIG_CHARS) if size == 120 else CHARS:
+        for char in CHARS:
             advance, left, top, w, h, pixels = glyph(font, char)
             rows.append(f"    {{{ord(char)}, {len(data)}, {advance}, {left}, {top}, {w}, {h}}},")
             data += pixels

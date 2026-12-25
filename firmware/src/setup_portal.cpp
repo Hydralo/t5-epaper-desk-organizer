@@ -40,6 +40,8 @@ static String value(const String &name, const Settings &s, const String &network
     if (name == "password") return saved(s.password);
     if (name == "server") return escape(s.server);
     if (name == "token") return saved(s.token);
+    if (name == "weather") return escape(s.weather);
+    if (name == "fahrenheit") return selected(o.fahrenheit);
     if (name == "city") return escape(s.city);
     if (name == "zone") return escape(s.zone);
     if (name == "hours12") return selected(o.hours12);
@@ -95,6 +97,9 @@ static String readForm(WebServer &web, const Settings &current, Settings &s) {
     s.zone = web.arg("zone");
     s.city = web.arg("city");
     s.rotated = web.hasArg("rotated");
+    s.weather = web.arg("weather");
+    s.weather.trim();
+    if (s.weather == current.weather) s.place = current.place;
     s.server.trim();
     s.token.trim();
     s.server.toLowerCase();
@@ -105,6 +110,7 @@ static String readForm(WebServer &web, const Settings &current, Settings &s) {
 
     Options &o = s.options;
     o.russian = web.arg("lang") == "ru";
+    o.fahrenheit = web.arg("degrees") == "F";
     o.hours12 = web.arg("hours") == "12";
     for (int minutes : REFRESH_CHOICES) {
         if (web.arg("refresh").toInt() == minutes) o.refreshMinutes = minutes;

@@ -16,4 +16,4 @@ struct Font {
 };
 
 extern const Font medium24, medium26, medium32;
-extern const Font bold24, bold26, bold28, bold30, bold32, bold44, bold120;
+extern const Font bold24, bold26, bold32, bold44;

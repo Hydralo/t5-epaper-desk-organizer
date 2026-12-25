@@ -2,8 +2,8 @@
 
 # T5 E-Paper Desk Organizer
 
-**Your clock, calendar, 3D printer and mail on a quiet paper screen.**<br>
-No server, no cloud account. The board reads Home Assistant and draws everything itself.
+**Your clock, weather, calendar, 3D printer and mail on a quiet paper screen.**<br>
+No server, no cloud account. The board gets its data and draws everything itself.
 
 [![Build](https://github.com/Hydralo/t5-epaper-desk-organizer/actions/workflows/build.yml/badge.svg)](https://github.com/Hydralo/t5-epaper-desk-organizer/actions/workflows/build.yml)
 [![License: MIT](https://img.shields.io/badge/license-MIT-black)](LICENSE)
@@ -11,7 +11,7 @@ No server, no cloud account. The board reads Home Assistant and draws everything
 [![PlatformIO](https://img.shields.io/badge/PlatformIO-Arduino-F5822A?logo=platformio&logoColor=white)](https://platformio.org)
 [![Home Assistant](https://img.shields.io/badge/Home_Assistant-2024.10+-18BCF2?logo=homeassistant&logoColor=white)](https://www.home-assistant.io)
 
-<img src="docs/hero.png" alt="The main screen: a large clock, the date, unread mail, events of today and tomorrow, and a print at 71 percent" width="800">
+<img src="docs/hero.png" alt="The main screen: a large clock, the date and the weather, events of today and tomorrow, a print at 71 percent and unread mail" width="800">
 
 [Hardware](#hardware) · [Quick start](#quick-start) · [Home Assistant](#home-assistant) · [Settings](#settings) · [How it works](#how-it-works) · [Development](#development)
 
@@ -20,9 +20,11 @@ No server, no cloud account. The board reads Home Assistant and draws everything
 ## Features
 
 - **Clock** that moves every minute without flashing the whole screen, in 24 or 12 hours.
+- **Weather** now, for the next hours and days, for any city. It comes straight from [Open-Meteo](https://open-meteo.com), without a key or an account.
 - **Calendar** for today and tomorrow, with the current event highlighted. Any calendar in Home Assistant works, such as iCloud or Google.
 - **3D printer**: progress and finish time of a Bambu Lab print, temperatures, and every AMS with the filament left on each spool.
 - **Mail**: how many unread messages wait in each mailbox.
+- **Works alone.** Clock and weather need only Wi-Fi. Home Assistant is optional and adds the calendar, the printer and mail.
 - **Only what matters.** Blocks with nothing to show disappear, and the rest takes their place.
 - **Setup from a phone.** Scan the QR code on the screen; there is no app to install and no file to edit on the board.
 - **Sleeps between updates**, and Wi-Fi rests at night while the clock goes on.
@@ -30,10 +32,10 @@ No server, no cloud account. The board reads Home Assistant and draws everything
 
 | | |
 |:---:|:---:|
-| ![Calendar for two days](docs/screens/calendar.png) | ![Printer page with four spools](docs/screens/page_printer.png) |
-| Nothing is printing: the calendar takes the room | Printer page with the spools in the AMS |
-| ![Calendar page](docs/screens/page_calendar.png) | ![Large clock and the date](docs/screens/clock.png) |
-| Calendar page | Nothing planned, or no Home Assistant at all |
+| ![Clock, weather now and a forecast](docs/screens/only_weather.png) | ![Weather page](docs/screens/page_weather.png) |
+| Without Home Assistant: clock and forecast | Weather page |
+| ![Printer page with four spools](docs/screens/page_printer.png) | ![Calendar page](docs/screens/page_calendar.png) |
+| Printer page with the spools in the AMS | Calendar page |
 
 <sub>These pictures are drawn on a computer by the same code that runs on the board.</sub>
 
@@ -52,18 +54,18 @@ The button in use is the third one on the board, next to RST and BOOT.
 1. Install [VS Code](https://code.visualstudio.com) with the [PlatformIO](https://platformio.org/install/ide?install=vscode) extension, and open the `firmware` folder of this repository in it.
 2. Connect the board by USB, press RST, then press **Upload** in PlatformIO.
 3. Scan the QR code on the screen with a phone to join the board's own network. The settings page opens by itself.
-4. Enter your Wi-Fi (2.4 GHz) and save. The clock appears.
+4. Enter your Wi-Fi (2.4 GHz) and your city, and save. The clock and the forecast appear.
 
 <img src="docs/screens/setup.png" alt="The setup screen with a QR code, the name of the network and its password" width="480">
 
-That is already a working clock. For everything else, connect [Home Assistant](#home-assistant).
+That is all it needs. For the calendar, the printer and mail, connect [Home Assistant](#home-assistant).
 
 > [!TIP]
 > The USB port disappears while the board sleeps. Press RST and it is back for a minute. If Upload still fails, hold BOOT, press RST, release BOOT and try again.
 
 ## Home Assistant
 
-You need version 2024.10 or later. One file collects the data for the board into `sensor.desk_organizer`.
+Optional. You need version 2024.10 or later. One file collects the data for the board into `sensor.desk_organizer`.
 
 1. Copy [`homeassistant/desk_organizer.yaml`](homeassistant/desk_organizer.yaml) into a `packages` folder next to `configuration.yaml`, and add this to `configuration.yaml`:
 
@@ -96,9 +98,9 @@ Every AMS that ha-bambulab reports, of any kind and number, with humidity and th
 
 Hold the button for 3 seconds and scan the QR code.
 
-<img src="docs/settings.png" alt="The settings page on a phone: Wi-Fi, Home Assistant, time, updates, screen and firmware update" width="800">
+<img src="docs/settings.png" alt="The settings page on a phone: Wi-Fi, weather, Home Assistant, time, updates, screen and firmware update" width="800">
 
-A short press turns the page: main, calendar, printer. The main page returns after 3 minutes. If there is only one page, a press fetches fresh data.
+A short press turns the page: main, calendar, printer, weather. The main page returns after 3 minutes. If there is only one page, a press fetches fresh data.
 
 **Update.** Choose a new `firmware.bin` at the bottom of the settings page. The settings stay.
 
@@ -111,15 +113,17 @@ flowchart LR
     C[Calendars] --> HA
     P[Bambu Lab printer] --> HA
     M[Mailboxes] --> HA
-    HA["Home Assistant<br>sensor.desk_organizer"] -- "Wi-Fi, every 10 minutes" --> B["T5 board<br>draws the screen"]
+    HA["Home Assistant, optional<br>sensor.desk_organizer"] -- "every 10 minutes" --> B["T5 board<br>draws the screen"]
+    O[Open-Meteo] -- "every 30 minutes" --> B
 ```
 
-The board wakes up once a minute to move the digits of the clock, with the time from the clock chip and Wi-Fi off. Every 10 minutes it reads one sensor from Home Assistant and draws the whole screen. The rest of the time it sleeps.
+The board wakes up once a minute to move the digits of the clock, with the time from the clock chip and Wi-Fi off. Every 10 minutes it reads one sensor from Home Assistant, every 30 minutes it asks for the forecast, and it draws the whole screen. The rest of the time it sleeps.
 
 A black bar at the bottom says when something needs attention: the battery is low, Home Assistant does not answer, or one of the sources fails.
 
 ### Security
 
+- The forecast is fetched over HTTPS. Open-Meteo gets the coordinates of the city, not of your home.
 - The board talks plain HTTP to Home Assistant, so keep it in your home network.
 - The Wi-Fi password and the token are stored on the board unencrypted. That is why the token should belong to a user without administrator rights.
 - The settings page is reachable only through the board's own network, and its password is new each time and visible only on the screen.
@@ -131,7 +135,7 @@ The layout does not depend on the board, so it can be changed and tested on a co
 ```sh
 cd firmware
 JSON=.pio/libdeps/T5-ePaper-S3/ArduinoJson/src
-CORE="src/screen.cpp src/state.cpp src/fonts.cpp"
+CORE="src/screen.cpp src/state.cpp src/weather.cpp src/fonts.cpp"
 
 # draw a page into a picture
 c++ -std=c++17 -I$JSON -o preview tools/preview.cpp $CORE
@@ -144,17 +148,22 @@ c++ -std=c++17 -I$JSON -o test tools/test.cpp src/schedule.cpp $CORE && ./test
 | Path | What is there |
 |---|---|
 | `firmware/src/screen.cpp` | everything that is drawn |
+| `firmware/src/icons.h` | the icons, as text |
+| `firmware/src/weather.cpp` | the forecast of Open-Meteo |
 | `firmware/src/schedule.cpp` | when to fetch and what to redraw |
 | `firmware/src/board.cpp` | everything specific to the LilyGO board |
 | `firmware/src/setup_page.h` | the settings page |
 | `firmware/tools` | preview, tests, sample data, font maker |
 | `homeassistant` | the file for Home Assistant |
 
+New blocks and pages follow the [design rules](docs/design.md), so that everything looks like one piece.
+
 ## Status
 
-- [x] Clock, calendar, printer, mail
+- [x] Clock, weather, calendar, printer, mail
 - [x] Settings page and updates over Wi-Fi
 - [ ] Battery life has not been measured yet
+- [ ] Mail, printer and calendar straight from the source, without Home Assistant
 - [ ] Claude usage limits: the screen is ready, the source in Home Assistant is not
 - [ ] Printed enclosure
 - [ ] Installation from the browser, without VS Code
@@ -163,4 +172,6 @@ c++ -std=c++17 -I$JSON -o test tools/test.cpp src/schedule.cpp $CORE && ./test
 
 The code is under the [MIT license](LICENSE). The [Inter](https://rsms.me/inter/) font in `firmware/fonts` is under the SIL Open Font License. The firmware links the GPL-3.0 library [LilyGo-EPD47](https://github.com/Xinyuan-LilyGO/LilyGo-EPD47), so a compiled `firmware.bin` as a whole falls under GPL-3.0.
 
-Not affiliated with LilyGO, Bambu Lab or Home Assistant.
+The weather is by [Open-Meteo.com](https://open-meteo.com), under [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/). Its free service is for [non-commercial use](https://open-meteo.com/en/terms).
+
+Not affiliated with Open-Meteo, LilyGO, Bambu Lab or Home Assistant.

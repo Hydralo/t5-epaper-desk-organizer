@@ -1,8 +1,9 @@
 // Desk organizer firmware.
 //
 // Every minute the board wakes up and moves the digits of the clock. Every ten
-// minutes it reads one sensor from Home Assistant and draws the whole screen.
-// The rest of the time it sleeps. Without Home Assistant it is just a clock.
+// minutes it asks for fresh data and draws the whole screen. The rest of the
+// time it sleeps. The weather comes from the internet, the calendar, the printer
+// and mail from one sensor of Home Assistant. Both are optional.
 //
 // Button (GPIO21): a press shows the next page, holding it for 3 s opens setup.
 
@@ -10,6 +11,7 @@
 #include <ESPmDNS.h>
 #include <HTTPClient.h>
 #include <WiFi.h>
+#include <WiFiClientSecure.h>
 #include <esp_rom_sys.h>
 #include <esp_sleep.h>
 #include <esp_sntp.h>
@@ -23,10 +25,13 @@
 static constexpr char SENSOR[] = "sensor.desk_organizer";
 static constexpr uint32_t WIFI_TIMEOUT_MS = 15000;
 static constexpr size_t MAX_DATA = 6000;
+static constexpr int WEATHER_MINUTES = 30;          // it changes slowly, and each request costs battery
 
 // Survive deep sleep, but not a reset or a power cut.
 RTC_DATA_ATTR static char data[MAX_DATA + 1];       // the last answer of Home Assistant, JSON
 static constexpr Schedule FRESH_SCHEDULE;           // constexpr, or each wake-up would reset it
+static constexpr Weather NO_WEATHER;
+RTC_DATA_ATTR static Weather weather = NO_WEATHER;
 RTC_DATA_ATTR static char problem[100];             // the last fetch failed because of this
 RTC_DATA_ATTR static uint32_t clockSetAt = 0;       // UTC
 RTC_DATA_ATTR static Schedule schedule = FRESH_SCHEDULE;
@@ -163,14 +168,60 @@ static String download() {
     if (code == HTTP_CODE_NOT_FOUND) return String("no ") + SENSOR + " in Home Assistant";
     if (code != HTTP_CODE_OK) return "Home Assistant error " + String(code);
     if (body.length() > MAX_DATA) return "Too much data: " + String(body.length()) + " bytes";
-    State fresh;
-    fresh.options = settings.options;
+    State fresh = state;
     if (!parseState(body.c_str(), fresh)) return "Home Assistant sent no JSON";
     if (!fresh.ready) return String(SENSOR) + " is not ready yet";
 
     memcpy(data, body.c_str(), body.length() + 1);
     state = fresh;
     if (utc) setClock(utc);
+    return "";
+}
+
+// The certificates of all public authorities, part of the libraries of the chip.
+extern const uint8_t CERTIFICATES[] asm("_binary_x509_crt_bundle_start");
+
+// GET over HTTPS. The answer is empty if there is none.
+static String getPublic(const String &url) {
+    WiFiClientSecure tls;
+    tls.setCACertBundle(CERTIFICATES);
+    tls.setHandshakeTimeout(10);
+    HTTPClient http;
+    http.setConnectTimeout(5000);
+    http.setTimeout(10000);
+    http.useHTTP10(true);                           // no chunks
+    if (!http.begin(tls, url)) return "";
+    const char *wanted[] = {"Date"};
+    http.collectHeaders(wanted, 1);
+    int code = http.GET();
+    String body = code == HTTP_CODE_OK ? http.getString() : "";
+    uint32_t utc = parseHttpDate(http.header("Date"));
+    http.end();
+    if (code != HTTP_CODE_OK) log_w("%s: %d", url.substring(0, url.indexOf('?')).c_str(), code);
+    else if (utc) setClock(utc);
+    return body;
+}
+
+static bool weatherDue(Minutes now) {
+    if (weather.fahrenheit != settings.options.fahrenheit) return true;
+    return !weather.known(now) || weather.at > now || now - weather.at >= WEATHER_MINUTES;
+}
+
+// Returns an error to show, or "". An old forecast stays until it ends.
+static String downloadWeather() {
+    if (settings.place.name.empty()) {
+        std::string query = settings.weather.c_str();
+        String body = getPublic(String("https://geocoding-api.open-meteo.com") + placePath(query).c_str());
+        if (body.isEmpty()) return "The weather service does not answer";
+        if (!parsePlace(body.c_str(), query, settings.place)) return "No city \"" + settings.weather + "\" for the weather";
+        savePlace(settings.place);
+        state.place = settings.place.name;
+    }
+    String body = getPublic(String("https://api.open-meteo.com") + forecastPath(settings.place, settings.options.fahrenheit).c_str());
+    if (body.isEmpty()) return "The weather service does not answer";
+    // The clock may have been set only now, by that answer.
+    if (!parseForecast(body.c_str(), localNow(), weather)) return "The weather service sent no forecast";
+    state.weather = weather;
     return "";
 }
 
@@ -184,6 +235,10 @@ static String fetch() {
     String error;
     if (connectWifi()) {
         if (settings.homeAssistant()) error = download();
+        if (settings.weather.length() && weatherDue(localNow())) {
+            String sky = downloadWeather();
+            if (error.isEmpty()) error = sky;
+        }
         uint32_t now = Board::clock();
         if (!now || now - clockSetAt > 24 * 3600) {
             if (!syncClock() && !now) error = "Cannot get the time from the internet";
@@ -201,7 +256,10 @@ static String fetch() {
     String brief = details < 0 ? error : error.substring(0, details);
     brief.replace("\n", ". ");
     strlcpy(problem, brief.c_str(), sizeof(problem));
-    if (Board::clock()) schedule.fetched(state, localNow(), error.isEmpty(), settings.homeAssistant());
+    // With nothing to ask for, only to set the clock.
+    int every = settings.homeAssistant() ? settings.options.refreshMinutes
+              : settings.weather.length() ? max(settings.options.refreshMinutes, WEATHER_MINUTES) : DAY;
+    if (Board::clock()) schedule.fetched(state, localNow(), error.isEmpty(), every);
     log_i("fetched at %d, next at %d, failures %d", localNow(), schedule.fetchAt, schedule.failures);
     return error;
 }
@@ -211,9 +269,9 @@ static String fetch() {
 static Screen screen(Minutes now) {
     Screen out(Board::frame(), state, now);
     out.battery = Board::batteryPercent(volts);
-    out.homeAssistant = settings.homeAssistant();
+    out.connected = settings.homeAssistant() || settings.weather.length();
     // One lost connection is not worth a word, unless there is no data at all.
-    if (schedule.failures > 1 || !data[0]) out.problem = problem;
+    if (schedule.failures > 1 || (settings.homeAssistant() && !data[0])) out.problem = problem;
     return out;
 }
 
@@ -348,6 +406,8 @@ void setup() {
     settings = loadSettings();
     Board::rotated = settings.rotated;
     state.options = settings.options;
+    if (settings.weather.length()) state.weather = weather;
+    state.place = settings.place.name;
     if (!Board::frame()) Board::sleep(3600);
     checkBattery();
     bool pressed = cause == ESP_SLEEP_WAKEUP_EXT1;      // so the press began before millis() did

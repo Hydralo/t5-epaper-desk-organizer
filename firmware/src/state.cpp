@@ -88,9 +88,12 @@ bool parseState(const char *json, State &out) {
     if (deserializeJson(doc, json) || !doc.is<JsonObject>()) return false;
     JsonVariantConst a = doc.as<JsonVariantConst>();
     if (a["attributes"].is<JsonObjectConst>()) a = a["attributes"];
-    const Options options = out.options;
-    out = State();
-    out.options = options;
+    State fresh;
+    fresh.options = out.options;
+    fresh.weather = out.weather;
+    fresh.place = out.place;
+    out = fresh;
+    const Options &options = out.options;
 
     for (JsonVariantConst e : a["errors"].as<JsonArrayConst>()) {
         std::string name = str(e);

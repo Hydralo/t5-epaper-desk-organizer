@@ -23,7 +23,7 @@ void setClock(uint32_t utc);        // of the processor
 bool saveClock();                   // to the chip that keeps better time; false if it does not answer
 uint32_t clock();                   // seconds since 1970, UTC; 0 if not set. Quick
 float batteryVolts();               // 0 if there seems to be no battery
-int batteryPercent(float volts);    // -1 without a battery
+int batteryPercent(float volts);    // -1 on a cable
 bool batteryEmpty(float volts);
 [[noreturn]] void sleep(uint32_t seconds);  // 0: until the button is pressed
 }

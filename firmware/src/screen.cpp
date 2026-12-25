@@ -1,34 +1,41 @@
 #include "screen.h"
 
 #include <stdio.h>
+#include <stdlib.h>
 #include <string.h>
 
 #include <algorithm>
 
 static constexpr int M = 28;                        // margin, leaves room for the bezel
 static constexpr int GAP = 32, COLUMN = (W - 2 * M - 2 * GAP) / 3;
-static constexpr int DOTS_Y = 519;
+static constexpr int FOOT_Y = 519;                  // middle of the line with the pages and the power
 static constexpr int TOAST_Y = TOAST.y, TOAST_H = TOAST.h;
 static constexpr int BLACK = 0, GRAY = 4, LIGHT = 11, WHITE = 15;
 
 enum { TODAY, TOMORROW, ALL_DAY, MORE, PRINTER, PREPARING, PAUSED, FAILED, FINISHED, DONE_AT, LAYER, SESSION, WEEK,
-       RESETS, CALENDAR, MAIL, NOTHING, WAITING, BATTERY, CHARGE, NO_HA, CONNECT_HA, NOT_UPDATED, NO_DATA,
+       RESETS, CALENDAR, MAIL, NOTHING, WAITING, BATTERY, CHARGE, NOT_UPDATED, NO_DATA,
        ALSO_TOMORROW, NOT_PRINTING, EMPTY, NOZZLE, BED, CHAMBER, HUMIDITY, DRYING,
-       HOLDER, GRAMS };
+       HOLDER, GRAMS, FEELS, WIND, CREDIT, ONLY_CLOCK, ADD_SOURCES };
 
 static const char *const EN[] = {
     "Today", "Tomorrow", "all day", "+%d more", "Printer", "Preparing", "Paused", "Print failed", "Print finished",
     "done at %s", "layer %d of %d", "5 hours", "Week", "resets %s", "Calendar", "Mail", "Nothing planned",
-    "Claude is waiting", "Battery %d%%", "connect a charger", "No Home Assistant", "hold the button for 3 s to connect it",
+    "Claude is waiting", "Battery %d%%", "connect a charger",
     "Not updated", "No data", "tomorrow %d", "not printing", "empty", "nozzle %d°", "bed %d°", "chamber %d°",
-    "humidity %d%%", "drying, %d:%02d left", "External", "%d g"};
+    "humidity %d%%", "drying, %d:%02d left", "External", "%d g",
+    "feels like %s", "wind %d %s", "Weather data by Open-Meteo.com", "Only the clock", "hold the button for 3 s to add more"};
+
 static const char *const RU[] = {
     "Сегодня", "Завтра", "день", "ещё %d", "Принтер", "Подготовка", "Пауза", "Ошибка печати", "Печать готова",
     "готово в %s", "слой %d из %d", "5 часов", "Неделя", "сброс %s", "Календарь", "Почта", "Ничего не запланировано",
-    "Claude ждёт", "Батарея %d%%", "подключи зарядку", "Нет Home Assistant", "держи кнопку 3 с, чтобы подключить",
+    "Claude ждёт", "Батарея %d%%", "подключи зарядку",
     "Нет обновления", "Нет данных", "завтра %d", "не печатает", "пусто", "сопло %d°", "стол %d°", "камера %d°",
-    "влажность %d%%", "сушка, ещё %d:%02d", "Внешняя", "%d г"};
+    "влажность %d%%", "сушка, ещё %d:%02d", "Внешняя", "%d г",
+    "ощущается %s", "ветер %d %s", "Weather data by Open-Meteo.com", "Только часы", "держи кнопку 3 с, чтобы добавить ещё"};
 
+// In the order of Sky.
+static const char *const SKY_EN[] = {"Clear", "Partly cloudy", "Cloudy", "Fog", "Drizzle", "Rain", "Snow", "Thunderstorm"};
+static const char *const SKY_RU[] = {"Ясно", "Переменная облачность", "Облачно", "Туман", "Морось", "Дождь", "Снег", "Гроза"};
 static const char *const DAYS_EN[] = {"Monday", "Tuesday", "Wednesday", "Thursday", "Friday", "Saturday", "Sunday"};
 static const char *const DAYS_RU[] = {"Понедельник", "Вторник", "Среда", "Четверг", "Пятница", "Суббота", "Воскресенье"};
 static const char *const SHORT_EN[] = {"Mon", "Tue", "Wed", "Thu", "Fri", "Sat", "Sun"};
@@ -141,10 +148,44 @@ void Screen::frameRect(int x0, int y0, int x1, int y1, int width) {
     fill(x1 - width, y0, x1, y1, BLACK);
 }
 
-void Screen::bar(int x0, int y, int x1, int percent, int height) {
-    frameRect(x0, y, x1 + 1, y + height, 2);
-    int end = x0 + (x1 - x0) * std::min(std::max(percent, 0), 100) / 100;
-    if (end > x0) fill(x0, y, end + 1, y + height, BLACK);
+// A cell of a clock, a big number or an icon. Big ones leave a gap.
+static int cellSize(int pitch) { return pitch - pitch / 9; }
+
+void Screen::icon(int x, int y, Icon icon, int pitch, int level) {
+    int size = cellSize(pitch);
+    for (int r = 0; r < ICON_CELLS; r++) {
+        for (int c = 0; c < ICON_CELLS; c++) {
+            if (ICONS[icon][r][c] == '#') fill(x + c * pitch, y + r * pitch, x + c * pitch + size, y + r * pitch + size, level);
+        }
+    }
+}
+
+// Rounded to whole cells, but the first one means "more than nothing" and the last one "all".
+void Screen::bar(int x0, int y, int x1, int percent, int height, int cells, bool inverted) {
+    const int gap = 3, room = x1 - x0 + gap;
+    percent = std::min(std::max(percent, 0), 100);
+    int full = percent == 0 ? 0 : percent == 100 ? cells : std::min(std::max((percent * cells + 50) / 100, 1), cells - 1);
+    for (int i = 0; i < cells; i++) {
+        int level = i < full ? (inverted ? WHITE : BLACK) : (inverted ? GRAY : LIGHT);
+        fill(x0 + room * i / cells, y, x0 + room * (i + 1) / cells - gap, y + height, level);
+    }
+}
+
+// The line above a block: what it is, and on the right what matters about it.
+void Screen::heading(int y, Span c, Icon what, const std::string &name, const std::string &note, bool strong) {
+    int room = c.x1 - c.x0 - 34;
+    if (!note.empty()) room -= text(c.x1, y, note, strong ? bold24 : medium24, strong ? BLACK : GRAY, true) + 10;
+    if (room >= -10) icon(c.x0, y - 21, what, 2);
+    // "done at Wed 10:05 PM" leaves no place for the name; the icon tells enough.
+    if (textWidth(name, medium24) <= room) text(c.x0 + 34, y, name, medium24, GRAY);
+}
+
+// The same for a whole page.
+void Screen::title(Icon what, const std::string &name, const std::string &note, bool strong) {
+    int w = text(W - M, 70, note, strong ? bold26 : medium26, strong ? BLACK : GRAY, true);
+    icon(M, 30, what, 4);
+    text(M + 66, 70, name, bold44, BLACK, false, W - 2 * M - 66 - w - 24);
+    fill(M, 99, W - M + 1, 101, BLACK);
 }
 
 // --- words -----------------------------------------------------------------
@@ -197,6 +238,25 @@ static const uint8_t DIGITS[10][7] = {
     {14, 17, 17, 14, 17, 17, 14}, {14, 17, 17, 15, 1, 1, 14},
 };
 
+static const uint8_t PERCENT[7] = {24, 25, 2, 4, 8, 19, 3};
+
+// A number in the digits of the clock, with a minus, % and ° (write it as 'o').
+void Screen::number(int x, int y, const std::string &str, int pitch) {
+    int size = cellSize(pitch);
+    auto put = [&](int c, int r) { fill(x + c * pitch, y + r * pitch, x + c * pitch + size, y + r * pitch + size, BLACK); };
+    for (char ch : str) {
+        if (ch == '-') {
+            for (int c = 0; c < 3; c++) put(c, 3);
+        } else if (ch == 'o') {
+            for (int i = 0; i < 9; i++) if (i != 4) put(i % 3, i / 3);
+        } else {
+            const uint8_t *rows = ch == '%' ? PERCENT : DIGITS[ch - '0'];
+            for (int i = 0; i < 35; i++) if (rows[i / 5] >> (4 - i % 5) & 1) put(i % 5, i / 5);
+        }
+        x += (ch == '-' || ch == 'o' ? 4 : 6) * pitch;
+    }
+}
+
 static bool dot(Minutes at, bool hours12, int column, int row) {
     if (column == 12) return row == 2 || row == 4;                  // the colon
     int place = column < 12 ? column / 6 : 2 + (column - 14) / 6;
@@ -209,7 +269,7 @@ static bool dot(Minutes at, bool hours12, int column, int row) {
 }
 
 Clock Screen::clock(int pitch) {
-    int size = pitch - pitch / 9;
+    int size = cellSize(pitch);
     for (int c = 0; c < 25; c++) {
         for (int r = 0; r < 7; r++) {
             int x = M + c * pitch, y = M + r * pitch;
@@ -220,7 +280,7 @@ Clock Screen::clock(int pitch) {
 }
 
 bool Screen::clockDots(uint8_t *image, const Clock &clock, Minutes shown, Minutes other) {
-    int size = clock.pitch - clock.pitch / 9, stride = clock.width() / 2;
+    int size = cellSize(clock.pitch), stride = clock.width() / 2;
     memset(image, 0xFF, stride * clock.height());
     bool any = false;
     for (int c = 0; c < 25; c++) {
@@ -235,14 +295,6 @@ bool Screen::clockDots(uint8_t *image, const Clock &clock, Minutes shown, Minute
 }
 
 // --- blocks of the main page: only what has something to say ------------------
-
-std::vector<Screen::Block> Screen::blocks() const {
-    std::vector<Block> out;
-    if (has(PAGE_CALENDAR)) out.push_back(&Screen::calendar);
-    if (s.printer.status != Printer::NONE) out.push_back(&Screen::printer);
-    if (s.hasLimits) out.push_back(&Screen::limits);
-    return out;
-}
 
 // When an event ends: a time, or the weekday if that is more than a day later.
 std::string Screen::endText(const Event &e) const {
@@ -287,9 +339,9 @@ int Screen::eventRows(int y, int bottom, Span c, const Events &events, bool room
 }
 
 // The more room the other blocks leave, the more of it the calendar uses.
-void Screen::calendar(int y, int bottom, Span c) {
+int Screen::calendar(int y, int bottom, Span c) {
     Events days[] = {eventsOn(now), eventsOn(now + DAY)};
-    const int heading = 40, day = 52;
+    const int head = 40, day = 52;
     bool both = !days[0].empty() && !days[1].empty();
 
     if (!both || c.x1 - c.x0 > COLUMN) {
@@ -297,73 +349,87 @@ void Screen::calendar(int y, int bottom, Span c) {
         for (int d = 0; d < 2; d++) {
             if (days[d].empty()) continue;
             Span part{x, x + width};
-            text(x, y + heading, t(d ? TOMORROW : TODAY), medium24, GRAY);
-            bool roomy = eventRows(y + heading, bottom, part, days[d], true, true, false) >= 0;
-            eventRows(y + heading, bottom, part, days[d], roomy, true, true);
+            heading(y + head, part, d ? ICON_TOMORROW : ICON_TODAY, t(d ? TOMORROW : TODAY));
+            bool roomy = eventRows(y + head, bottom, part, days[d], true, true, false) >= 0;
+            eventRows(y + head, bottom, part, days[d], roomy, true, true);
             x += width + GAP;
         }
-        return;
+        return bottom;
     }
 
     // Both days in one column: second lines only if everything fits.
-    int first = y + heading;
+    int first = y + head;
     int end = eventRows(first, bottom, c, days[0], true, true, false);
     bool roomy = end >= 0 && eventRows(end + day, bottom, c, days[1], true, true, false) >= 0;
     if (!roomy) end = eventRows(first, bottom, c, days[0], false, true, false);
-    text(c.x0, first, t(TODAY), medium24, GRAY);
-    eventRows(first, bottom, c, days[0], roomy, true, true);
     // Tomorrow needs room for its heading and an event, not only for "+N more".
-    if (end >= 0 && end + day + 40 * std::min((int)days[1].size(), 2) <= bottom) {
-        text(c.x0, end + day, t(TOMORROW), medium24, GRAY);
-        eventRows(end + day, bottom, c, days[1], roomy, true, true);
-    } else {
-        text(c.x1, first, format(t(ALSO_TOMORROW), (int)days[1].size()), medium24, GRAY, true);
-    }
+    bool fits = end >= 0 && end + day + 40 * std::min((int)days[1].size(), 2) <= bottom;
+    heading(first, c, ICON_TODAY, t(TODAY), fits ? "" : format(t(ALSO_TOMORROW), (int)days[1].size()));
+    eventRows(first, bottom, c, days[0], roomy, true, true);
+    if (!fits) return bottom;
+    heading(end + day, c, ICON_TOMORROW, t(TOMORROW));
+    eventRows(end + day, bottom, c, days[1], roomy, true, true);
+    return bottom;
 }
 
-void Screen::printer(int y, int bottom, Span c) {
+int Screen::printer(int y, int bottom, Span c) {
     const Printer &p = s.printer;
     if (p.status == Printer::FINISHED || p.status == Printer::FAILED) {
-        text(c.x0, y + 40, t(PRINTER), medium24, GRAY);
-        text(c.x0, y + 80, t(p.status == Printer::FAILED ? FAILED : FINISHED), bold28);
+        heading(y + 40, c, ICON_PRINTER, t(PRINTER));
+        text(c.x0, y + 80, t(p.status == Printer::FAILED ? FAILED : FINISHED), bold26);
         text(c.x0, y + 120, p.job, medium26, BLACK, false, c.x1 - c.x0);
-        return;
+        return y + 130;
     }
     std::string note = p.status == Printer::PAUSED ? t(PAUSED)
                      : p.doneAt == NEVER ? t(PREPARING) : format(t(DONE_AT), when(p.doneAt).c_str());
-    int room = c.x1 - c.x0 - 12;
-    room -= text(c.x1, y + 40, note, p.status == Printer::PAUSED ? bold24 : medium24, p.status == Printer::PAUSED ? BLACK : GRAY, true);
-    // "done at Wed 10:05 PM" takes the whole line.
-    if (textWidth(t(PRINTER), medium24) <= room) text(c.x0, y + 40, t(PRINTER), medium24, GRAY);
-    int w = text(c.x1, y + 80, format("%d%%", p.percent), bold28, BLACK, true);
+    heading(y + 40, c, ICON_PRINTER, t(PRINTER), note, p.status == Printer::PAUSED);
+    int w = text(c.x1, y + 80, format("%d%%", p.percent), bold26, BLACK, true);
     text(c.x0, y + 80, p.job.empty() ? t(PRINTER) : p.job, medium26, BLACK, false, c.x1 - c.x0 - w - 16);
     bar(c.x0, y + 96, c.x1, p.percent);
-    if (p.layer && p.layers && y + 148 <= bottom) {
-        text(c.x0, y + 148, format(t(LAYER), p.layer, p.layers), medium24, GRAY);
-    }
+    return y + 112;
 }
 
-void Screen::limits(int y, int bottom, Span c) {
+int Screen::limits(int y, int bottom, Span c) {
     const Limit *both[] = {&s.session, &s.week};
     bool wide = c.x1 - c.x0 > COLUMN;
     int half = (c.x1 - c.x0 - GAP) / 2;
-    text(c.x0, y + 40, "Claude", medium24, GRAY);
+    // The 5 hours end within a day: the time alone is clear, and with a weekday it would not fit.
+    std::string resets[2];
+    for (int i = 0; i < 2; i++) {
+        Minutes at = both[i]->resetsAt;
+        if (at != NEVER) resets[i] = format(t(RESETS), (i ? when(at) : clockText(at)).c_str());
+    }
+    heading(y + 40, c, ICON_TERMINAL, "Claude", wide ? "" : resets[0]);
     for (int i = 0; i < 2; i++) {
         int x0 = wide ? c.x0 + i * (half + GAP) : c.x0, x1 = wide ? x0 + half : c.x1;
-        int at = y + 80 + (wide ? 0 : i * 68);
+        int at = y + 80 + (wide ? 0 : i * 64);
         text(x0, at, t(i ? WEEK : SESSION), medium26);
-        text(x1, at, format("%d%%", both[i]->percent), bold28, BLACK, true);
-        bar(x0, at + 16, x1, both[i]->percent, i && !wide ? 14 : 17);
-        if (both[i]->resetsAt == NEVER) continue;
-        // The 5 hours end within a day: the time alone is clear, and with a weekday it would not fit.
-        Minutes reset = both[i]->resetsAt;
-        std::string resets = format(t(RESETS), (i ? when(reset) : clockText(reset)).c_str());
-        if (wide && at + 68 <= bottom) text(x0, at + 68, resets, medium24, GRAY, false, half);
-        if (!wide && !i) text(c.x1, y + 40, resets, medium24, GRAY, true);
+        text(x1, at, format("%d%%", both[i]->percent), bold26, BLACK, true);
+        bar(x0, at + 14, x1, both[i]->percent);
+        if (wide && at + 66 <= bottom) text(x0, at + 66, resets[i], medium24, GRAY, false, half);
     }
+    return y + (wide ? 150 : 174);
 }
 
-// --- mail ------------------------------------------------------------------
+// A row per mailbox, or only the sum if there is no room for all.
+int Screen::mail(int y, int bottom, Span c) {
+    std::vector<Mail> boxes = newMail();
+    int step = 40, rows = boxes.size();
+    if (y + 40 + step * rows > bottom) step = 36;
+    if (y + 40 + step * rows > bottom) rows = 0;
+    heading(y + 40, c, ICON_MAIL, t(MAIL));
+    if (!rows) {
+        int sum = 0;
+        bool silent = false;
+        for (const Mailbox &m : s.mail) (m.unread < 0 ? silent = true : sum += m.unread);
+        text(c.x1, y + 40, sum ? format("%d", sum) : silent ? "–" : "0", bold26, BLACK, true);
+    }
+    for (int i = 0; i < rows; i++) {
+        int at = y + 40 + step * (i + 1), w = text(c.x1, at, boxes[i].count, bold26, BLACK, true);
+        text(c.x0, at, boxes[i].name, medium26, BLACK, false, c.x1 - c.x0 - w - 12);
+    }
+    return y + 50 + step * rows;
+}
 
 std::vector<Screen::Mail> Screen::newMail() const {
     std::vector<Mail> out;
@@ -373,35 +439,55 @@ std::vector<Screen::Mail> Screen::newMail() const {
     return out;
 }
 
-// Two mailboxes under the date, and how many more have new mail.
-void Screen::mailColumn(int y, Span c) {
-    std::vector<Mail> boxes = newMail();
-    if (boxes.empty()) return;
-    text(c.x0, y, t(MAIL), medium24, GRAY);
-    if (boxes.size() > 2) text(c.x1, y, format("+%d", (int)boxes.size() - 2), medium24, GRAY, true);
-    for (size_t i = 0; i < boxes.size() && i < 2; i++) {
-        y += 34;
-        int w = text(c.x1, y, boxes[i].count, bold26, BLACK, true);
-        text(c.x0, y, boxes[i].name, medium26, BLACK, false, c.x1 - c.x0 - w - 12);
-    }
+// --- weather -----------------------------------------------------------------
+
+static std::string degrees(int value) { return format(value < 0 ? "−%d°" : "%d°", abs(value)); }
+
+// For number().
+static std::string bigDegrees(int value) { return format("%do", value); }
+
+// Now, under the date.
+void Screen::weatherNow(int x, int y) {
+    const Weather::Hour &h = *s.weather.hour(now);
+    const Weather::Day &d = *s.weather.day(now);
+    icon(x, y, iconOf(h.code, h.light), 6);
+    number(x + 88, y - 2, bigDegrees(h.degrees), 6);
+    text(x + 88, y + 70, degrees(d.low) + " … " + degrees(d.high), medium24, GRAY);
 }
 
-// The same in one line, against the right edge or the left one.
-void Screen::mailLine(int y, Span c, bool left) {
-    std::vector<Mail> boxes = newMail();
-    auto width = [](const Mail &m) { return textWidth(m.name, medium26) + 8 + textWidth(m.count, bold28); };
-    size_t fits = 0;
-    int used = 60;                                  // for "+N"
-    for (Mail &m : boxes) m.name = fit(m.name, medium26, 180);
-    while (fits < boxes.size() && used + width(boxes[fits]) <= c.x1 - c.x0) used += width(boxes[fits++]) + 24;
-    int x = left ? c.x0 + used - 24 - (fits < boxes.size() ? 0 : 60) : c.x1;
-    if (fits < boxes.size()) x -= text(x, y, format("+%d", (int)(boxes.size() - fits)), medium26, GRAY, true) + 24;
-    while (fits--) {
-        text(x, y, boxes[fits].count, bold28, BLACK, true);
-        x -= width(boxes[fits]);
-        text(x, y, boxes[fits].name, medium26);
-        x -= 24;
+// The next hours, and below them the next days, as many as the width takes.
+int Screen::forecast(int y, int bottom, Span c) {
+    const Weather &w = s.weather;
+    auto centered = [this](int middle, int base, const std::string &str, const Font &font, int level) {
+        text(middle - textWidth(str, font) / 2, base, str, font, level);
+    };
+    int width = c.x1 - c.x0, n = std::max(width / 110, 1);
+    for (int i = 0; i < n; i++) {
+        Minutes at = (now / 60 + 1 + i * 2) * 60;
+        const Weather::Hour *h = w.hour(at);
+        if (!h) break;
+        int middle = c.x0 + width * (2 * i + 1) / (2 * n);
+        std::string label = s.options.hours12 ? format("%d %s", hour12(at), half(at)) : format("%02d", at % DAY / 60);
+        centered(middle, y + 40, label, medium24, GRAY);
+        icon(middle - 18, y + 54, iconOf(h->code, h->light), 3);
+        centered(middle, y + 120, degrees(h->degrees), bold26, BLACK);
     }
+    if (y + 242 > bottom) return y + 130;
+
+    fill(c.x0, y + 139, c.x1 + 1, y + 140, LIGHT);
+    n = std::max((width + 20) / 180, 1);
+    for (int i = 0; i < n; i++) {
+        const Weather::Day *d = w.day(now + (i + 1) * DAY);
+        if (!d) break;
+        int x = c.x0 + (width + 20) * i / n, end = c.x0 + (width + 20) * (i + 1) / n - 36;
+        if (i) fill(x - 18, y + 156, x - 16, y + 244, LIGHT);
+        text(x, y + 176, shortWeekday(now + (i + 1) * DAY), bold26);
+        if (d->rain >= 20) text(end, y + 176, format("%d%%", d->rain), medium24, GRAY, true);
+        icon(x, y + 192, iconOf(d->code, true), 4);
+        text(x + 66, y + 212, degrees(d->high), bold26);
+        text(x + 66, y + 242, degrees(d->low), medium24, GRAY);
+    }
+    return y + 244;
 }
 
 // --- agenda ----------------------------------------------------------------
@@ -426,10 +512,10 @@ Screen::Events Screen::eventsOn(Minutes at) const {
 Screen::Toast Screen::toast() const {
     if (s.waiting) {
         std::string what = s.waitingProject.empty() ? s.waitingMessage : s.waitingProject + ": " + s.waitingMessage;
-        return {t(WAITING), what, s.waitingSince == NEVER ? "" : when(s.waitingSince)};
+        return {t(WAITING), what, s.waitingSince == NEVER ? "" : when(s.waitingSince), ICON_TERMINAL};
     }
     if (battery >= 0 && battery <= 20) return {format(t(BATTERY), battery), t(CHARGE), ""};
-    if (!homeAssistant) return {t(NO_HA), t(CONNECT_HA), ""};
+    if (!connected) return {t(ONLY_CLOCK), t(ADD_SOURCES), ""};
     if (!problem.empty()) return {t(NOT_UPDATED), problem, ""};
     std::string silent;
     const std::pair<bool, const char *> sources[] = {
@@ -447,28 +533,39 @@ void Screen::drawToast(const Toast &toast) {
     fill(x0 + 4, TOAST_Y, x1 - 4, TOAST_Y + TOAST_H, BLACK);
     fill(x0, TOAST_Y + 4, x1, TOAST_Y + TOAST_H - 4, BLACK);
     fill(x0 + 1, TOAST_Y + 1, x1 - 1, TOAST_Y + TOAST_H - 1, BLACK);
-    int x = x0 + 20, right = x1 - 20;
+    icon(x0 + 16, TOAST_Y + 16, toast.icon, 2, WHITE);
+    int x = x0 + 54, right = x1 - 20;
     x += text(x, y, toast.title, bold26, WHITE) + 16;
     if (!toast.time.empty()) right -= text(right, y, toast.time, medium26, WHITE, true) + 16;
     text(x, y, toast.text, medium26, WHITE, false, right - x);
 }
 
-void Screen::pageDots(Page current) {
+// The line at the bottom: where we are, and what the board runs on.
+void Screen::foot(Page current) {
     std::vector<Page> pages;
     for (int p = 0; p < PAGE_COUNT; p++) {
         if (p == current || has((Page)p)) pages.push_back((Page)p);
     }
-    if (pages.size() < 2) return;
-    int x = W / 2 - (pages.size() - 1) * 13;
+    const int size = 12, step = 24;
+    int x = W / 2 - ((int)pages.size() * step - size) / 2, y = FOOT_Y - size / 2;
     for (Page p : pages) {
-        for (int dy = -6; dy <= 6; dy++) {
-            for (int dx = -6; dx <= 6; dx++) {
-                int d = dx * dx + dy * dy;
-                if (d <= 32 && (p == current || d >= 14)) fill(x + dx, DOTS_Y + dy, x + dx + 1, DOTS_Y + dy + 1, BLACK);
-            }
-        }
-        x += 26;
+        if (pages.size() < 2) break;
+        if (p == current) fill(x, y, x + size, y + size, BLACK);
+        else frameRect(x, y, x + size, y + size, 2);
+        x += step;
     }
+
+    if (battery < 0) {
+        icon(W - M - 24, FOOT_Y - 12, ICON_PLUG, 2);
+        return;
+    }
+    x = W - M - 38;
+    frameRect(x, FOOT_Y - 8, x + 34, FOOT_Y + 8, 2);
+    fill(x + 34, FOOT_Y - 4, x + 38, FOOT_Y + 4, BLACK);
+    for (int i = 0; i < 4; i++) {
+        if (battery > i * 25 + 5) fill(x + 4 + i * 7, FOOT_Y - 4, x + 9 + i * 7, FOOT_Y + 4, BLACK);
+    }
+    text(x - 10, FOOT_Y + 8, format("%d%%", battery), medium24, GRAY, true);
 }
 
 // --- pages -----------------------------------------------------------------
@@ -477,6 +574,7 @@ bool Screen::has(Page page) const {
     switch (page) {
         case PAGE_CALENDAR: return !eventsOn(now).empty() || !eventsOn(now + DAY).empty();
         case PAGE_PRINTER: return s.printer.status != Printer::NONE || !s.printer.ams.empty();
+        case PAGE_WEATHER: return s.weather.known(now);
         case PAGE_CLAUDE: return s.hasLimits || s.waiting;
         default: return page == PAGE_MAIN;
     }
@@ -484,11 +582,12 @@ bool Screen::has(Page page) const {
 
 Clock Screen::draw(Page page) {
     memset(px, 0xFF, FRAME_BYTES);
-    pageDots(page);
+    foot(page);
     Clock none{0, 0, 0, false};
     switch (page) {
         case PAGE_CALENDAR: return calendarPage(), none;
         case PAGE_PRINTER: return printerPage(), none;
+        case PAGE_WEATHER: return weatherPage(), none;
         case PAGE_CLAUDE: return claudePage(), none;
         default: return mainPage();
     }
@@ -498,15 +597,23 @@ Clock Screen::draw(Page page) {
 Clock Screen::mainPage() {
     Toast note = toast();
     if (!note.title.empty()) drawToast(note);
-    std::vector<Block> list = blocks();
+
+    // The first column is the widest. The calendar takes it, or else the forecast.
+    const bool weather = s.weather.known(now), hasMail = !newMail().empty();
+    std::vector<Block> list;
+    if (s.printer.status != Printer::NONE) list.push_back(&Screen::printer);
+    if (s.hasLimits) list.push_back(&Screen::limits);
+    bool first = has(PAGE_CALENDAR);
+    if (first) list.insert(list.begin(), &Screen::calendar);
+    else if (weather && list.size() < 2) list.insert(list.begin(), &Screen::forecast), first = true;
+    // Mail goes under the last column, unless that is the first one.
+    const bool under = hasMail && list.size() > first;
+    if (hasMail && !under) list.push_back(&Screen::mail);
 
     if (list.empty()) {
         Clock face = clock(36);
-        int x = M + text(M, 346, weekday(now) + ", " + date(now), bold44);
-        // Several mailboxes do not fit beside the date.
+        text(M, 346, weekday(now) + ", " + date(now), bold44);
         if (s.options.hours12) text(W - M, 346, half(now), bold44, BLACK, true);
-        if (newMail().size() < 2 && !s.options.hours12) mailLine(346, {x + 40, W - M}, false);
-        else mailLine(406, {M, W - M}, true);
         return face;
     }
 
@@ -518,18 +625,23 @@ Clock Screen::mainPage() {
     if (textWidth(day, bold32) > room) day = shortWeekday(now);
     text(side.x0, 56, day, bold32);
     text(side.x0, 96, date(now), medium32, BLACK, false, side.x1 - side.x0);
-    mailColumn(142, side);
+    if (weather) weatherNow(side.x0, 136);
 
     const int top = 236, bottom = note.title.empty() ? 492 : TOAST_Y - 12;
     fill(M, top - 1, W - M + 1, top + 1, BLACK);
-    // Three columns. With two blocks the calendar takes two of them, without
-    // the calendar they get a half each.
-    bool calendarFirst = has(PAGE_CALENDAR);
+    // Three columns. With two blocks the first takes two of them, unless both are small.
     int n = list.size(), x = M;
     for (int i = 0; i < n; i++) {
-        int width = n == 1 ? W - 2 * M : n == 3 ? COLUMN : !calendarFirst ? (W - 2 * M - GAP) / 2 : i ? COLUMN : 2 * COLUMN + GAP;
+        int width = n == 1 ? W - 2 * M : n == 3 ? COLUMN : !first ? (W - 2 * M - GAP) / 2 : i ? COLUMN : 2 * COLUMN + GAP;
+        const Span span{x, x + width};
         if (i) fill(x - GAP / 2 - 1, top + 20, x - GAP / 2 + 1, bottom, LIGHT);
-        (this->*list[i])(top, bottom, {x, x + width});
+        int end = (this->*list[i])(top, bottom, span);
+        // As low as it fits, so that a small change above does not move it.
+        if (under && i == n - 1) {
+            int rows = newMail().size(), height = 40 + 36 * rows;
+            if (bottom - height - 4 < end) height = 40;
+            if (bottom - height - 4 >= end - 8) mail(bottom - height - 4, bottom, span);
+        }
         x += width + GAP;
     }
     return face;
@@ -537,17 +649,47 @@ Clock Screen::mainPage() {
 
 // Both days side by side, with room for long titles.
 void Screen::calendarPage() {
-    const int middle = 16, y = 116;
+    const int middle = 16, y = 140;
+    title(ICON_TODAY, t(CALENDAR), weekday(now) + ", " + date(now));
+    fill(W / 2 - 1, 120, W / 2 + 1, 492, LIGHT);
     const Span columns[] = {{M, W / 2 - middle}, {W / 2 + middle, W - M}};
     for (int d = 0; d < 2; d++) {
         const Span c = columns[d];
-        text(c.x0, 64, t(d ? TOMORROW : TODAY), bold44);
-        text(c.x0, 100, weekday(now + d * DAY) + ", " + date(now + d * DAY), medium26, GRAY);
-        fill(c.x0, y - 1, c.x1 + 1, y + 1, BLACK);
+        heading(y, c, d ? ICON_TOMORROW : ICON_TODAY, t(d ? TOMORROW : TODAY));
         Events events = eventsOn(now + d * DAY);
         if (events.empty()) text(c.x0, y + 44, t(NOTHING), medium26, GRAY);
-        else eventRows(y + 4, 496, c, events, eventRows(y + 4, 496, c, events, true, false, false) >= 0, false, true);
+        else eventRows(y + 4, 496, c, events, eventRows(y + 4, 496, c, events, true, !d, false) >= 0, !d, true);
     }
+}
+
+void Screen::weatherPage() {
+    const Weather &w = s.weather;
+    const Weather::Hour &h = *w.hour(now);
+    const Weather::Day &d = *w.day(now);
+    const char *sky = (s.options.russian ? SKY_RU : SKY_EN)[skyOf(h.code)];
+    // Open-Meteo asks for this line: https://open-meteo.com/en/licence
+    title(iconOf(h.code, h.light), sky, t(CREDIT));
+    number(M, 122, bigDegrees(h.degrees), 12);
+
+    // The sun, from right to left.
+    int x = W - M;
+    const std::pair<Icon, int> sun[] = {{ICON_SUNSET, d.sunset}, {ICON_SUNRISE, d.sunrise}};
+    for (const auto &event : sun) {
+        if (event.second < 0) continue;                                  // polar day or night
+        x -= text(x, 204, clockText(event.second), bold26, BLACK, true) + 46;
+        icon(x, 180, event.first, 3);
+        x -= 24;
+    }
+    // What was measured belongs to the time of the forecast.
+    if (now - w.at < 90 && now >= w.at) {
+        const char *unit = w.fahrenheit ? "mph" : s.options.russian ? "м/с" : "m/s";
+        std::string line = format(t(FEELS), degrees(w.feels).c_str()) + "    " + format(t(WIND), w.wind, unit);
+        line += "    " + format(t(HUMIDITY), w.humidity);
+        text(W - M, 148, line, medium26, GRAY, true);
+    }
+    text(x, 204, s.place, medium26, GRAY, true, x - M - 300);
+    fill(M, 235, W - M + 1, 236, LIGHT);
+    forecast(236, 492, {M, W - M});
 }
 
 // One spool; the one in use is white on black, like the current event.
@@ -574,16 +716,12 @@ void Screen::spool(int x0, int y0, int x1, int y1, const Slot &slot) {
         text(x, middle + 9, slot.type, bold24, ink, false, room);
         return;
     }
-    text(x, y0 + pad + 21, slot.type, bold28, ink, false, room);
+    text(x, y0 + pad + 21, slot.type, bold26, ink, false, room);
     text(x, y0 + pad + 48, slot.color, medium24, soft, false, room);
     if (slot.grams >= 0) text(x0 + pad, y1 - pad - 28, format(t(GRAMS), slot.grams), bold26, ink);
     if (left.empty()) return;
-    y = y1 - pad - 14;
-    x = x0 + pad;
-    int end = x1 - pad - text(x1 - pad, y + 15, left, bold24, ink, true) - 12;
-    fill(x, y, end, y + 14, ink);
-    fill(x + 2, y + 2, end - 2, y + 12, paper);
-    fill(x, y, x + (end - x) * std::min(slot.remain, 100) / 100, y + 14, ink);
+    text(x1 - pad, y1 - pad - 28, left, medium24, soft, true);
+    bar(x0 + pad, y1 - pad - 14, x1 - pad, slot.remain, 14, 10, slot.active);
 }
 
 // Units of any number and size: one gets big spools, more of them get a row each.
@@ -654,41 +792,36 @@ void Screen::printerPage() {
     for (const auto &part : parts) {
         if (part.second >= 0) heat += (heat.empty() ? "" : "    ") + format(t(part.first), part.second);
     }
-    fill(M, 99, W - M + 1, 101, BLACK);
-
     if (p.status != Printer::PRINTING && p.status != Printer::PAUSED) {
         bool idle = p.status == Printer::NONE;
         const char *status = t(idle ? NOT_PRINTING : p.status == Printer::FAILED ? FAILED : FINISHED);
-        int w = text(W - M, 76, status, idle ? medium32 : bold32, idle ? GRAY : BLACK, true);
-        text(M, 76, idle || p.job.empty() ? t(PRINTER) : p.job, bold44, BLACK, false, W - 2 * M - w - 24);
+        title(ICON_PRINTER, idle || p.job.empty() ? t(PRINTER) : p.job, status, !idle);
         text(M, 148, heat, medium26, GRAY);
         spools(190, 496);
         return;
     }
-    text(M, 76, p.job.empty() ? t(PRINTER) : p.job, bold44, BLACK, false, W - 2 * M);
     std::string note = p.status == Printer::PAUSED ? t(PAUSED)
                      : p.doneAt == NEVER ? t(PREPARING) : format(t(DONE_AT), when(p.doneAt).c_str());
-    text(M, 212, format("%d%%", p.percent), bold120);
-    text(W - M, 158, note, bold44, BLACK, true);
-    if (p.layer && p.layers) text(W - M, 208, format(t(LAYER), p.layer, p.layers), medium26, GRAY, true);
-    bar(M, 234, W - M, p.percent, 26);
-    text(M, 294, heat, medium26, GRAY);
-    spools(p.ams.size() == 1 ? 318 : 312, 500);
+    title(ICON_PRINTER, p.job.empty() ? t(PRINTER) : p.job, note, p.status == Printer::PAUSED);
+    number(M, 122, format("%d%%", p.percent), 12);
+    if (p.layer && p.layers) text(W - M, 148, format(t(LAYER), p.layer, p.layers), medium26, BLACK, true);
+    text(W - M, 204, heat, medium26, GRAY, true);
+    bar(M, 228, W - M, p.percent, 24, 40);
+    spools(p.ams.size() == 1 ? 284 : 276, 500);
 }
 
 void Screen::claudePage() {
-    text(M, 76, "Claude", bold44);
-    fill(M, 99, W - M + 1, 101, BLACK);
+    title(ICON_TERMINAL, "Claude");
     if (s.hasLimits) {
         const Limit *both[] = {&s.session, &s.week};
         for (int i = 0; i < 2; i++) {
-            int y = 160 + i * 140;
-            text(M, y, t(i ? WEEK : SESSION), bold32);
-            text(W - M, y, format("%d%%", both[i]->percent), bold44, BLACK, true);
-            bar(M, y + 18, W - M, both[i]->percent, 32);
+            int y = 122 + i * 160;
+            number(M, y, format("%d%%", both[i]->percent), 12);
+            text(W - M, y + 26, t(i ? WEEK : SESSION), medium26, BLACK, true);
             if (both[i]->resetsAt != NEVER) {
-                text(M, y + 84, format(t(RESETS), when(both[i]->resetsAt).c_str()), medium26, GRAY);
+                text(W - M, y + 82, format(t(RESETS), when(both[i]->resetsAt).c_str()), medium26, GRAY, true);
             }
+            bar(M, y + 104, W - M, both[i]->percent, 24, 40);
         }
     }
     if (s.waiting) drawToast(toast());

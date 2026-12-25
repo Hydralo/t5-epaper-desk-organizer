@@ -3,7 +3,7 @@
 
 // Decides what to do at each wake-up. Pure logic, tested in tools/test.cpp.
 struct Schedule {
-    Minutes fetchAt = 0;                    // when to ask Home Assistant again
+    Minutes fetchAt = 0;                    // when to ask for new data
     int failures = 0;                       // in a row
     Page page = PAGE_MAIN;
     Minutes pageUntil = 0;                  // then back to the main page
@@ -17,7 +17,7 @@ struct Schedule {
     enum Draw { NOTHING, CLOCK, ALL };
 
     bool fetchDue(Minutes now);
-    void fetched(const State &s, Minutes now, bool ok, bool homeAssistant);
+    void fetched(const State &s, Minutes now, bool ok, int every);     // in minutes
     void turnPage(const Screen &screen, Minutes now);
     Draw toDraw(const State &s, Minutes now) const;
     void drawn(Minutes now, const Clock &shown);

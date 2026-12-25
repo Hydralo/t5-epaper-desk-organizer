@@ -4,6 +4,8 @@
 #include <string>
 #include <vector>
 
+#include "weather.h"
+
 // Local time in minutes since 1970.
 using Minutes = int32_t;
 constexpr Minutes NEVER = -1;
@@ -49,11 +51,11 @@ struct Printer {
     Minutes doneAt = NEVER;
 };
 
-// Everything the board knows, filled from the attributes of one sensor.
 // What the owner chose on the settings page.
 struct Options {
     bool russian = false;
     bool hours12 = false;                   // 4:05 PM instead of 16:05
+    bool fahrenheit = false;
     int refreshMinutes = 10;
     int nightStart = 23 * 60, nightEnd = 7 * 60;    // minutes of the day, equal: no pause
     bool calendar = true, printer = true, mail = true;   // blocks to show
@@ -61,6 +63,7 @@ struct Options {
     bool isNight(Minutes now) const;
 };
 
+// Everything the board knows, most of it from the attributes of one sensor.
 struct State {
     Printer printer;
     std::vector<Event> calendar;
@@ -75,7 +78,11 @@ struct State {
     bool printerError = false, calendarError = false, mailError = false, claudeError = false;
 
     bool ready = false;             // Home Assistant has filled the sensor
-    Options options;                // not from Home Assistant: parseState() keeps them
+
+    // Not from Home Assistant: parseState() keeps these.
+    Options options;
+    Weather weather;
+    std::string place;              // that the weather is for
 };
 
 // `json` is an entity from /api/states/<entity_id>, or only its attributes.

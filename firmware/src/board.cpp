@@ -230,7 +230,9 @@ float Board::batteryVolts() {
 // Rough LiPo curve, good enough for a "charge me" hint.
 int Board::batteryPercent(float volts) {
     static const float CURVE[][2] = {{3.3f, 0}, {3.6f, 10}, {3.7f, 25}, {3.8f, 50}, {3.95f, 75}, {4.2f, 100}};
-    if (volts <= 0) return -1;
+    // The board cannot see the cable itself. But only while charging, or with no
+    // battery at all, is the voltage as high as this.
+    if (volts <= 0 || volts > 4.15f) return -1;
     if (volts <= CURVE[0][0]) return 0;
     for (int i = 1; i < 6; i++) {
         const float *a = CURVE[i - 1], *b = CURVE[i];

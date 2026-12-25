@@ -109,13 +109,13 @@ static void testZone() {
 
 struct Count { int fetches = 0, full = 0, clock = 0, wakes = 0; };
 
-static Count run(Schedule &p, const State &s, Minutes from, Minutes to, bool online, bool homeAssistant = true) {
+static Count run(Schedule &p, const State &s, Minutes from, Minutes to, bool online, int every = 10) {
     Count n;
     for (Minutes now = from; now < to; now = p.wakeAt(now)) {
         n.wakes++;
         if (p.fetchDue(now)) {
             n.fetches++;
-            p.fetched(s, now, online, homeAssistant);
+            p.fetched(s, now, online, every);
         }
         switch (p.toDraw(s, now)) {
             case Schedule::ALL: n.full++; p.drawn(now, Screen(frame, s, now).draw(p.page)); break;
@@ -149,9 +149,9 @@ static void testSchedule() {
     run(p, s, at("2026-12-23T10:00"), at("2026-12-23T11:30"), true);
     CHECK(p.failures == 0);
 
-    // Without Home Assistant: Wi-Fi once a day, for the time.
+    // Nothing to ask for: Wi-Fi once a day, for the time.
     Schedule alone;
-    CHECK(run(alone, State(), at("2026-12-22T07:00"), at("2026-12-25T07:00"), true, false).fetches == 3);
+    CHECK(run(alone, State(), at("2026-12-22T07:00"), at("2026-12-25T07:00"), true, DAY).fetches == 3);
 
     // Pages: main, calendar, printer, main. Claude has nothing to show.
     Minutes now = at("2026-12-23T11:31");
@@ -177,10 +177,65 @@ static void testSchedule() {
     CHECK(q.page == PAGE_MAIN && q.fetchDue(now) && q.toDraw(empty, now) == Schedule::ALL);
 }
 
+static const char FORECAST[] = R"({"current":{"apparent_temperature":-8.1,"relative_humidity_2m":82,"wind_speed_10m":5.1},
+    "hourly":{"time":["2026-12-22T14:00","2026-12-22T15:00","2026-12-22T16:00"],"temperature_2m":[-3.4,-10.6,null],"weather_code":[73,0,3],"is_day":[1,0,0]},
+    "daily_units":{"temperature_2m_min":"°F"},
+    "daily":{"time":["2026-12-22","2026-12-23"],"temperature_2m_min":[-6.2,-7],"temperature_2m_max":[-1.1,104],"weather_code":[73,95],
+             "precipitation_probability_max":[90,null],"sunrise":["2026-12-22T07:10",null],"sunset":["2026-12-22T16:14",null]}})";
+
+static void testWeather() {
+    Weather w;
+    Minutes now = at("2026-12-22T14:20");
+    CHECK(!parseForecast("<html>", now, w) && !parseForecast("{}", now, w) && !parseForecast("", now, w) && !w.known(now));
+    CHECK(parseForecast(FORECAST, now, w) && w.known(now) && w.fahrenheit && w.at == now);
+    CHECK(w.feels == -8 && w.wind == 5 && w.humidity == 82 && w.hourCount == 2 && w.dayCount == 2);
+    CHECK(w.hour(now)->degrees == -3 && w.hour(now)->light && w.hour(now + 60)->degrees == -11 && !w.hour(now + 60)->light);
+    CHECK(!w.hour(now + 120) && !w.hour(now - 60) && !w.day(now + 2 * DAY) && !w.day(now - DAY));
+    CHECK(w.day(now)->rain == 90 && w.day(now)->sunset == 16 * 60 + 14 && w.day(now + DAY)->rain == -1 && w.day(now + DAY)->sunrise == -1);
+    CHECK(iconOf(0, true) == ICON_SUN && iconOf(1, false) == ICON_MOON && iconOf(2, false) == ICON_PARTLY_NIGHT && iconOf(65, true) == ICON_RAIN);
+    CHECK(iconOf(86, true) == ICON_SNOW && iconOf(82, true) == ICON_RAIN && iconOf(99, true) == ICON_STORM && iconOf(48, true) == ICON_FOG);
+
+    // A short forecast, extreme numbers and every mix of blocks stay inside the frame.
+    State s;
+    parseState(SPOOLS, s);
+    s.weather = w;
+    s.place = "A place with a very long name, longer than there is room for on the screen";
+    CHECK(parseState(DATA, s) && s.weather.known(now) && !s.place.empty());     // Home Assistant does not wipe it
+    for (int degrees : {-128, -3, 0, 104}) {
+        for (auto &h : s.weather.hours) h.degrees = degrees;
+        for (int mix = 0; mix < 64; mix++) {
+            State part = s;
+            if (mix & 1) part.calendar.clear();
+            if (mix & 2) part.printer.status = Printer::NONE;
+            if (mix & 4) part.hasLimits = true;
+            if (mix & 8) part.mail.assign(mix & 1 ? 9 : 2, Mailbox{"A mailbox", 12345});
+            part.options.hours12 = mix & 16;
+            part.options.russian = mix & 32;
+            for (int page = 0; page < PAGE_COUNT; page++) {
+                Screen screen(frame, part, now);
+                screen.battery = mix;
+                if (screen.has((Page)page)) screen.draw((Page)page);
+            }
+        }
+    }
+    CHECK(Screen(frame, s, now).has(PAGE_WEATHER) && !Screen(frame, s, now + 120).has(PAGE_WEATHER));
+
+    Place p;
+    const char *places = R"({"results":[{"name":"Springfield","latitude":37.2,"longitude":-93.3,"country_code":"US","country":"United States","admin1":"Missouri"},
+        {"name":"Springfield","latitude":39.8,"longitude":-89.6,"country_code":"US","country":"United States","admin1":"Illinois"}]})";
+    CHECK(parsePlace(places, "Springfield", p) && p.latitude > 37 && p.latitude < 38);
+    CHECK(parsePlace(places, "springfield, illinois", p) && p.latitude > 39 && p.name == "Springfield");
+    CHECK(!parsePlace(places, "Springfield, Ohio", p) && !parsePlace("{}", "X", p) && !parsePlace("<", "X", p));
+    CHECK(placePath(" São Paulo , BR") == "/v1/search?count=20&name=%53%C3%A3%6F%20%50%61%75%6C%6F");
+    CHECK(placePath("Уфа") == "/v1/search?count=20&name=%D0%A3%D1%84%D0%B0&language=ru");
+    CHECK(forecastPath({"", 42.3584f, -71.0598f}, true).find("latitude=42.36&longitude=-71.06&") != std::string::npos);
+}
+
 int main() {
     testState();
     testSpools();
     testClock();
+    testWeather();
     testZone();
     testSchedule();
     puts(failed ? "FAILED" : "OK");
