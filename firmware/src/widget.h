@@ -10,6 +10,9 @@ struct View : Canvas {
     View(uint8_t *frame, const State &state, Minutes now) : Canvas(frame, state.options, now), s(state) {}
 };
 
+// Heights of a block, see below.
+constexpr int HALF = 128, ONE_LINE = 100;
+
 // One thing that the organizer shows: a block on the main page, a page of its
 // own, and what it has to tell. A widget only looks at the State. Where that
 // comes from is none of its business, see SUPPLIERS in main.cpp.
@@ -17,20 +20,29 @@ struct View : Canvas {
 // To add one: a file like widget_mail.cpp, a line in screen.h for its page and
 // one in WIDGETS in screen.cpp. The main page, the order of the pages, the bar
 // at the bottom and the list of notifications take care of themselves.
+//
+// A block has to do with any of these sizes, the smallest says only the most
+// important thing and a larger one adds to it:
+//   a line      a third of the screen wide and less than ONE_LINE high, when the
+//               bar at the bottom takes the room
+//   half        a third wide and HALF high
+//   a column    a third wide and twice as high
+//   more        two or three columns wide
 struct Widget {
+    // Where it goes if the owner has not chosen a layout.
     enum Place {
         WIDE,                               // the first column, or two of them if there is room
         STAND_IN,                           // the same, if nobody else wants it
         COLUMN,                             // one of the others
-        UNDER,                              // below the last column if it has room, or else a column
+        UNDER,                              // shares the last one with who is there
     };
 
-    // null: it has no such thing. Only the name, the block and the page are a must.
+    // null: it has no such thing. Only the names, the block and the page are a must.
+    const char *key;                        // in the settings, never changes
     Text name;
     Place place;
     bool (*hasBlock)(const View &);         // is there anything to show on the main page?
-    int (*block)(View &, int top, int bottom, Span);        // returns where it ends
-    int (*height)(const View &);            // only UNDER: with everything. It must also do with 40
+    void (*block)(View &, int top, int bottom, Span);
     void (*corner)(View &, int x, int y);          // something small under the date
     bool (*hasPage)(const View &);
     void (*page)(View &);

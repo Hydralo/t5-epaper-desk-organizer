@@ -78,6 +78,7 @@ Settings loadSettings() {
         s.mailNew = p.getBool("mail_new", true);
         Options &o = s.options;
         for (const Switch &w : SWITCHES) o.*w.on = p.getBool(w.name, o.*w.on);
+        o.main = p.getString("main").c_str();
         o.refreshMinutes = p.getInt("refresh", o.refreshMinutes);
         o.nightStart = p.getInt("night_from", o.nightStart);
         o.nightEnd = p.getInt("night_to", o.nightEnd);
@@ -149,6 +150,7 @@ String saveSettings(const Settings &s) {
     p.putBool("rotated", s.rotated);
     const Options &o = s.options;
     for (const Switch &w : SWITCHES) p.putBool(w.name, o.*w.on);
+    p.putString("main", o.main.c_str());
     p.putInt("refresh", o.refreshMinutes);
     p.putInt("night_from", o.nightStart);
     p.putInt("night_to", o.nightEnd);

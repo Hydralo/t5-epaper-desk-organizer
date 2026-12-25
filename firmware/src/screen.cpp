@@ -8,7 +8,7 @@
 #include "widget.h"
 
 static constexpr int FOOT_Y = 519;                  // middle of the line with the pages and the power
-static constexpr size_t COLUMNS = 3;                // of the main page
+static constexpr size_t COLUMNS = 3;                // of the main page, at most
 
 static const Text BATTERY = {"Battery %d%%", "Батарея %d%%"};
 static const Text CHARGE = {"connect a charger", "подключи зарядку"};
@@ -67,8 +67,16 @@ constexpr unsigned MOODS = sizeof(MOODS_EN) / sizeof(*MOODS_EN);
 static_assert(MOODS == sizeof(MOODS_RU) / sizeof(*MOODS_RU), "one is not translated");
 
 // In the order of Page, without the first and the last one.
-static const Widget *const WIDGETS[] = {&CALENDAR_WIDGET, &PRINTER_WIDGET, &MAIL_WIDGET, &WEATHER_WIDGET, &CLAUDE_WIDGET};
-static_assert(sizeof(WIDGETS) / sizeof(*WIDGETS) == PAGE_NOTICES - 1, "a page for each");
+const Widget *const WIDGETS[WIDGET_COUNT] = {&CALENDAR_WIDGET, &PRINTER_WIDGET, &MAIL_WIDGET, &WEATHER_WIDGET, &CLAUDE_WIDGET};
+
+// Widths in sixths of the page. setup_page.h draws them and names the places.
+const Layout LAYOUT[LAYOUTS] = {
+    {"wide-halves", {{0, 4}, {1, 2}, {1, 2}}},
+    {"halves-wide", {{0, 2}, {0, 2}, {1, 4}}},
+    {"three", {{0, 2}, {1, 2}, {2, 2}}},
+    {"wide-one", {{0, 4}, {1, 2}}},
+    {"whole", {{0, 6}}},
+};
 
 // --- notices ---------------------------------------------------------------
 
@@ -256,11 +264,9 @@ Clock Screen::draw(Page page) {
     return {0, 0, 0, false};
 }
 
-// The clock is always there, the rest comes and goes.
-Clock Screen::mainPage() {
-    const bool told = unreadBar();
-
-    // Who is on it. The first column is the widest, there is only one for it.
+// The owner has not chosen: whoever has something to show.
+std::vector<Screen::Column> Screen::freeColumns() const {
+    // The first column is the widest, there is only one for it.
     std::vector<const Widget *> list;
     const Widget *first = nullptr;
     for (const Widget *w : WIDGETS) if (w->place == Widget::WIDE && !first && w->hasBlock(*this)) first = w;
@@ -268,14 +274,62 @@ Clock Screen::mainPage() {
     for (const Widget *w : WIDGETS) if (w->place == Widget::STAND_IN && !first && list.size() < 2 && w->hasBlock(*this)) first = w;
     if (first) list.insert(list.begin(), first);
     if (list.size() > COLUMNS) list.resize(COLUMNS);
-    // Below the last column, unless that is the first one.
-    const Widget *below = nullptr;
-    for (const Widget *w : WIDGETS) if (w->place == Widget::UNDER && w->hasBlock(*this)) below = w;
-    if (below && list.size() <= !!first) {
-        list.push_back(below);
-        below = nullptr;
-    }
+    // Shares the last column, unless that is the first one.
+    const Widget *under = nullptr;
+    for (const Widget *w : WIDGETS) if (w->place == Widget::UNDER && w->hasBlock(*this)) under = w;
+    const bool shares = under && list.size() > !!first;
+    if (under && !shares) list.push_back(under);
 
+    std::vector<Column> out;
+    const int n = list.size();
+    for (int i = 0; i < n; i++) out.push_back({n == 1 ? 6 : n == 3 ? 2 : !first ? 3 : i ? 2 : 4, {list[i]}});
+    if (shares) out.back().stack.push_back(under);
+    return out;
+}
+
+// Each widget in its place. A place with nothing to show goes to the neighbor:
+// the other half of the column, or else the column to the left or to the right.
+std::vector<Screen::Column> Screen::chosenColumns(const Layout &layout, const std::string &names) const {
+    std::vector<Column> all(COLUMNS);
+    size_t from = 0;
+    for (const auto &place : layout.places) {
+        from = names.find_first_not_of(' ', from);
+        if (from == std::string::npos) from = names.size();
+        const size_t end = std::min(names.find(' ', from), names.size());
+        if (place.width) all[place.column].width = place.width;
+        for (const Widget *w : WIDGETS) {
+            if (place.width && !names.compare(from, end - from, w->key) && w->hasBlock(*this)) all[place.column].stack.push_back(w);
+        }
+        from = end;
+    }
+    std::vector<Column> out;
+    int spare = 0;                                  // to the left of the first one
+    for (Column &c : all) {
+        if (!c.stack.empty()) {
+            c.width += spare;
+            spare = 0;
+            out.push_back(c);
+        } else if (out.empty()) {
+            spare += c.width;
+        } else {
+            out.back().width += c.width;
+        }
+    }
+    return out;
+}
+
+std::vector<Screen::Column> Screen::columns() const {
+    const size_t end = std::min(options.main.find(' '), options.main.size());
+    for (const Layout &layout : LAYOUT) {
+        if (!options.main.compare(0, end, layout.key)) return chosenColumns(layout, options.main.substr(end));
+    }
+    return freeColumns();
+}
+
+// The clock is always there, the rest comes and goes.
+Clock Screen::mainPage() {
+    const bool told = unreadBar();
+    const std::vector<Column> list = columns();
     if (list.empty()) {
         Clock face = clock(36);
         text(M, 346, weekday(now) + ", " + date(now), bold44);
@@ -295,20 +349,14 @@ Clock Screen::mainPage() {
 
     const int top = 236, bottom = told ? TOAST.y - 12 : 492;
     fill(M, top - 1, W - M + 1, top + 1, BLACK);
-    // Three columns. With two blocks the first takes two of them, unless both are small.
-    int n = list.size(), x = M;
-    for (int i = 0; i < n; i++) {
-        int width = n == 1 ? W - 2 * M : n == 3 ? COLUMN : !first ? (W - 2 * M - GAP) / 2 : i ? COLUMN : 2 * COLUMN + GAP;
-        const Span span{x, x + width};
-        if (i) fill(x - GAP / 2 - 1, top + 20, x - GAP / 2 + 1, bottom, LIGHT);
-        int end = list[i]->block(*this, top, bottom, span);
-        // As low as it fits, so that a small change above does not move it.
-        if (below && i == n - 1) {
-            int height = below->height(*this);
-            if (bottom - height - 4 < end) height = 40;
-            if (bottom - height - 4 >= end - 8) below->block(*this, bottom - height - 4, bottom, span);
-        }
-        x += width + GAP;
+    int x = M;
+    for (const Column &c : list) {
+        const Span span{x, x + (W - 2 * M + GAP) * c.width / 6 - GAP};
+        if (x > M) fill(x - GAP / 2 - 1, top + 20, x - GAP / 2 + 1, bottom, LIGHT);
+        const bool shared = c.stack.size() > 1;
+        c.stack[0]->block(*this, top, shared ? top + HALF : bottom, span);
+        if (shared) c.stack[1]->block(*this, top + HALF, bottom, span);
+        x = span.x1 + GAP;
     }
     return face;
 }

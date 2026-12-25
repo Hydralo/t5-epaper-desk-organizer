@@ -8,6 +8,18 @@ enum Page { PAGE_MAIN, PAGE_CALENDAR, PAGE_PRINTER, PAGE_MAIL, PAGE_WEATHER, PAG
             PAGE_NOTICES,                       // the last one, so it is to the left of the main page
             PAGE_COUNT };
 
+// How the main page can be divided. A place is a column or half of one.
+struct Layout {
+    static constexpr int PLACES = 3;
+    const char *key;                        // in Options::main, never changes
+    struct { int column, width; } places[PLACES];      // two in one column share it. No width: no such place
+};
+constexpr int LAYOUTS = 5;
+extern const Layout LAYOUT[LAYOUTS];
+
+constexpr int WIDGET_COUNT = PAGE_NOTICES - 1;
+extern const Widget *const WIDGETS[WIDGET_COUNT];
+
 // Draws one page into a frame. Knows nothing about the board, so the same code
 // runs on a computer: see tools/preview.cpp.
 class Screen : public View {
@@ -27,6 +39,12 @@ public:
     int parts() const;                      // of the list of notices, 0: there are none
     NoticeSet onPart() const;               // which ones `part` shows
     bool has(Page page) const;              // is there anything to show on it?
+    // Below the clock on the main page, from left to right.
+    struct Column {
+        int width;                          // the whole page has 6
+        std::vector<const Widget *> stack;  // one, or two that share it
+    };
+    std::vector<Column> columns() const;
     Clock draw(Page page);                  // returns where the clock is, if there is one
 
     // What the board is doing, on the whole screen.
@@ -62,6 +80,8 @@ private:
     void tell(Notice what, int value, Told &out) const;
     bool unreadBar();
     void foot(Page current);
+    std::vector<Column> chosenColumns(const Layout &layout, const std::string &names) const;
+    std::vector<Column> freeColumns() const;
     Clock mainPage();
     void noticesPage();
 };

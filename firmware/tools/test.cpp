@@ -6,6 +6,7 @@
 
 #include "../src/journal.h"
 #include "../src/mail.h"
+#include "../src/sample.h"
 #include "../src/schedule.h"
 #include "../src/version.h"
 
@@ -352,6 +353,87 @@ static void testPacking() {
     }
 }
 
+// The layout that the owner has chosen.
+static void testLayout() {
+    const Minutes now = at("2026-12-22T14:20");
+    State s;
+    parseState(DATA, s);
+    for (const Widget *w : WIDGETS) s.options.main += std::string(" ") + w->key;
+    addSamples(s, now);
+    auto widths = [&](const char *main) {
+        s.options.main = main;
+        std::string out;
+        for (const auto &c : Screen(frame, s, now).columns()) {
+            out += std::to_string(c.width);
+            for (const Widget *w : c.stack) out += w->key[0];
+        }
+        return out;
+    };
+    CHECK(widths("wide-halves calendar printer mail") == "4c2pm" && widths("halves-wide printer mail weather") == "2pm4w");
+    CHECK(widths("three calendar weather mail") == "2c2w2m" && widths("wide-one weather calendar") == "4w2c" && widths("whole mail") == "6m");
+    // Nobody, somebody unknown and too few.
+    CHECK(widths("three - weather mail") == "4w2m" && widths("three calendar - mail") == "4c2m" && widths("three - - mail") == "6m");
+    CHECK(widths("wide-halves calendar - mail") == "4c2m" && widths("wide-halves calendar") == "6c" && widths("wide-halves - nonsense mail") == "6m");
+    CHECK(widths("three - - -") == "" && widths("whole") == "" && widths("whole ") == "");
+    const std::string free = widths("");
+    CHECK(!free.empty() && widths("nonsense calendar") == free && widths(" ") == free && widths("wide calendar") == free && widths("whole-page mail") == free);
+    // A widget that has nothing to show now.
+    const auto events = s.calendar;
+    s.calendar.clear();
+    CHECK(widths("wide-halves calendar printer mail") == "6pm" && widths("three printer calendar mail") == "4p2m");
+    s.calendar = events;
+
+    // Every widget stays inside of every size, whatever it has to say.
+    const Span spans[] = {{M, M + COLUMN}, {M + COLUMN + GAP, W - M}, {M, W - M}, {M, M + 436}};
+    for (int mix = 0; mix < 32; mix++) {
+        State full;
+        full.options.russian = mix & 1;
+        full.options.hours12 = mix & 2;
+        if (!(mix & 4)) parseState(mix & 16 ? SPOOLS : DATA, full);
+        full.options.main = " calendar printer mail weather claude";
+        addSamples(full, now);
+        if (mix & 8) {
+            const std::string longest(100, 'W');
+            for (Event &e : full.calendar) e.title = longest;
+            for (Mailbox &m : full.mail) m.name = longest, m.unread = 5000;
+            for (Letter &l : full.letters) l.from = l.subject = l.mailbox = longest;
+            full.printer.job = longest;
+            for (Ams &a : full.printer.ams) for (Slot &slot : a.slots) slot.type = longest;
+            full.printer.status = mix & 16 ? Printer::FAILED : Printer::PAUSED;
+            full.session.percent = full.week.percent = 100;
+        }
+        Screen view(frame, full, now);
+        for (const Widget *w : WIDGETS) {
+            CHECK(w->hasBlock(view));
+            for (const Span &span : spans) {
+                for (int height : {70, HALF, 198, 256}) {
+                    if (height <= HALF && span.x1 - span.x0 > 436) continue;
+                    memset(frame, 0xFF, sizeof(frame));
+                    const int top = 200;
+                    w->block(view, top, top + height, span);
+                    bool inside = false, outside = false;
+                    for (int y = 0; y < H; y++) for (int x = 0; x < W; x++) {
+                        if ((frame[(y * W + x) / 2] >> (x & 1 ? 4 : 0) & 15) == 15) continue;
+                        (y >= top && y < top + height + 11 && x >= span.x0 - 8 && x <= span.x1 + 1 ? inside : outside) = true;
+                    }
+                    CHECK(inside);
+                    if (outside) printf("%s, %d wide, %d high, mix %d\n", w->key, span.x1 - span.x0, height, mix);
+                    CHECK(!outside);
+                }
+            }
+        }
+    }
+
+    // The picture for the settings page.
+    State empty;
+    empty.options.main = "three weather claude printer";
+    addSamples(empty, now);
+    CHECK(empty.calendar.empty() && empty.weather.known(now) && Screen(frame, empty, now).columns().size() == 3);
+    uint8_t header[BITMAP_HEADER];
+    bitmapHeader(header, false);
+    CHECK(header[0] == 'B' && header[54] == 0 && header[54 + 15 * 4] == 255 && header[10] == BITMAP_HEADER);
+}
+
 // Mail comes every 10 minutes, the rest once an hour.
 static void testOccasions() {
     auto due = [](Minutes at, Minutes now, int interval, int every) {
@@ -645,6 +727,7 @@ int main() {
     testMail();
     testMenu();
     testVersions();
+    testLayout();
     testNotices();
     testOccasions();
     testPacking();

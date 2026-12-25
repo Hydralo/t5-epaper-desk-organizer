@@ -1,12 +1,14 @@
 #include "widget.h"
 
+#include <algorithm>
+
 static const Text SESSION = {"5 hours", "5 часов"};
 static const Text WEEK = {"Week", "Неделя"};
 static const Text RESETS = {"resets %s", "сброс %s"};
 static const Text WAITING = {"Claude is waiting", "Claude ждёт"};
 static const Text NAME = {"Claude", "Claude"};
 
-static int block(View &v, int y, int bottom, Span c) {
+static void block(View &v, int y, int bottom, Span c) {
     const Limit *both[] = {&v.s.session, &v.s.week};
     bool wide = c.x1 - c.x0 > COLUMN;
     int half = (c.x1 - c.x0 - GAP) / 2;
@@ -16,7 +18,20 @@ static int block(View &v, int y, int bottom, Span c) {
         Minutes at = both[i]->resetsAt;
         if (at != NEVER) resets[i] = format(v.t(RESETS), (i ? v.when(at) : v.clockText(at)).c_str());
     }
+    if (bottom - y < ONE_LINE) {
+        return v.heading(y + 40, c, ICON_TERMINAL, "Claude", format("%d%% / %d%%", both[0]->percent, both[1]->percent), true);
+    }
     v.heading(y + 40, c, ICON_TERMINAL, "Claude", wide ? "" : resets[0]);
+    if (bottom - y <= HALF) {
+        const int name = std::max(textWidth(v.t(SESSION), medium26), textWidth(v.t(WEEK), medium26));
+        for (int i = 0; i < 2; i++) {
+            const int at = y + 80 + 40 * i;
+            v.text(c.x0, at, v.t(i ? WEEK : SESSION), medium26);
+            v.text(c.x1, at, format("%d%%", both[i]->percent), bold26, BLACK, true);
+            v.bar(c.x0 + name + 12, at - 17, c.x1 - 72, both[i]->percent, 16, 10);
+        }
+        return;
+    }
     for (int i = 0; i < 2; i++) {
         int x0 = wide ? c.x0 + i * (half + GAP) : c.x0, x1 = wide ? x0 + half : c.x1;
         int at = y + 80 + (wide ? 0 : i * 64);
@@ -25,7 +40,6 @@ static int block(View &v, int y, int bottom, Span c) {
         v.bar(x0, at + 14, x1, both[i]->percent);
         if (wide && at + 66 <= bottom) v.text(x0, at + 66, resets[i], medium24, GRAY, false, half);
     }
-    return y + (wide ? 150 : 174);
 }
 
 static bool tell(const View &v, Notice what, int, Told &out) {
@@ -59,11 +73,11 @@ static void page(View &v) {
 }
 
 const Widget CLAUDE_WIDGET = {
+    .key = "claude",
     .name = NAME,
     .place = Widget::COLUMN,
     .hasBlock = [](const View &v) { return v.s.hasLimits; },
     .block = block,
-    .height = nullptr,
     .corner = nullptr,
     .hasPage = [](const View &v) { return v.s.hasLimits || v.s.waiting; },
     .page = page,

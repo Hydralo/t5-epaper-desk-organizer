@@ -130,6 +130,14 @@ What needs typing is on a page for a phone or a computer: Wi-Fi, the city, mailb
 
 <img src="docs/settings.png" alt="The settings page on a phone: Wi-Fi, weather, mail, Home Assistant, time, updates, screen and firmware update" width="800">
 
+### Main page
+
+The clock and the date are always there. What is below is up to you: choose **Settings**, then **Main page**, one of five layouts and what goes where. The picture on top is drawn by the board from your own data. **Automatic** is the default and decides by what there is to show.
+
+<img src="docs/layouts.png" alt="The settings of the main page on a phone, next to eight examples with the calendar, the printer, mail and weather in different sizes" width="800">
+
+A widget says more in a larger place: the printer adds the layer, the temperatures and the spool, mail adds the senders and then the subjects. A place with nothing to show goes to its neighbor.
+
 ### Notifications
 
 A black bar at the bottom of the main page tells the most urgent thing and how many more there are: the battery is low, a source does not answer, a print has finished, a new version is out. A press opens the list, four on a page, and the next press goes on or back to the main page. The bell to the left of the page dots is there as long as the list has something in it.
@@ -206,7 +214,7 @@ The layout does not depend on the board, so it can be changed and tested on a co
 ```sh
 cd firmware
 JSON=.pio/libdeps/T5-ePaper-S3/ArduinoJson/src
-CORE="src/screen.cpp src/canvas.cpp src/widget_*.cpp src/state.cpp src/weather.cpp src/fonts.cpp src/version.cpp src/notices.cpp"
+CORE="src/screen.cpp src/sample.cpp src/canvas.cpp src/widget_*.cpp src/state.cpp src/weather.cpp src/fonts.cpp src/version.cpp src/notices.cpp"
 
 # draw a page into a picture
 c++ -std=c++17 -I$JSON -o preview tools/preview.cpp $CORE
@@ -221,6 +229,7 @@ c++ -std=c++17 -I$JSON -o test tools/test.cpp src/schedule.cpp src/mail.cpp src/
 | `firmware/src/widget_*.cpp` | one file for each thing it shows: the block, the page, the notifications |
 | `firmware/src/widget.h` | what a widget is, and how to add one |
 | `firmware/src/screen.cpp` | puts the widgets on the main page, notifications, menu |
+| `firmware/src/sample.cpp` | the picture on the settings page |
 | `firmware/src/canvas.cpp` | text, icons, bars and big numbers |
 | `firmware/src/main.cpp` | what happens at each wake-up, and where the data comes from (`SUPPLIERS`) |
 | `firmware/src/notices.cpp` | what has happened and what was read |
@@ -243,7 +252,7 @@ What it shows is a **widget**, where the data comes from is a **supplier**. They
 
 1. Give the data a place in `State`, see `state.h`.
 2. If Home Assistant has it, read it in `parseState()` and add it to `fields()` below, which keeps it during deep sleep. If the board asks somebody else, write how and add a line to `SUPPLIERS`: when to ask, how often, and what to do. Pauses after failures and sharing one trip to the network come by themselves.
-3. Copy the smallest widget, `widget_claude.cpp`, and add it to `WIDGETS` and `Page`.
+3. Copy the smallest widget, `widget_claude.cpp`, and add it to `WIDGETS` and `Page`. Its block has to do with every size listed in `widget.h`: a larger one says more, not the same in larger letters. The settings page offers it by itself. Give it an example in `sample.cpp`.
 4. For a switch in the settings, add a line to `SWITCHES` and a box to `setup_page.h`.
 5. Run the tests and look at it with `preview`, in both languages.
 

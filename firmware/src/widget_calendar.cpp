@@ -67,9 +67,38 @@ static int eventRows(View &v, int y, int bottom, Span c, const Events &events, b
     return y;
 }
 
+// The next events, today's or else tomorrow's, a line for each.
+static void small(View &v, int y, int bottom, Span c, const Events (&days)[2]) {
+    const bool today = !days[0].empty();
+    const Events &events = days[!today];
+    if (events.empty()) return;
+    auto title = [&](int base, const Event &e, int x, int ink) {
+        const int times = v.text(x, base, e.allDay ? v.t(ALL_DAY) : v.shortClock(e.start), e.allDay ? medium24 : bold26, ink);
+        const int from = x == c.x0 ? std::max(times + 12, 92) : times + 12;
+        v.text(x + from, base, e.title, medium26, ink, false, c.x1 - x - from);
+    };
+    if (bottom - y < ONE_LINE) {
+        v.icon(c.x0, y + 19, today ? ICON_TODAY : ICON_TOMORROW, 2);
+        return title(y + 40, *events[0], c.x0 + 34, BLACK);
+    }
+    const size_t rows = 2;
+    std::string note;
+    if (events.size() > rows) note = format(v.t(MORE), static_cast<int>(events.size() - rows));
+    else if (today && !days[1].empty()) note = format(v.t(ALSO_TOMORROW), static_cast<int>(days[1].size()));
+    v.heading(y + 40, c, today ? ICON_TODAY : ICON_TOMORROW, v.t(today ? TODAY : TOMORROW), note);
+    for (size_t i = 0; i < rows && i < events.size(); i++) {
+        const Event &e = *events[i];
+        const int base = y + 80 + 40 * static_cast<int>(i);
+        const bool now = today && !e.allDay && e.start <= v.now && v.now < e.end;
+        if (now) v.fill(c.x0 - 8, base - 29, c.x1 + 1, base + 10, BLACK);
+        title(base, e, c.x0, now ? WHITE : BLACK);
+    }
+}
+
 // The more room the other blocks leave, the more of it the calendar uses.
-static int block(View &v, int y, int bottom, Span c) {
+static void block(View &v, int y, int bottom, Span c) {
     Events days[] = {eventsOn(v, v.now), eventsOn(v, v.now + DAY)};
+    if (bottom - y <= HALF) return small(v, y, bottom, c, days);
     const int head = 40, day = 52;
     bool both = !days[0].empty() && !days[1].empty();
 
@@ -83,7 +112,7 @@ static int block(View &v, int y, int bottom, Span c) {
             eventRows(v, y + head, bottom, part, days[d], roomy, true, true);
             x += width + GAP;
         }
-        return bottom;
+        return;
     }
 
     // Both days in one column: second lines only if everything fits.
@@ -95,10 +124,9 @@ static int block(View &v, int y, int bottom, Span c) {
     bool fits = end >= 0 && end + day + 40 * std::min((int)days[1].size(), 2) <= bottom;
     v.heading(first, c, ICON_TODAY, v.t(TODAY), fits ? "" : format(v.t(ALSO_TOMORROW), (int)days[1].size()));
     eventRows(v, first, bottom, c, days[0], roomy, true, true);
-    if (!fits) return bottom;
+    if (!fits) return;
     v.heading(end + day, c, ICON_TOMORROW, v.t(TOMORROW));
     eventRows(v, end + day, bottom, c, days[1], roomy, true, true);
-    return bottom;
 }
 
 // Both days side by side, with room for long titles.
@@ -119,11 +147,11 @@ static void page(View &v) {
 static bool there(const View &v) { return !eventsOn(v, v.now).empty() || !eventsOn(v, v.now + DAY).empty(); }
 
 const Widget CALENDAR_WIDGET = {
+    .key = "calendar",
     .name = CALENDAR,
     .place = Widget::WIDE,
     .hasBlock = there,
     .block = block,
-    .height = nullptr,
     .corner = nullptr,
     .hasPage = there,
     .page = page,

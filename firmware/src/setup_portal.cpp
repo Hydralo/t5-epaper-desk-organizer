@@ -12,6 +12,7 @@
 #include "guard.h"
 #include "journal.h"
 #include "progress.h"
+#include "sample.h"
 #include "setup_page.h"
 #include "updater.h"
 #include "vault.h"
@@ -34,6 +35,13 @@ static String minuteOptions(const int (&choices)[N], int chosen) {
     String options;
     for (int minutes : choices) options += "<option value=" + String(minutes) + (minutes == chosen ? " selected>" : ">") + minutes + " minutes";
     return options;
+}
+
+// For the script on the page: the key and the name of each.
+static String widgets() {
+    String out = "[";
+    for (const Widget *w : WIDGETS) out += String(out.length() > 1 ? "," : "") + "['" + w->key + "','" + w->name.en + "']";
+    return out + "]";
 }
 
 // For the script on the page. Without the passwords.
@@ -98,6 +106,8 @@ static String value(const String &name, const Settings &s, const String &network
     if (name == "day") return o.night ? "" : " hidden";
     if (name == "from") return clockValue(o.nightStart);
     if (name == "to") return clockValue(o.nightEnd);
+    if (name == "main") return escape(o.main.c_str());
+    if (name == "widgets") return widgets();
     if (name == "rotated") return checked(s.rotated);
     if (name == "version") return VERSION;
     if (name == "key") return pageKey;
@@ -220,6 +230,7 @@ static String readForm(WebServer &web, const Settings &current, const Settings &
 
     Options &o = s.options;
     for (const Switch &w : SWITCHES) if (w.box) o.*w.on = web.hasArg(w.name);
+    o.main = web.arg("main").substring(0, 100).c_str();
     o.russian = web.arg("lang") == "ru";
     o.fahrenheit = web.arg("degrees") == "F";
     o.hours12 = web.arg("hours") == "12";
@@ -301,7 +312,32 @@ static String randomText(int length) {
     return out;
 }
 
-void runSetupPortal(const Settings &current) {
+// The main page as it would look with what is chosen in the form right now.
+static void sendPicture(WebServer &web, State shown, Minutes now) {
+    shown.options.main = web.arg("main").substring(0, 100).c_str();
+    shown.options.russian = web.arg("lang") == "ru";
+    shown.options.hours12 = web.arg("hours") == "12";
+    shown.options.dark = web.hasArg("dark");
+    if (now == NEVER) now = parseTime("2026-12-22T14:20");      // the clock is not set yet
+    addSamples(shown, now);
+    std::unique_ptr<uint8_t, decltype(&free)> frame(static_cast<uint8_t *>(ps_malloc(FRAME_BYTES)), free);
+    if (!frame) return web.send(500, "text/plain", "");
+    Screen(frame.get(), shown, now).draw(PAGE_MAIN);
+    toBitmap(frame.get());
+    uint8_t header[BITMAP_HEADER];
+    bitmapHeader(header, shown.options.dark);
+    web.sendHeader("Cache-Control", "no-store");
+    web.setContentLength(BITMAP_HEADER + FRAME_BYTES);
+    web.send(200, "image/bmp", "");
+    web.client().write(header, BITMAP_HEADER);
+    constexpr int PIECE = 8192;
+    for (int at = 0; at < FRAME_BYTES && web.client().connected(); at += PIECE) {
+        web.client().write(frame.get() + at, min(PIECE, FRAME_BYTES - at));
+        Guard::feed();
+    }
+}
+
+void runSetupPortal(const Settings &current, const State &known, Minutes now) {
     WiFi.mode(WIFI_AP_STA);
     WiFi.disconnect();
     String networks;
@@ -332,6 +368,10 @@ void runSetupPortal(const Settings &current) {
     auto ours = [&] { return web.hostHeader() == ip.toString(); };
     auto refuse = [&] { web.send(403, "text/html", note("<p role=alert>This page is out of date, nothing was changed.<p><a href=/>Open it again</a>")); };
     auto allowed = [&] { return ours() && web.arg("key") == pageKey; };
+    web.on("/picture", HTTP_GET, [&] {
+        if (!ours()) return home();
+        sendPicture(web, known, now);
+    });
     web.on("/save", HTTP_POST, [&] {
         if (!allowed()) return refuse();
         Settings s;

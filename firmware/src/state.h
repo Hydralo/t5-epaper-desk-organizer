@@ -67,6 +67,9 @@ struct Options {
     int nightStart = 23 * 60, nightEnd = 7 * 60;
     bool dark = false;                      // white on black
     bool calendar = true, printer = true, mail = true;   // blocks to show
+    // A Layout and the key of a Widget for each of its places, such as
+    // "wide-halves calendar printer mail". Anything else: the board decides.
+    std::string main;
 
     bool isNight(Minutes now) const;
 };

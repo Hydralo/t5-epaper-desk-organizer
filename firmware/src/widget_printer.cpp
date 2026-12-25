@@ -18,21 +18,60 @@ static const Text DRYING = {"drying, %d:%02d left", "сушка, ещё %d:%02d"
 static const Text HOLDER = {"External", "Внешняя"};
 static const Text GRAMS = {"%d g", "%d г"};
 
-static int block(View &v, int y, int bottom, Span c) {
+static void swatch(View &v, int x, int y, int size, const Slot &slot, int ink, int paper) {
+    v.fill(x, y, x + size, y + size, ink);
+    v.fill(x + 2, y + 2, x + size - 2, y + size - 2, paper);
+    v.fill(x + 4, y + 4, x + size - 4, y + size - 4, v.options.dark ? WHITE - slot.shade : slot.shade);    // the real one on both
+}
+
+static void block(View &v, int y, int bottom, Span c) {
     const Printer &p = v.s.printer;
+    const bool paused = p.status == Printer::PAUSED;
     if (p.status == Printer::FINISHED || p.status == Printer::FAILED) {
+        const char *status = v.t(p.status == Printer::FAILED ? FAILED : FINISHED);
+        if (bottom - y < ONE_LINE) {
+            v.icon(c.x0, y + 19, ICON_PRINTER, 2);
+            v.text(c.x0 + 34, y + 40, status, bold26, BLACK, false, c.x1 - c.x0 - 34);
+            return;
+        }
         v.heading(y + 40, c, ICON_PRINTER, v.t(PRINTER));
-        v.text(c.x0, y + 80, v.t(p.status == Printer::FAILED ? FAILED : FINISHED), bold26);
+        v.text(c.x0, y + 80, status, bold26);
         v.text(c.x0, y + 120, p.job, medium26, BLACK, false, c.x1 - c.x0);
-        return y + 130;
+        return;
     }
-    std::string note = p.status == Printer::PAUSED ? v.t(PAUSED)
+    const std::string percent = format("%d%%", p.percent);
+    if (bottom - y < ONE_LINE) return v.heading(y + 40, c, ICON_PRINTER, v.t(PRINTER), paused ? v.t(PAUSED) : percent, true);
+    std::string note = paused ? v.t(PAUSED)
                      : p.doneAt == NEVER ? v.t(PREPARING) : format(v.t(DONE_AT), v.when(p.doneAt).c_str());
-    v.heading(y + 40, c, ICON_PRINTER, v.t(PRINTER), note, p.status == Printer::PAUSED);
-    int w = v.text(c.x1, y + 80, format("%d%%", p.percent), bold26, BLACK, true);
+    v.heading(y + 40, c, ICON_PRINTER, v.t(PRINTER), note, paused);
+    int w = v.text(c.x1, y + 80, percent, bold26, BLACK, true);
     v.text(c.x0, y + 80, p.job.empty() ? v.t(PRINTER) : p.job, medium26, BLACK, false, c.x1 - c.x0 - w - 16);
     v.bar(c.x0, y + 96, c.x1, p.percent);
-    return y + 112;
+    if (bottom - y <= HALF) return;
+
+    // In a column of its own also how it is going, and what is left on the spool.
+    int at = y + 154;
+    auto line = [&](const std::string &str) {
+        if (str.empty() || at > bottom) return;
+        v.text(c.x0, at, str, medium24, GRAY, false, c.x1 - c.x0);
+        at += 36;
+    };
+    if (p.layer && p.layers) line(format(v.t(LAYER), p.layer, p.layers));
+    std::string heat = p.nozzle >= 0 ? format(v.t(NOZZLE), p.nozzle) : "";
+    if (p.bed >= 0) heat += (heat.empty() ? "" : ", ") + format(v.t(BED), p.bed);
+    line(heat);
+    at += 14;
+    if (at > bottom) return;
+    for (const Ams &ams : p.ams) {
+        for (const Slot &slot : ams.slots) {
+            if (!slot.active || slot.type.empty()) continue;
+            swatch(v, c.x0, at - 24, 26, slot, BLACK, WHITE);
+            const std::string left = slot.grams >= 0 ? format(v.t(GRAMS), slot.grams) : slot.remain >= 0 ? format("%d%%", slot.remain) : "";
+            const int used = v.text(c.x1, at, left, bold26, BLACK, true);
+            v.text(c.x0 + 38, at, slot.type, medium26, BLACK, false, c.x1 - c.x0 - 50 - used);
+            return;
+        }
+    }
 }
 
 // One spool; the one in use is white on black, like the current event.
@@ -48,9 +87,7 @@ static void spool(View &v, int x0, int y0, int x1, int y1, const Slot &slot) {
     }
 
     int x = x0 + pad, y = middle - size / 2;
-    v.fill(x, y, x + size, y + size, ink);
-    v.fill(x + 2, y + 2, x + size - 2, y + size - 2, paper);
-    v.fill(x + 4, y + 4, x + size - 4, y + size - 4, v.options.dark ? WHITE - slot.shade : slot.shade);    // the real one on both
+    swatch(v, x, y, size, slot, ink, paper);
     x += size + (big ? 12 : 8);
     int room = x1 - x - 8;
     std::string left = slot.remain >= 0 ? format("%d%%", slot.remain) : "";
@@ -163,11 +200,11 @@ static bool tell(const View &v, Notice what, int, Told &out) {
 }
 
 const Widget PRINTER_WIDGET = {
+    .key = "printer",
     .name = PRINTER,
     .place = Widget::COLUMN,
     .hasBlock = [](const View &v) { return v.s.printer.status != Printer::NONE; },
     .block = block,
-    .height = nullptr,
     .corner = nullptr,
     .hasPage = [](const View &v) { return v.s.printer.status != Printer::NONE || !v.s.printer.ams.empty(); },
     .page = page,

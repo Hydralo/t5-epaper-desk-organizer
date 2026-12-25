@@ -27,6 +27,7 @@ int main(int argc, char **argv) {
         else if (!strcmp(argv[argc - 1], "case")) caseButtons = true;
         else break;
     }
+    if (const char *main = getenv("LAYOUT")) state.options.main = main;     // see Options::main
     if (!parseState(json.str().c_str(), state)) return fprintf(stderr, "%s: bad state\n", argv[1]), 1;
 
     const char *names[] = {"main", "calendar", "printer", "mail", "weather", "claude", "notices"};

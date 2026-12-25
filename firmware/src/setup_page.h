@@ -47,6 +47,18 @@ h1:focus{outline:0}
 .help>summary::before{content:"i";font:700 14px/20px Georgia,serif;width:20px;text-align:center;border:1.5px solid;border-radius:50%}
 .help ol{margin:0 0 8px}
 .help a{color:inherit}
+.shot{display:block;width:100%;aspect-ratio:16/9;box-sizing:border-box;border:1px solid var(--line);border-radius:4px;margin-top:16px;transition:opacity .15s}
+.shot.old{opacity:.4}
+fieldset{border:0;margin:24px 0 0;padding:0}
+legend{font-weight:700;padding:0}
+.kinds{display:grid;grid-template-columns:repeat(3,1fr);gap:8px;margin-top:8px}
+.kinds label{position:relative;display:grid;place-items:center;gap:4px;margin:0;padding:12px 0 8px;border:1px solid var(--line);border-radius:4px;font-size:15px;cursor:pointer}
+.kinds input{position:absolute;inset:0;margin:0;min-height:0;height:100%;opacity:0;cursor:pointer}
+.kinds label:has(:checked){outline:2px solid var(--ink);font-weight:700}
+.kinds label:has(:focus-visible){outline:3px solid var(--ink);outline-offset:2px}
+.kinds svg{width:57px;height:30px;fill:var(--soft)}
+#places{display:grid;grid-template-columns:1fr 1fr;gap:0 12px}
+#places .full{grid-column:1/3}
 .bar{position:fixed;left:0;right:0;bottom:0;background:var(--paper);border-top:1px solid var(--line);padding:12px 20px calc(12px + env(safe-area-inset-bottom))}
 .bar button,.bar small{display:block;max-width:420px;margin:0 auto}
 .bar small{margin-bottom:8px}
@@ -105,6 +117,14 @@ h1:focus{outline:0}
 <label class=check><input type=checkbox role=switch name=calendar{{calendar}}>Calendar</label>
 <label class=check><input type=checkbox role=switch name=printer{{printer}}>Printer</label>
 <label class=check><input type=checkbox role=switch name=mail{{mail}}>Mail</label>
+</section>
+<section id=front data-title="Main page" hidden><a class=back href="#">Settings</a><h1 tabindex=-1>Main page</h1>
+<small>With your data. A place that has none at the moment has an example.</small>
+<img class=shot id=shot alt="The main page with this layout">
+<input type=hidden name=main id=main value="{{main}}">
+<fieldset><legend>Layout</legend><div class=kinds id=kinds></div></fieldset>
+<div id=places></div>
+<small id=about></small>
 </section>
 <div id=mailboxes></div>
 </form>
@@ -263,11 +283,63 @@ const VALUES={
   ha:()=>f.server.value.replace('http://','')||'off',
   time:()=>(city.value||phone).split('/').pop().replace(/_/g,' ')+', '+f.hours.value+' h',
   fresh:()=>'every '+chosen('refresh'),
+  front:()=>KINDS.find(k=>k[0]==kind)[1],
   look:()=>chosen('lang')+(f.dark.checked?', dark':', light'),
   board:()=>'{{version}}'}
+// The main page. A layout: its key, its name, and for each place where it is in 3 x 2 cells
+// (column, columns, row, rows) and what it is called. The keys are those of LAYOUT in screen.cpp.
+const KINDS=[['','Automatic',[],[]],
+  ['wide-halves','2 + ½ ½',[[0,2,0,2],[2,1,0,1],[2,1,1,1]],['Left, wide','Right, top','Right, bottom']],
+  ['halves-wide','½ ½ + 2',[[0,1,0,1],[0,1,1,1],[1,2,0,2]],['Left, top','Left, bottom','Right, wide']],
+  ['three','1 + 1 + 1',[[0,1,0,2],[1,1,0,2],[2,1,0,2]],['Left','Middle','Right']],
+  ['wide-one','2 + 1',[[0,2,0,2],[2,1,0,2]],['Left, wide','Right']],
+  ['whole','3',[[0,3,0,2]],['The whole width']]]
+const WIDGETS={{widgets}}
+let [kind,...placed]=main.value.split(' ')
+if(!KINDS.some(k=>k[0]==kind))kind=''
+// What is not chosen yet begins with the first widgets that are free.
+for(let i=0;i<3;i++)placed[i]=placed[i]||WIDGETS.map(w=>w[0]).find(w=>!placed.includes(w))
+kinds.innerHTML=KINDS.map(([key,name,cells])=>`<label><input type=radio name=kind value="${key}"${key==kind?' checked':''}><svg viewBox="0 0 57 30" aria-hidden=true>${
+  cells.map(([x,w,y,h])=>`<rect x="${x*19+1}" y="${y*15+1}" width="${w*19-2}" height="${h*15-2}"/>`).join('')||'<text x=28.5 y=24 text-anchor=middle font-size=26 font-weight=700>A</text>'}</svg>${name}</label>`).join('')
+kinds.onchange=e=>{kind=e.target.value;frontPage()}
+function frontPage(){
+  const names=KINDS.find(k=>k[0]==kind)[3]
+  main.value=kind&&[kind,...placed.slice(0,names.length)].join(' ')
+  places.replaceChildren(...names.map((name,i)=>{
+    const l=document.createElement('label'),s=document.createElement('select')
+    if(names.length%2&&i==(kind=='halves-wide'?2:0))l.className='full'
+    for(const [key,title] of [...WIDGETS,['-','Nothing']])s.add(new Option(title,key))
+    s.value=placed[i]
+    if(!s.value)s.value=placed[i]='-'
+    // Nobody is in two places: they change over.
+    s.onchange=()=>{
+      const other=s.value=='-'?-1:placed.indexOf(s.value)
+      if(other>=0)placed[other]=placed[i]
+      placed[i]=s.value
+      frontPage()
+      places.querySelectorAll('select')[i].focus()
+    }
+    l.append(name,s)
+    return l
+  }))
+  about.textContent=kind?'A place with nothing to show goes to its neighbor. Every widget still has a page of its own.':'The board decides by what there is to show.'
+  picture()
+}
+// Drawn by the board. One at a time, it cannot do more.
+let asked='',busy=false
+function picture(){
+  if(location.hash!='#front')return
+  const url='/picture?main='+encodeURIComponent(main.value)+'&lang='+f.lang.value+'&hours='+f.hours.value+(f.dark.checked?'&dark':'')
+  if(busy||url==asked)return
+  asked=url
+  busy=true
+  shot.classList.add('old')
+  shot.src=url
+}
+shot.onload=shot.onerror=()=>{busy=false;shot.classList.remove('old');picture()}
 // Fields as text, to see what has changed. The rules of the time zone move on by themselves.
 const read=id=>[...document.querySelectorAll('#'+id+' [name]'+(id=='letters'?',#mailboxes [name]':''))]
-  .filter(e=>e!=zone).map(e=>e.name+'='+(e.type=='checkbox'?e.checked:e.value)).join('\n')
+  .filter(e=>e!=zone&&e.type!='radio').map(e=>e.name+'='+(e.type=='checkbox'?e.checked:e.value)).join('\n')
 const offset=z=>z.split(' ').reduce((now,part)=>{const [from,to]=part.split(':');return to===undefined?+from:from*1e3<=Date.now()?+to:now},0)
 const before={},savedZone=zone.value
 const changed=id=>id!='board'&&(read(id)!=before[id]||id=='time'&&!!savedZone&&offset(savedZone)!=offset(zone.value))
@@ -286,7 +358,7 @@ function show(){
   bar.hidden=screen?screen==board||screen==events:!names.length&&!wrong
   return screen
 }
-onhashchange=()=>{const screen=show();scrollTo(0,0);if(screen)screen.querySelector('h1').focus()}
+onhashchange=()=>{const screen=show();picture();scrollTo(0,0);if(screen)screen.querySelector('h1').focus()}
 // Says what is wrong in `where`, on the screen where it is.
 function wrongIn(where){
   const bad=[...where.querySelectorAll('input,select')].find(e=>!e.checkValidity())
@@ -303,6 +375,7 @@ done.onclick=()=>{
 settings.addEventListener('submit',e=>{if(wrongIn(settings))e.preventDefault()},true)
 settings.addEventListener('keydown',e=>{if(e.key=='Enter'&&e.target.matches('input')){e.preventDefault();done.click()}})
 for(const m of {{mailboxes}})mailbox(m)
+frontPage()
 for(const id in VALUES)before[id]=read(id)
 add.onclick=()=>location.hash=mailbox({}).id
 // The first time, guess the city from the time zone of the phone.

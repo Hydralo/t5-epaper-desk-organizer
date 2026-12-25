@@ -587,7 +587,7 @@ static void waitForRelease() {
 [[noreturn]] static void setupPortal() {
     versionSeen();                                  // it is offered there
     Board::message(ICON_GEAR, "Setup", "Starting, you can release the button.");
-    runSetupPortal(settings);                       // restarts once saved
+    runSetupPortal(settings, state, Board::clock() ? localNow() : NEVER);    // restarts once saved
     Board::message(ICON_GEAR, "Setup is off", "Press the button to open it again.");
     schedule.drawnAt = NEVER;
     Board::sleep(settings.complete() ? 60 : 0);
