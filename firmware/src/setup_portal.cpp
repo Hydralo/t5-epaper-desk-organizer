@@ -149,7 +149,7 @@ static void receiveFirmware(HTTPUpload &upload, String &error) {
         case UPLOAD_FILE_START:
             Updater::abandon();                     // an earlier try that failed
             error = "";
-            Board::message(ICON_DOWNLOAD, "Installing", "The phone is sending the new version.\nThis takes about a minute.");
+            Board::message(ICON_DOWNLOAD, "Installing", "Receiving the new version.\nThis takes about a minute.");
             break;
         case UPLOAD_FILE_WRITE:
             if (error.isEmpty()) error = Updater::write(upload.buf, upload.currentSize, upload.totalSize == 0);

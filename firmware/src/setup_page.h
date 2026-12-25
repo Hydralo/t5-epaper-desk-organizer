@@ -49,7 +49,7 @@ li{margin-top:8px}
 <label>Token<input name=token type=password autocomplete=off maxlength=1000 placeholder="{{token}}"></label>
 </fieldset>
 <fieldset><legend>Time</legend>
-<label>Time zone<select name=city id=city data-saved="{{city}}"><option value="">Same as this phone</select></label>
+<label>Time zone<select name=city id=city data-saved="{{city}}"><option value="">Same as this device</select></label>
 <input type=hidden name=zone id=zone value="{{zone}}">
 <label>Clock<select name=hours><option value=24>24 hours, 16:05<option value=12{{hours12}}>12 hours, 4:05 PM</select></label>
 </fieldset>
@@ -80,7 +80,7 @@ li{margin-top:8px}
 </div>
 <div id=elsewhere hidden>
 <p>This Wi-Fi window cannot choose files. A browser can:
-<ol><li>Close this window with ✕. If the phone asks, choose “Use Without Internet”.<li>Open Safari or Chrome and type <b>{{address}}</b><li>Come back to “Update from a file”.</ol>
+<ol><li>Close this window with ✕. If asked, choose “Use Without Internet”.<li>Open Safari or Chrome and type <b>{{address}}</b><li>Come back to “Update from a file”.</ol>
 <p>A computer works too: join the same Wi-Fi and open the same address.
 </div>
 </fieldset>
@@ -128,7 +128,7 @@ upload.onsubmit=e=>{
 // The other buttons take a moment too.
 for(const f of document.forms)if(f!=upload&&f.action.search('/erase')<0)f.addEventListener('submit',()=>{const b=f.querySelector('button');b.textContent='One moment…';setTimeout(()=>b.disabled=true)})
 const phone=Intl.DateTimeFormat().resolvedOptions().timeZone
-city.options[0].text='Same as this phone: '+phone.split('/').pop().replace(/_/g,' ')
+city.options[0].text='Same as this device: '+phone.split('/').pop().replace(/_/g,' ')
 for(const z of Intl.supportedValuesOf?Intl.supportedValuesOf('timeZone'):[])city.add(new Option(z.replace(/_/g,' '),z))
 if(city.dataset.saved){
   if(![...city.options].some(o=>o.value==city.dataset.saved))city.add(new Option(city.dataset.saved,city.dataset.saved))
