@@ -28,8 +28,7 @@ send() {
     command -v claude > /dev/null || fail "Claude Code (the claude command) is not installed"
     command -v jq > /dev/null || fail "jq is not installed"
     # Your hooks are for real sessions, not for this. Outside of any project.
-    cd /
-    report=$(claude -p /usage --output-format stream-json --verbose --no-session-persistence \
+    report=$(cd / && claude -p /usage --output-format stream-json --verbose --no-session-persistence \
         --settings '{"disableAllHooks":true}' < /dev/null) || fail "Claude Code failed. Is it signed in?"
     limits=$(printf '%s\n' "$report" | jq -c 'select(.usage_report) | .usage_report.rate_limits.limits // []
         | def window($kind): map(select(.kind == $kind))[0] | if . then {percent: (.percent | round), resets_at} else null end;
