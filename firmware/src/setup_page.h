@@ -29,13 +29,13 @@ button.plain{background:none;color:inherit;border:1px solid var(--line);font-wei
 {{upgrade}}
 <form method=post action=/save>
 <fieldset><legend>Wi-Fi</legend>
-<label>Network (2.4 GHz)<input name=ssid list=networks required autocapitalize=none autocorrect=off maxlength=32 value="{{ssid}}"></label>
+<label>Network (2.4 GHz)<input name=ssid id=ssid list=networks required autocapitalize=none autocorrect=off maxlength=32 value="{{ssid}}"></label>
 <datalist id=networks>{{networks}}</datalist>
 <label>Password<input name=password id=password type=password autocomplete=off maxlength=63 placeholder="{{password}}"></label>
 <label class=check><input type=checkbox onclick="password.type=this.checked?'text':'password'">Show password</label>
 </fieldset>
 <fieldset><legend>Weather</legend>
-<label>City or ZIP code<input name=weather autocorrect=off maxlength=60 placeholder="Portland, Maine" value="{{weather}}"></label>
+<label>City or ZIP code<input name=weather id=weather autocorrect=off maxlength=60 placeholder="Portland, Maine" value="{{weather}}"></label>
 <small>If there are several, add the state or the country. Leave it empty for no weather. The forecast comes from Open-Meteo.com.</small>
 <label>Degrees<select name=degrees><option value=C>Celsius, wind in m/s<option value=F{{fahrenheit}}>Fahrenheit, wind in mph</select></label>
 </fieldset>
@@ -95,6 +95,8 @@ if(city.dataset.saved){
   if(![...city.options].some(o=>o.value==city.dataset.saved))city.add(new Option(city.dataset.saved,city.dataset.saved))
   city.value=city.dataset.saved
 }
-(city.onchange=()=>zone.value=changes(city.value||phone))()
+// The first time, guess the city from the time zone of the phone.
+if(!ssid.value&&!weather.value&&/^(?!Etc).+\//.test(phone))weather.value=phone.split('/').pop().replace(/_/g,' ')
+;(city.onchange=()=>zone.value=changes(city.value||phone))()
 </script>
 )HTML";
