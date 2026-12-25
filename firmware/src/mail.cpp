@@ -320,7 +320,7 @@ static bool quoted(const std::string &text, std::string &out) {
     return true;
 }
 
-std::string readInbox(const MailLink &link, const std::string &user, const std::string &password, bool primary,
+std::string readInbox(const MailLink &link, const std::string &user, const std::string &password, bool quiet,
                       bool titles, uint8_t box, Letters &out) {
     Imap imap(link);
     std::string name, secret, error = imap.answer("*");
@@ -330,7 +330,7 @@ std::string readInbox(const MailLink &link, const std::string &user, const std::
     error = imap.ask("LOGIN " + name + " " + secret);
     if (!error.empty()) return error.compare(0, 2, "NO") == 0 ? WRONG_PASSWORD : "cannot sign in";
     if (!imap.ask("EXAMINE INBOX").empty()) return "no inbox";      // unlike SELECT, changes nothing
-    error = imap.ask(std::string("UID SEARCH UNSEEN UNDELETED") + (primary ? " X-GM-RAW \"category:primary\"" : ""));
+    error = imap.ask(std::string("UID SEARCH UNSEEN UNDELETED") + (quiet ? " X-GM-RAW \"-category:promotions -category:social\"" : ""));
     if (!error.empty()) return "cannot search the inbox";
 
     if (titles && !imap.newest.empty()) {

@@ -270,7 +270,7 @@ static String readMailbox(int box, Letters &out) {
         return 0;
     };
     const bool gmail = m.server == "imap.gmail.com";
-    return readInbox(link, m.address.c_str(), m.password.c_str(), gmail && settings.mailPrimary, settings.mailTitles, box, out).c_str();
+    return readInbox(link, m.address.c_str(), m.password.c_str(), gmail && settings.mailQuiet, settings.mailTitles, box, out).c_str();
 }
 
 // `letters` in words that the screen understands.

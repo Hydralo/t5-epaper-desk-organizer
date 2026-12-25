@@ -55,7 +55,7 @@ Settings loadSettings() {
         }
         s.exposed = p.isKey("password") || p.isKey("token");
         s.mailMinutes = p.getInt("mail_every", s.mailMinutes);
-        s.mailPrimary = p.getBool("mail_primary", s.mailPrimary);
+        s.mailQuiet = p.getBool("mail_quiet", s.mailQuiet);
         s.mailTitles = p.getBool("mail_titles", s.mailTitles);
         s.zone = p.getString("zone");
         s.city = p.getString("city");
@@ -131,7 +131,7 @@ String saveSettings(const Settings &s) {
     p.putString("server", s.server);
     p.putInt("mail_every", s.mailMinutes);
     p.putBool("mail_new", s.mailNew);
-    p.putBool("mail_primary", s.mailPrimary);
+    p.putBool("mail_quiet", s.mailQuiet);
     p.putBool("mail_titles", s.mailTitles);
     p.putString("zone", s.zone);
     p.putString("city", s.city);

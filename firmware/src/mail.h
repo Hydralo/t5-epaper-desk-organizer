@@ -33,9 +33,9 @@ struct MailLink {
 
 extern const char WRONG_PASSWORD[];
 
-// Reads the inbox and adds its newest unread messages to `out`. With `primary`,
-// Gmail leaves out promotions and the like. Returns what went wrong, or "".
-std::string readInbox(const MailLink &link, const std::string &user, const std::string &password, bool primary,
+// Reads the inbox and adds its newest unread messages to `out`. With `quiet`,
+// Gmail leaves out what it has sorted into Promotions and Social. Returns what went wrong, or "".
+std::string readInbox(const MailLink &link, const std::string &user, const std::string &password, bool quiet,
                       bool titles, uint8_t box, Letters &out);
 
 // The server for an address. Empty if it has to be asked for.

@@ -96,7 +96,7 @@ static String value(const String &name, const Settings &s, const String &network
     }
     if (name == "mail_every") return minuteOptions(MAIL_CHOICES, s.mailMinutes);
     if (name == "mail_titles") return checked(s.mailTitles);
-    if (name == "mail_primary") return checked(s.mailPrimary);
+    if (name == "mail_quiet") return checked(s.mailQuiet);
     if (name == "mail_max") return String(MAX_MAILBOXES);
     if (name == "mail_domains") return mailDomains();
     if (name == "mailboxes") return mailboxes(s);
@@ -161,7 +161,7 @@ static String readMailboxes(WebServer &web, const std::vector<const Settings *> 
         s.mailNew = s.mail[i].address != before[i].address || s.mail[i].password != before[i].password || s.mail[i].server != before[i].server;
     }
     s.mailTitles = web.hasArg("mail_titles");
-    s.mailPrimary = web.hasArg("mail_primary");
+    s.mailQuiet = web.hasArg("mail_quiet");
     for (int minutes : MAIL_CHOICES) {
         if (web.arg("mail_every").toInt() == minutes) s.mailMinutes = minutes;
     }

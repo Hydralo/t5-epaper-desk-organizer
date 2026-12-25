@@ -82,7 +82,7 @@ Optional. Make an app password for each mailbox first, because the settings page
 
 Then hold the button, choose **Settings**, scan the QR code, open **Mail** and press **Add a mailbox**. The page explains how to get the password. After saving, the screen says once that mail works and how many messages are unread; a mailbox with none takes no place on the screen. The address is enough for the board to know the server of the common services.
 
-The board only looks: messages stay unread. If others can see your desk, switch off "Show senders and subjects", and only the numbers remain. For Gmail it leaves out promotions and social mail unless you say otherwise.
+The board only looks: messages stay unread. If others can see your desk, switch off "Show senders and subjects", and only the numbers remain. For Gmail there is a switch that leaves out promotions and social mail.
 
 > [!IMPORTANT]
 > An app password opens the whole mailbox, not only the subjects. Read [how it is stored](#security). You can revoke it at any time where you made it.

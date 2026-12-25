@@ -20,7 +20,7 @@ struct Settings {
     Place place;                                    // the same as found on the map, no name: not looked up yet
     std::vector<MailAccount> mail;                  // MAX_MAILBOXES at most
     int mailMinutes = 30;                           // how often to look into them
-    bool mailPrimary = true;                        // Gmail: without promotions and the like
+    bool mailQuiet = false;                         // Gmail: without promotions and social mail
     bool mailTitles = true;                         // who wrote and about what, not only how many
     bool mailNew = false;                           // the mailboxes have changed: say once that they work
     bool exposed = false;                           // the flash still has passwords from before 0.2.0

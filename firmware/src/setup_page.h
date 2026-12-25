@@ -74,7 +74,7 @@ summary span{flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis;white-spa
 <div id=mailing hidden>
 <label>Look for mail every<select name=mail_every>{{mail_every}}</select></label>
 <label class=check style="margin-top:10px"><input type=checkbox name=mail_titles{{mail_titles}}>Show senders and subjects</label>
-<label class=check id=primary hidden><input type=checkbox name=mail_primary{{mail_primary}}>Gmail: only the Primary tab</label>
+<label class=check id=quiet hidden><input type=checkbox name=mail_quiet{{mail_quiet}}>Gmail: leave out promotions and social mail</label>
 </div>
 </details>
 <template id=box><details class=card>
@@ -205,7 +205,7 @@ function mailboxes(){
   add.hidden=all.length>=MAX
   add.textContent=all.length?'Add another mailbox':'Add a mailbox'
   mailing.hidden=!all.length
-  primary.hidden=!all.some(d=>/^(gmail|googlemail)\./.test(domain(d.querySelector('[type=email]').value)))
+  quiet.hidden=!all.some(d=>/^(gmail|googlemail)\./.test(domain(d.querySelector('[type=email]').value)))
 }
 function mailbox(m){
   const d=box.content.firstElementChild.cloneNode(true),field=n=>d.querySelector('[data-name='+n+']')
