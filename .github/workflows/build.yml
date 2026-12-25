@@ -18,8 +18,8 @@ jobs:
         working-directory: firmware
         run: |
           git clone --quiet --depth 1 --branch v7.4.3 https://github.com/bblanchon/ArduinoJson /tmp/json
-          core="src/screen.cpp src/sample.cpp src/canvas.cpp src/widget_*.cpp src/state.cpp src/weather.cpp src/fonts.cpp src/version.cpp src/notices.cpp"
-          g++ -std=c++17 -O1 -g -fsanitize=address,undefined -I/tmp/json/src -o /tmp/test tools/test.cpp src/schedule.cpp src/mail.cpp src/journal.cpp $core
+          core="src/ui/screen.cpp src/ui/sample.cpp src/ui/canvas.cpp src/ui/widgets/widget_*.cpp src/data/state.cpp src/data/weather.cpp src/ui/fonts.cpp src/core/version.cpp src/core/notices.cpp"
+          g++ -std=c++17 -O1 -g -fsanitize=address,undefined -Isrc -I/tmp/json/src -o /tmp/test tools/test.cpp src/core/schedule.cpp src/data/mail.cpp src/core/journal.cpp $core
           /tmp/test
 
   firmware:
@@ -28,7 +28,7 @@ jobs:
       - uses: actions/checkout@v7
       - name: The tag must match the version in the code
         if: startsWith(github.ref, 'refs/tags/v')
-        run: grep -F "VERSION[] = \"${GITHUB_REF_NAME#v}\"" firmware/src/version.h
+        run: grep -F "VERSION[] = \"${GITHUB_REF_NAME#v}\"" firmware/src/core/version.h
       - uses: actions/setup-python@v7
         with:
           python-version: "3.12"

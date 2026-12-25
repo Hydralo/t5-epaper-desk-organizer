@@ -4,11 +4,11 @@
 
 #include <algorithm>
 
-#include "../src/journal.h"
-#include "../src/mail.h"
-#include "../src/sample.h"
-#include "../src/schedule.h"
-#include "../src/version.h"
+#include "core/journal.h"
+#include "data/mail.h"
+#include "ui/sample.h"
+#include "core/schedule.h"
+#include "core/version.h"
 
 static int failed = 0;
 #define CHECK(x) ((x) ? (void)0 : (void)(failed++, printf("FAILED %s:%d %s\n", __FILE__, __LINE__, #x)))

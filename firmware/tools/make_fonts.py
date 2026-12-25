@@ -1,4 +1,4 @@
-"""Turns the Inter font into src/fonts.cpp: 16-level glyphs for the screen.
+"""Turns the Inter font into src/ui/fonts.cpp: 16-level glyphs for the screen.
 
     pip install Pillow && python tools/make_fonts.py
 
@@ -43,7 +43,7 @@ def main():
         out += ["    " + ",".join(map(str, data[i:i + 32])) + "," for i in range(0, len(data), 32)]
         out += ["};", f"static const Glyph {name}Glyphs[] = {{", *rows, "};",
                 f"const Font {name} = {{{name}Glyphs, {len(rows)}, {name}Pixels}};", ""]
-    (ROOT / "src" / "fonts.cpp").write_text("\n".join(out), "utf-8")
+    (ROOT / "src" / "ui" / "fonts.cpp").write_text("\n".join(out), "utf-8")
 
 
 if __name__ == "__main__":

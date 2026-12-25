@@ -253,35 +253,25 @@ The layout does not depend on the board, so it can be changed and tested on a co
 ```sh
 cd firmware
 JSON=.pio/libdeps/T5-ePaper-S3/ArduinoJson/src
-CORE="src/screen.cpp src/sample.cpp src/canvas.cpp src/widget_*.cpp src/state.cpp src/weather.cpp src/fonts.cpp src/version.cpp src/notices.cpp"
+CORE="src/ui/screen.cpp src/ui/sample.cpp src/ui/canvas.cpp src/ui/widgets/widget_*.cpp src/data/state.cpp src/data/weather.cpp src/ui/fonts.cpp src/core/version.cpp src/core/notices.cpp"
 
 # draw a page into a picture
-c++ -std=c++17 -I$JSON -o preview tools/preview.cpp $CORE
+c++ -std=c++17 -Isrc -I$JSON -o preview tools/preview.cpp $CORE
 ./preview tools/states/desk.json desk.pgm main
 
 # run the tests
-c++ -std=c++17 -I$JSON -o test tools/test.cpp src/schedule.cpp src/mail.cpp src/journal.cpp $CORE && ./test
+c++ -std=c++17 -Isrc -I$JSON -o test tools/test.cpp src/core/schedule.cpp src/data/mail.cpp src/core/journal.cpp $CORE && ./test
 ```
 
 | Path | What is there |
 |---|---|
-| `firmware/src/widget_*.cpp` | one file for each thing it shows: the block, the page, the notifications |
-| `firmware/src/widget.h` | what a widget is, and how to add one |
-| `firmware/src/screen.cpp` | puts the widgets on the main page, notifications, menu |
-| `firmware/src/sample.cpp` | the picture on the settings page |
-| `firmware/src/canvas.cpp` | text, icons, bars and big numbers |
 | `firmware/src/main.cpp` | what happens at each wake-up, and where the data comes from (`SUPPLIERS`) |
-| `firmware/src/notices.cpp` | what has happened and what was read |
-| `firmware/src/icons.h` | the icons, as text |
-| `firmware/src/weather.cpp` | the forecast of Open-Meteo |
-| `firmware/src/mail.cpp` | reads mailboxes over IMAP |
-| `firmware/src/vault.cpp` | encrypts the passwords |
-| `firmware/src/journal.cpp` | what happened to the board |
-| `firmware/src/guard.cpp` | gets it out of hangs and repeated crashes |
-| `firmware/src/schedule.cpp` | when to fetch and what to redraw |
-| `firmware/src/board.cpp` | everything specific to the LilyGO board |
-| `firmware/src/updater.cpp` | new versions and the way back |
-| `firmware/src/setup_page.h` | the settings page |
+| `firmware/src/ui` | `screen` puts the widgets on the main page and draws the notifications and the menu, `canvas` has text, bars and big numbers, `icons.h` the icons as text, `sample` the picture on the settings page |
+| `firmware/src/ui/widgets` | one file for each thing it shows: the block, the page, the notifications. `widget.h` says what a widget is and how to add one |
+| `firmware/src/data` | `state` is everything the board knows, `weather` the forecast of Open-Meteo, `mail` reads mailboxes over IMAP |
+| `firmware/src/core` | `settings`, `schedule` for when to fetch and what to redraw, `notices` for what has happened and was read, `journal`, `version` |
+| `firmware/src/board` | `board` is everything specific to the LilyGO board, `vault` encrypts the passwords, `updater` installs new versions and goes back, `guard` gets it out of hangs and repeated crashes |
+| `firmware/src/setup` | the settings page and the network it opens |
 | `firmware/tools` | preview, tests, sample data, font maker |
 | `homeassistant` | the file for Home Assistant |
 

@@ -12,7 +12,7 @@
 #include <fstream>
 #include <sstream>
 
-#include "../src/screen.h"
+#include "ui/screen.h"
 
 int main(int argc, char **argv) {
     if (argc < 3) return fprintf(stderr, "usage: preview state.json out.pgm [page] [now] [battery] [alone | problem] [ru] [12h] [dark] [case]\n"), 2;

@@ -22,17 +22,17 @@
 
 #include <memory>
 
-#include "board.h"
-#include "guard.h"
-#include "journal.h"
-#include "mail.h"
-#include "notices.h"
-#include "progress.h"
-#include "schedule.h"
-#include "settings.h"
-#include "setup_portal.h"
-#include "updater.h"
-#include "vault.h"
+#include "board/board.h"
+#include "board/guard.h"
+#include "board/progress.h"
+#include "board/updater.h"
+#include "board/vault.h"
+#include "core/journal.h"
+#include "core/notices.h"
+#include "core/schedule.h"
+#include "core/settings.h"
+#include "data/mail.h"
+#include "setup/setup_portal.h"
 
 static constexpr char SENSOR[] = "sensor.desk_organizer";
 static constexpr uint32_t WIFI_TIMEOUT_MS = 15000;

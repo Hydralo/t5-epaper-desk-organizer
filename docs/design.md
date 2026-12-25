@@ -6,7 +6,7 @@ Everything on the screen grows out of one thing: the square cell of the clock.
 
 | Part | Rule | In `canvas.cpp` and `screen.cpp` |
 |---|---|---|
-| **Icons** | 12 × 12 cells, lines one cell wide. Drawn as text in [`icons.h`](../firmware/src/icons.h). In a heading a cell is 2 px, on a page title 4 px. | `icon()` |
+| **Icons** | 12 × 12 cells, lines one cell wide. Drawn as text in [`icons.h`](../firmware/src/ui/icons.h). In a heading a cell is 2 px, on a page title 4 px. | `icon()` |
 | **Big numbers** | The one number a page is about has the digits of the clock. One per block, never two. | `number()` |
 | **Bars** | Separate cells, 20 on the main page. A started bar has at least one, only a complete one has all. | `bar()` |
 | **Block heading** | Icon, name in gray, on the right the one thing worth knowing about it. | `heading()` |
