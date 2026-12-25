@@ -105,7 +105,7 @@ Hold the button for 3 seconds and scan the QR code.
 
 A short press turns the page: main, calendar, printer, weather. The main page returns after 3 minutes. If there is only one page, a press fetches fresh data.
 
-**Update.** Once a day the board looks for a new version among the [releases](https://github.com/Hydralo/t5-epaper-desk-organizer/releases) and says so on the screen once. It never installs anything by itself: press **Install** on the settings page. You can also choose a `firmware.bin` there. The settings stay.
+**Update.** Once a day the board looks for a new version among the [releases](https://github.com/Hydralo/t5-epaper-desk-organizer/releases) and says so on the screen once. It never installs anything by itself: press **Install** on the settings page. You can also choose a `firmware.bin` there. The window that a phone opens by itself after joining the Wi-Fi cannot choose files: open http://192.168.4.1 in a browser, on the phone or on a computer. The settings stay.
 
 A new version is on trial until it has joined your Wi-Fi and drawn the screen. If it crashes, hangs or fails to do so, the board goes back to the version before. The screen says how it went. A press of the button hides that message.
 
