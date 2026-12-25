@@ -153,6 +153,7 @@ bool parseState(const char *json, State &out) {
     out.hasLimits = limits.is<JsonObjectConst>();
     out.session = limit(limits["session"]);
     out.week = limit(limits["week"]);
+    out.limitsAt = parseTime(limits["at"]);
     out.waiting = attention.is<JsonObjectConst>();
     out.waitingProject = str(attention["project"]);
     out.waitingMessage = str(attention["message"]);
@@ -271,6 +272,7 @@ template <class Way> static void fields(Way &way, State &s) {
         number(way, l->percent);
         way(l->resetsAt);
     }
+    way(s.limitsAt);
     way(s.waitingProject);
     way(s.waitingMessage);
     way(s.waitingSince);

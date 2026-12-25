@@ -60,6 +60,7 @@ void addSamples(State &s, Minutes now) {
             sampleWeather(s.weather, now);
         } else if (w == &CLAUDE_WIDGET) {
             s.hasLimits = true;
+            s.limitsAt = NEVER;
             s.session = {42, now + 130};
             s.week = {63, now + 3 * DAY};
         }

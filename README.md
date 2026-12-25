@@ -31,6 +31,7 @@ Firmware for the **LilyGO T5 4.7" E-Paper S3 (V2.3)**, 960×540.
 - **Calendar** for today and tomorrow, with the current event highlighted. Any calendar in Home Assistant works, such as iCloud or Google.
 - **3D printer**: progress and finish time of a Bambu Lab print, temperatures, and every AMS with the filament left on each spool.
 - **Mail**: how many unread messages wait in each mailbox, who wrote and about what. Up to five mailboxes, read directly over IMAP.
+- **Claude**: how much of the usage limits of a plan is used and when they reset.
 - **Works alone.** Clock, weather and mail need only Wi-Fi. Home Assistant is optional and adds the calendar, the printer and more mailboxes.
 - **Only what matters.** Blocks with nothing to show disappear, and the rest takes their place.
 - **Setup from a phone.** Scan the QR code on the screen; there is no app to install and no file to edit on the board.
@@ -114,6 +115,7 @@ Then add the sources you want. The board finds them by itself:
 | Calendar | Any calendar integration, for example [CalDAV](https://www.home-assistant.io/integrations/caldav/) for iCloud |
 | Printer | [ha-bambulab](https://github.com/greghesp/ha-bambulab), with its default English entity IDs |
 | Mail, instead of [directly](#mail) | [IMAP](https://www.home-assistant.io/integrations/imap/), once for each mailbox. Gmail needs an app password. The name of the device in Home Assistant is the name on the screen, so make it short. |
+| Claude usage limits | A small script on your computer, [see below](#claude-usage-limits) |
 
 <details>
 <summary><b>What the printer page shows</b></summary>
@@ -121,6 +123,20 @@ Then add the sources you want. The board finds them by itself:
 Every AMS that ha-bambulab reports, of any kind and number, with humidity and the drying time. The weight left on a spool comes from the printer if it reports grams, otherwise it is worked out from the percentage. Spools without an RFID tag have neither. The spool on the printer's own holder appears when it is in use or when there is no AMS. "Print finished" stays on the main page for 12 hours.
 
 </details>
+
+### Claude usage limits
+
+How much of the 5 hours and of the week a Claude plan has left. You need a Mac with [Claude Code](https://code.claude.com/docs/en/overview), signed in with a Pro or Max plan, and `desk_organizer.yaml` from this version in Home Assistant. In the folder of this repository, with the address of your Home Assistant:
+
+```sh
+homeassistant/claude_usage.sh install http://192.168.1.10:8123
+```
+
+Every 15 minutes it asks Claude Code with `claude -p /usage`, which sends no message to a model and uses up nothing. Only two percentages and two times go to Home Assistant. **Neither the script nor the board ever sees the sign-in of Claude.** If macOS asks whether it may find devices on your local network, allow it. `claude_usage.sh uninstall` removes it again; on Linux, call it with `send` from cron.
+
+While the computer sleeps, the numbers stay as they were. After an hour the screen says from when they are, after a day they disappear. If nothing arrives, look at `~/Library/Application Support/desk-organizer/last.log`.
+
+Claude Code calls the [format of this report](https://code.claude.com/docs/en/agent-sdk/typescript#sdkusagereport) experimental, so an update of it may break this.
 
 ## Settings
 
@@ -202,6 +218,7 @@ The board wakes up once a minute to move the digits of the clock, with the time 
 - **That key is permanent.** The first time you save the settings, or after an update from a version before 0.2.0, the firmware writes a random key into one of the six key slots of the ESP32-S3. This happens once and cannot be undone. If a suitable key is there already, it is used and nothing is written, and at least three slots always stay free. The board can still be flashed with any firmware, over USB as before.
 - Encryption does not protect against someone who takes the board and puts their own program on it: that program can use the key as well. If the board gets lost, revoke the app passwords and the token.
 - The token should belong to a user without administrator rights.
+- Anyone in your home network can send false Claude limits to Home Assistant, but nothing else that way.
 - Updates come over HTTPS from the releases of this repository. They are not signed separately: whoever could publish a release here could also read the passwords on the boards that install it.
 - The settings page is reachable only through the board's own network. Its password of 12 characters is new each time and visible only on the screen. Pages of other sites cannot send anything to it.
 - The board checks who issued the certificate of a server and for which name, but not whether it has expired.
@@ -265,7 +282,7 @@ New blocks and pages follow the [design rules](docs/design.md), so that everythi
 - [ ] Battery life has not been measured yet
 - [x] Mail straight from the mailboxes
 - [ ] Printer and calendar straight from the source, without Home Assistant
-- [ ] Claude usage limits: the screen is ready, the source in Home Assistant is not
+- [x] Claude usage limits, by way of a computer with Claude Code
 - [ ] Printed enclosure
 - [ ] Installation from the browser, without VS Code
 
@@ -275,4 +292,4 @@ The code is under the [MIT license](LICENSE). The [Inter](https://rsms.me/inter/
 
 The weather is by [Open-Meteo.com](https://open-meteo.com), under [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/). Its free service is for [non-commercial use](https://open-meteo.com/en/terms).
 
-Not affiliated with Open-Meteo, LilyGO, Bambu Lab or Home Assistant.
+Not affiliated with Anthropic, Open-Meteo, LilyGO, Bambu Lab or Home Assistant.

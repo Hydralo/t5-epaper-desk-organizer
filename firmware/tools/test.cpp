@@ -299,6 +299,29 @@ static void testNotices() {
     CHECK(q.page == PAGE_MAIN);
 }
 
+// The limits of Claude come from a computer that may be asleep.
+static void testLimits() {
+    const Minutes now = at("2026-12-22T14:20");
+    static uint8_t first[W * H / 2];
+    auto same = [&](const char *a, const char *b, Page page) {
+        State s;
+        s.options.main = "whole claude";
+        CHECK(parseState(a, s) && s.hasLimits);
+        Screen(first, s, now).draw(page);
+        CHECK(parseState(b, s));
+        Screen(frame, s, now).draw(page);
+        return !memcmp(first, frame, sizeof(first));
+    };
+    for (Page page : {PAGE_MAIN, PAGE_CLAUDE}) {
+        // The window has ended since the limits were read.
+        CHECK(same(R"({"state":"ok","attributes":{"claude":{"limits":{"at":"2026-12-22T14:00","session":{"percent":42,"resets_at":"2026-12-22T14:20"},"week":{"percent":60,"resets_at":"2026-12-25T00:00"}}}}})",
+                   R"({"state":"ok","attributes":{"claude":{"limits":{"session":{"percent":0,"resets_at":null},"week":{"percent":60,"resets_at":"2026-12-25T00:00"}}}}})", page));
+        // Old ones say so.
+        CHECK(!same(R"({"state":"ok","attributes":{"claude":{"limits":{"at":"2026-12-22T13:20","session":{"percent":42,"resets_at":null},"week":{"percent":60,"resets_at":null}}}}})",
+                    R"({"state":"ok","attributes":{"claude":{"limits":{"at":"2026-12-22T13:21","session":{"percent":42,"resets_at":null},"week":{"percent":60,"resets_at":null}}}}})", page));
+    }
+}
+
 // What Home Assistant sent looks the same after deep sleep.
 static void testPacking() {
     const Minutes now = at("2026-12-22T14:20");
@@ -730,6 +753,7 @@ int main() {
     testLayout();
     testNotices();
     testOccasions();
+    testLimits();
     testPacking();
     testJournal();
     testZone();

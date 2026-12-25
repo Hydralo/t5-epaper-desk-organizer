@@ -53,6 +53,13 @@ template:
             {% endfor %}
             {{ dict(accounts=ns.accounts | sort(attribute='name')) if ns.accounts else none }}
 
+          # From claude_usage.sh. After a day without news they say nothing any more.
+          claude: >
+            {% set usage = states['sensor.desk_organizer_claude'] %}
+            {% set at = usage.state | as_datetime(none) if usage else none %}
+            {{ dict(limits=dict(at=(at | as_local).isoformat(), session=usage.attributes.session, week=usage.attributes.week))
+               if at and now() - at < timedelta(days=1) else none }}
+
           errors: "{{ ['calendar'] if states.calendar | selectattr('state', 'eq', 'unavailable') | list else [] }}"
 
       # What is loaded into the printer: every AMS of any kind with its slots, and
@@ -154,3 +161,25 @@ template:
               {% endif %}
             {% endfor %}
             {{ ns.events[:16] }}
+
+  # The usage limits of a Claude plan, sent by claude_usage.sh from a computer
+  # with Claude Code. Only two percentages and two times, only from this network.
+  - triggers:
+      - trigger: webhook
+        webhook_id: desk_organizer_claude
+        allowed_methods: [POST]
+        local_only: true
+    conditions: "{{ trigger.json is defined and trigger.json.session.percent | is_number and trigger.json.week.percent | is_number }}"
+    sensor:
+      - name: Desk organizer Claude
+        unique_id: desk_organizer_claude
+        icon: mdi:gauge
+        device_class: timestamp
+        state: "{{ now().isoformat() }}"
+        attributes:
+          session: >
+            {% set resets = trigger.json.session.resets_at | as_datetime(none) %}
+            {{ dict(percent=trigger.json.session.percent | int, resets_at=(resets | as_local).isoformat() if resets else none) }}
+          week: >
+            {% set resets = trigger.json.week.resets_at | as_datetime(none) %}
+            {{ dict(percent=trigger.json.week.percent | int, resets_at=(resets | as_local).isoformat() if resets else none) }}

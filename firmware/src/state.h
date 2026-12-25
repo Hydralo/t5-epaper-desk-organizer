@@ -30,7 +30,7 @@ struct Letter {
 
 struct Limit {
     int percent;
-    Minutes resetsAt;
+    Minutes resetsAt;               // then it begins again at 0
 };
 
 struct Slot {
@@ -81,6 +81,7 @@ struct State {
     std::vector<Mailbox> mail;
     bool hasLimits = false;
     Limit session{}, week{};
+    Minutes limitsAt = NEVER;       // when they were read, NEVER: just now
     bool waiting = false;           // Claude needs an answer
     std::string waitingProject, waitingMessage;
     Minutes waitingSince = NEVER;
