@@ -209,6 +209,7 @@ static String readForm(WebServer &web, const Settings &current, const Settings &
     s.rotated = web.hasArg("rotated");
     s.caseButtons = current.caseButtons;
     s.exposed = current.exposed;
+    s.sealed = current.sealed;
     s.weather = web.arg("weather");
     s.weather.trim();
     if (s.weather == current.weather) s.place = current.place;
