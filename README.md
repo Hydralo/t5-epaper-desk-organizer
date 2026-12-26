@@ -22,7 +22,7 @@ Firmware for the **LilyGO T5 4.7" E-Paper S3 (V2.3)**, 960×540.
 > LilyGO sells several boards called T5. This firmware is only for the one with the **4.7-inch** screen and an ESP32-S3, V2.3. It does not run on the older 4.7" T5 with an ESP32, the T5 S3 Pro or the small 2.13" T5.
 
 > [!NOTE]
-> This is a beta: expect rough edges. There is no printed case and no installation from the browser yet, and how long a battery lasts has not been measured.
+> This is a beta: expect rough edges. There is no printed case yet, and how long a battery lasts has not been measured.
 
 ## What it shows
 
@@ -58,17 +58,15 @@ What has nothing to show takes no room. You choose the [layout](docs/manual.md#m
 ## Quick start
 
 > [!IMPORTANT]
-> When you save the settings for the first time (step 5), the board writes a random key into its chip to encrypt your passwords. **This cannot be undone**, but the board can still be used with any other firmware. [More about it](docs/security.md#the-permanent-key)
+> When you save the settings for the first time (step 3), the board writes a random key into its chip to encrypt your passwords. **This cannot be undone**, but the board can still be used with any other firmware. [More about it](docs/security.md#the-permanent-key)
 
-1. **Get the code.** On top of [this page](https://github.com/Hydralo/t5-epaper-desk-organizer), press **Code**, then **Download ZIP**, and unpack it.
-2. **Get the tool.** Install [VS Code](https://code.visualstudio.com) and in it the extension [PlatformIO](https://platformio.org/install/ide?install=vscode). Open the folder `firmware` with **File**, **Open Folder**.
-3. **Install.** Connect the board by USB, press its RST button, then press **Upload**, the arrow in the bar at the bottom of VS Code. The first time takes several minutes.
-4. **Join the board.** Scan the QR code on its screen with a phone. The settings page opens by itself.
-5. **Enter your Wi-Fi** (2.4 GHz) and your city, and save. The clock and the forecast appear.
+1. **Install.** Connect the board to a computer and open the **[installation page](https://hydralo.github.io/t5-epaper-desk-organizer/)** in Chrome, Edge or Firefox. It shows which buttons to press and puts the newest version on the board in about two minutes.
+2. **Join the board.** Scan the QR code on its screen with a phone. The settings page opens by itself.
+3. **Enter your Wi-Fi** (2.4 GHz) and your city, and save. The clock and the forecast appear.
 
 <img src="docs/screens/setup.png" alt="The setup screen with a QR code, the name of the network and its password" width="480">
 
-New versions are later installed from the menu of the board, without a cable.
+New versions are later installed from the menu of the board, without a cable. If you would rather build the firmware yourself, see [Build and test](CONTRIBUTING.md#build-and-test).
 
 ## Add more
 

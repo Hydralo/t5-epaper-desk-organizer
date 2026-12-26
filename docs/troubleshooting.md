@@ -4,7 +4,7 @@
 
 | What you see | What to do |
 |---|---|
-| **Upload fails**, or the computer does not see the board | The USB port disappears while the board sleeps. Press RST and it is back for a minute. If that is not enough, hold BOOT, press RST, release BOOT and try again. The cable must carry data, not only power. |
+| **The installation or an upload fails**, or the computer does not see the board | The USB port disappears while the board sleeps. Press RST and it is back for a minute. If that is not enough, hold BOOT, press RST, release BOOT and try again. The cable must carry data, not only power. |
 | **The settings page does not open** after scanning the QR code | Stay in the network of the board, even if the phone says that it has no internet, and open http://192.168.4.1 in a browser. |
 | **"Cannot join"** or **"No 2.4 GHz network"** | Check the Wi-Fi password. The board only knows 2.4 GHz, not 5 GHz. |
 | **"Home Assistant refused the token"** | Create a [new token](home-assistant.md#in-home-assistant) and enter it in the settings. |

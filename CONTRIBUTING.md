@@ -21,7 +21,7 @@ On a cable and with notifications of Claude, the board stays awake and in the Wi
 
 ## Build and test
 
-Open the `firmware` folder in [PlatformIO](https://platformio.org) and build it once. This also downloads ArduinoJson to `firmware/.pio/libdeps`, which the commands below need.
+Open the `firmware` folder in [PlatformIO](https://platformio.org), an extension of VS Code, and build it once. To put it on the board, connect it by USB, press RST and then **Upload**. This also downloads ArduinoJson to `firmware/.pio/libdeps`, which the commands below need.
 
 The layout does not depend on the board, so it can be changed and tested on a computer.
 
@@ -50,6 +50,7 @@ c++ -std=c++17 -Isrc -I$JSON -o test tools/test.cpp src/core/schedule.cpp src/da
 | `firmware/src/board` | `board` is everything specific to the LilyGO board, `vault` encrypts the passwords, `updater` installs new versions and goes back, `guard` gets it out of hangs and repeated crashes |
 | `firmware/src/setup` | the settings page and the network it opens |
 | `firmware/tools` | preview, tests, sample data, font maker |
+| `web` | the page that installs the newest release from the browser. `.github/workflows/pages.yml` publishes it after each release |
 | `homeassistant` | the file for Home Assistant |
 | `computer` | the script for the limits and the sessions of Claude |
 
