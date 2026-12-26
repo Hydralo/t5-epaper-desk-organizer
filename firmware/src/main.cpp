@@ -467,16 +467,24 @@ static void downloadMail() {
     }
 }
 
+static bool updateAsked = false;                    // in the menu: then say how it went, whatever it is
+
 // Once a day. If it fails, there is always tomorrow.
 static void checkForUpdate() {
     uint32_t now = Board::clock();
     if (!now || (updateCheckedAt && now - updateCheckedAt < 24 * 3600)) return;
     updateCheckedAt = now;
+    const bool asked = updateAsked;
+    updateAsked = false;
     String body = getPublic(String("https://api.github.com/repos/") + REPOSITORY + "/releases?per_page=3");
     std::string latest = latestRelease(body.c_str());
-    if (latest.empty()) return;
+    if (latest.empty()) {
+        if (asked) tell(Notice::CHECKED, 0);
+        return;
+    }
     Updater::noteLatest(latest.c_str());
-    if (Updater::worthNews() && !notices.has(Notice::NEW_VERSION)) tell(Notice::NEW_VERSION, versionCode(Updater::available().c_str()));
+    if (asked && Updater::available().isEmpty()) tell(Notice::CHECKED, versionCode(VERSION));
+    if ((Updater::worthNews() || (asked && !Updater::available().isEmpty())) && !notices.has(Notice::NEW_VERSION)) tell(Notice::NEW_VERSION, versionCode(Updater::available().c_str()));
 }
 
 static void checkBattery();
@@ -558,7 +566,7 @@ static String fetch() {
     String error;
     online = connectWifi();
     if (online) {
-        for (Notice good : {Notice::UPDATED, Notice::MAIL_WORKS}) {     // worth reading, but not worth staying for long
+        for (Notice good : {Notice::UPDATED, Notice::CHECKED, Notice::MAIL_WORKS}) {     // worth reading, but not worth staying for long
             if (notices.has(good)) schedule.drawnAt = NEVER;
             notices.forget(good);
         }
@@ -751,6 +759,7 @@ static void runMenu() {
                 askAll();
                 for (Feed *feed : {&wifi, &homeAssistant, &sky}) feed->failures = max(feed->failures, 1);   // so that another one is shown
                 updateCheckedAt = 0;
+                updateAsked = true;
                 open = false;
                 break;
             case Screen::SETUP: free(before); setupPortal();

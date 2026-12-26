@@ -14,6 +14,10 @@ static const Text BATTERY = {"Battery %d%%", "Батарея %d%%"};
 static const Text CHARGE = {"connect a charger", "подключи зарядку"};
 static const Text OPEN_PASSWORDS = {"Passwords are not encrypted", "Пароли не зашифрованы"};
 static const Text SEE_ABOUT = {"see About in the settings", "смотри About в настройках"};
+static const Text NO_UPDATES = {"No updates", "Обновлений нет"};
+static const Text IS_NEWEST = {"%s is the newest version", "%s самая новая"};
+static const Text NOT_CHECKED = {"Update check failed", "Обновления не проверены"};
+static const Text GITHUB_SILENT = {"GitHub does not answer, try later", "GitHub не отвечает"};
 static const Text NOT_UPDATED = {"Not updated", "Нет обновления"};
 static const Text NO_DATA = {"No data", "Нет данных"};
 static const Text ONLY_CLOCK = {"Only the clock", "Только часы"};
@@ -141,6 +145,11 @@ void Screen::tell(Notice what, int value, Told &out) const {
             out.icon = ICON_DOWNLOAD;
             out.title = t(INSTALLED);
             out.text = format(t(WORKS), version.c_str());
+            break;
+        case Notice::CHECKED:                       // the version that is there already, 0: no answer
+            if (value) out.icon = ICON_DOWNLOAD;
+            out.title = t(value ? NO_UPDATES : NOT_CHECKED);
+            out.text = value ? format(t(IS_NEWEST), version.c_str()) : t(GITHUB_SILENT);
             break;
         case Notice::ONLY_CLOCK:
             out.title = t(ONLY_CLOCK);
