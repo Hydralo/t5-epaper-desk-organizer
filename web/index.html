@@ -1,0 +1,58 @@
+<!DOCTYPE html>
+<html lang="en">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Install the T5 E-Paper Desk Organizer</title>
+<meta name="description" content="Puts the desk organizer on a LilyGO T5 4.7 inch E-Paper S3 V2.3, from the browser.">
+<link rel="icon" href="data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 8 8'><path d='M1 1h2v2H1zM5 1h2v2H5zM1 5h2v2H1zM5 5h2v2H5z'/></svg>">
+<script type="module" src="esp-web-tools/install-button.js"></script>
+<style>
+:root{color-scheme:light dark;--ink:#111;--paper:#fff;--soft:#666;--line:#bbb}
+@media(prefers-color-scheme:dark){:root{--ink:#eee;--paper:#161616;--soft:#a0a0a0;--line:#555}}
+body{font:18px/1.5 system-ui,sans-serif;color:var(--ink);background:var(--paper);max-width:680px;margin:0 auto;padding:32px 20px 64px}
+h1{font-size:32px;line-height:1.2;margin:0 0 8px}
+h2{font-size:22px;margin:40px 0 8px}
+img{display:block;width:100%;height:auto;border-radius:4px;margin:24px 0}
+a{color:inherit}
+p{margin:8px 0}
+li{margin-top:8px}
+ol,ul{padding-left:24px;margin:8px 0}
+.soft{color:var(--soft)}
+button{font:700 18px system-ui,sans-serif;color:var(--paper);background:var(--ink);border:0;border-radius:4px;width:100%;min-height:56px;cursor:pointer}
+:focus-visible{outline:3px solid var(--ink);outline-offset:2px}
+.box{border:2px solid var(--ink);border-radius:4px;padding:16px;margin:24px 0}
+.box p:first-child{margin-top:0}
+.box p:last-child{margin-bottom:0}
+esp-web-install-button{display:block;margin:24px 0 8px}
+</style>
+<h1>Install the desk organizer</h1>
+<p>For the <b>LilyGO T5 4.7" E-Paper S3, V2.3</b>. No other board works, also not the T5 S3 Pro or the small 2.13" T5.</p>
+<img src="hero.png" width="1280" height="800" alt="The main screen: a large clock, the weather, events of today and tomorrow, a print and unread mail">
+
+<h2>1. Connect the board</h2>
+<p>With a USB-C cable that carries data, to a computer. Then press the button <b>RST</b> on the board once.</p>
+
+<h2>2. Install</h2>
+<p>Press the button below and choose <b>USB JTAG/serial debug unit</b> in the window that opens. It takes about two minutes.</p>
+<esp-web-install-button manifest="manifest.json">
+<button slot="activate">Install <span id="version"></span></button>
+<div slot="unsupported" class="box"><p><b>This browser cannot reach the board.</b></p><p>Open this page on a computer in Chrome, Edge, or Firefox 151 or later. Safari, iPhones and iPads cannot do it.</p></div>
+<div slot="not-allowed" class="box"><p><b>This page has to be opened over https.</b></p></div>
+</esp-web-install-button>
+<p class="soft">Is the organizer on the board already? Then leave <b>Erase device</b> off, and your settings stay. New versions do not need this page: install them from the menu of the board.</p>
+
+<h2>3. Set it up</h2>
+<p>If the screen has not changed after the installation, press <b>RST</b>. Then scan the QR code on it with a phone, and enter your Wi-Fi and your city.</p>
+<div class="box"><p><b>Good to know before you save the settings:</b> the board then writes a random key into its chip, once, to encrypt your passwords. This cannot be undone, but the board can still be used with any other firmware. <a href="https://github.com/Hydralo/t5-epaper-desk-organizer/blob/development/docs/security.md#the-permanent-key">More about it</a></p></div>
+
+<h2>If it does not work</h2>
+<ul>
+<li><b>The board is not in the list.</b> Press RST and try again within a minute: the USB port disappears while the board sleeps. If that does not help, hold BOOT, press RST, release BOOT, and try again. Or try another cable.</li>
+<li><b>"Failed to open serial port".</b> Close other programs that use the board, such as VS Code or the Arduino IDE.</li>
+<li><b>Something else.</b> <a href="https://github.com/Hydralo/t5-epaper-desk-organizer/blob/development/docs/troubleshooting.md">If something goes wrong</a></li>
+</ul>
+
+<p class="soft" style="margin-top:40px"><a href="https://github.com/Hydralo/t5-epaper-desk-organizer">The project on GitHub</a> · This page has no tracking and no ads. It installs with <a href="https://esphome.github.io/esp-web-tools/">ESP Web Tools</a>.</p>
+<script>
+fetch('manifest.json').then(r=>r.json()).then(m=>{document.getElementById('version').textContent='version '+m.version})
+</script>

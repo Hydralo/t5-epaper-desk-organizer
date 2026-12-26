@@ -1,0 +1,64 @@
+# The page that installs the newest release from the browser.
+name: Installation page
+
+on:
+  workflow_run:
+    workflows: [Build]
+    types: [completed]
+  push:
+    branches: [development]
+    paths: ["web/**", "docs/hero.png", ".github/workflows/pages.yml"]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+  pages: write
+  id-token: write
+
+concurrency:
+  group: pages
+
+jobs:
+  publish:
+    # Of the builds only those of a release.
+    if: github.event_name != 'workflow_run' || (github.event.workflow_run.conclusion == 'success' && startsWith(github.event.workflow_run.head_branch, 'v'))
+    runs-on: ubuntu-latest
+    environment:
+      name: github-pages
+      url: ${{ steps.deploy.outputs.page_url }}
+    env:
+      GH_TOKEN: ${{ github.token }}
+      GH_REPO: ${{ github.repository }}
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          path: page
+      - name: Get the firmware of the newest release
+        id: release
+        run: |
+          tag=$(gh api "repos/$GH_REPO/releases" --jq '[.[] | select(.draft | not) | select(any(.assets[]; .name == "firmware.bin"))][0].tag_name')
+          echo "tag=$tag" >> "$GITHUB_OUTPUT"
+          mkdir bins
+          gh release download "$tag" --pattern firmware.bin --dir bins
+      - uses: actions/checkout@v7
+        with:
+          ref: ${{ steps.release.outputs.tag }}
+          path: code
+      - uses: actions/setup-python@v7
+        with:
+          python-version: "3.12"
+      - run: pip install platformio==6.2.0
+      # An update brings only the program. The first installation needs what starts it too.
+      - name: Build what is not in the release
+        env:
+          TAG: ${{ steps.release.outputs.tag }}
+        run: |
+          (cd code/firmware && pio run)
+          cp code/firmware/.pio/build/T5-ePaper-S3/bootloader.bin code/firmware/.pio/build/T5-ePaper-S3/partitions.bin bins/
+          cp ~/.platformio/packages/framework-arduinoespressif32/tools/partitions/boot_app0.bin bins/
+          sh page/web/build.sh "${TAG#v}" bins site
+      - uses: actions/upload-pages-artifact@v5
+        with:
+          path: site
+      - uses: actions/deploy-pages@v5
+        id: deploy
