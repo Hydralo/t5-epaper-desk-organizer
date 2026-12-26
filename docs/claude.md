@@ -15,11 +15,19 @@ Shows how much of the 5 hours and of the week of your Claude plan is used, and t
    sh claude_usage.sh install
    ```
 
-   It lists every step: `✓` done and checked, `–` was not there, `!` done with a remark, `✗` failed, with the reason.
+   It lists every step: `✓` done and checked, `–` was not there, `!` done with a remark, `✗` failed, with the reason. Then it waits for the board for up to half an hour. Leave the window open and go on.
 2. Hold the button on the board for 3 seconds, choose **Settings** and scan the QR code with a phone.
-3. Open **Claude**, switch on **Show the usage limits**, choose **A computer with Claude Code** and save. The board finds the Mac by itself.
+3. Open **Claude**, switch on **Show the usage limits**, choose **A computer with Claude Code** and save. The board finds the Mac by itself, and Terminal says `✓ Board paired`. From then on the Mac answers only this board.
 
 **If it does not find the Mac**, enter the address that the script showed in the field **Computer**. This is needed when the two are in different networks behind one router. The router then has to let the board reach port 8765 of the Mac, and the address of the Mac should not change.
+
+**If the screen says "Run claude_usage.sh pair on the computer"**, the Mac does not know this board. Run this, and choose **Get new data now** in the menu of the board:
+
+```sh
+sh ~/Library/Application\ Support/desk-organizer/claude_usage.sh pair
+```
+
+The same lets in a second board. Pair at home, not in a network of others. A board stays paired after updates and even after **Erase everything**. To forget all boards, for example when you give one away, use `unpair` instead of `pair`.
 
 ## Notifications
 
@@ -53,14 +61,14 @@ It lists what it stopped and removed. On the board, switch Claude off in the set
 - **The answer.** macOS waits at port 8765 and starts the script when the board asks. On a cable the answer is held back until there is news, for less than a minute.
 - **While the Mac sleeps**, the numbers stay as they were. After an hour the screen says from when they are, after a day they disappear.
 
-Neither the script nor the board ever sees the sign-in of Claude. But anyone in the same network can ask the script, see [what it reveals](security.md#the-script-for-claude).
+Neither the script nor the board ever sees the sign-in of Claude. The Mac answers only boards that it is paired with, see [what this protects from](security.md#the-script-for-claude).
 
 If no numbers come, look at `~/Library/Application Support/desk-organizer/last.log`.
 
 ## By way of Home Assistant
 
-With the address of Home Assistant the script sends the numbers there as well: `sh claude_usage.sh install http://192.168.1.10:8123`. This needs [`desk_organizer.yaml`](../homeassistant/desk_organizer.yaml) in there. Then choose Home Assistant under **Get them from** on the board. The limits then come even while the Mac sleeps, but not the notifications about sessions.
+With the address of Home Assistant the script sends the numbers there as well: `sh claude_usage.sh install http://192.168.1.10:8123`. This needs [`desk_organizer.yaml`](../homeassistant/desk_organizer.yaml) in there. Then choose Home Assistant under **Get them from** on the board. The limits then come even while the Mac sleeps, but not the notifications about sessions. For those, run `pair` as above and choose the computer on the board.
 
 ## On Linux
 
-Let cron call `claude_usage.sh refresh` every 15 minutes, let systemd keep `claude_usage.sh watch` running, and let systemd or inetd start `claude_usage.sh serve` at port 8765. For Home Assistant alone, `claude_usage.sh refresh http://192.168.1.10:8123` from cron is enough.
+Let cron call `claude_usage.sh refresh` every 15 minutes, let systemd keep `claude_usage.sh watch` running, and let systemd or inetd start `claude_usage.sh serve` at port 8765. Then run `claude_usage.sh pair` once. For Home Assistant alone, `claude_usage.sh refresh http://192.168.1.10:8123` from cron is enough.

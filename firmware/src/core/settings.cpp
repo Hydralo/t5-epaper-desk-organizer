@@ -165,6 +165,24 @@ String saveSettings(const Settings &s) {
     return error;
 }
 
+// Without a key in the chip it is a random one that lasts until everything is erased.
+String badge() {
+    String out = Vault::badge();
+    if (!out.isEmpty()) return out;
+    Preferences p;
+    p.begin("organizer", false);
+    out = p.getString("badge");
+    if (out.length() == 64) return out;
+    out = "";
+    for (int i = 0; i < 8; i++) {                   // Wi-Fi is on, which makes the numbers random
+        char piece[9];
+        snprintf(piece, sizeof(piece), "%08x", (unsigned)esp_random());
+        out += piece;
+    }
+    p.putString("badge", out);
+    return out;
+}
+
 void hideExposed(Settings &s) {
     if (!Vault::hasKey() || Vault::seal(pack(s)).empty()) return;       // first be sure that it works
     eraseSettings();

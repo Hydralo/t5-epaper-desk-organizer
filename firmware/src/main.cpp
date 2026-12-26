@@ -50,6 +50,7 @@ RTC_DATA_ATTR static Letters letters = NO_LETTERS;
 RTC_DATA_ATTR static Usage usage = NO_USAGE;
 static constexpr Sessions NO_SESSIONS;
 RTC_DATA_ATTR static Sessions sessions = NO_SESSIONS;
+RTC_DATA_ATTR static bool computerRefuses = false;  // it does not know this board
 RTC_DATA_ATTR static bool computerSilent = false;   // it has stopped to answer
 RTC_DATA_ATTR static uint32_t computerIp = 0;       // where it was found last
 RTC_DATA_ATTR static uint16_t computerPort = 0;
@@ -267,13 +268,14 @@ static String download() {
 }
 
 constexpr int COMPUTER_PORT = 8765;                 // the same as in claude_usage.sh
+static const char BADGE[] = "X-Desk-Organizer";     // the same
 
 // Takes over what the computer says.
 static bool heardFrom(const char *answer) {
     const Sessions before = sessions;
     const Minutes now = localNow();
     if (!parseUsage(answer, offsetAt(settings.zone.c_str(), Board::clock()), usage, sessions, now)) return false;
-    computerSilent = false;
+    computerSilent = computerRefuses = false;
     state.ownUsage = usage;
     if (!settings.options.claudeNews) return true;
     state.sessions = sessions;
@@ -292,9 +294,11 @@ static bool askComputer(const String &host) {
     http.setTimeout(5000);
     if (!http.begin("http://" + host + "/")) return false;
     http.useHTTP10(true);                           // no chunks, for readBody()
+    http.addHeader(BADGE, badge());
     const int code = http.GET();
     const String body = code == HTTP_CODE_OK ? readBody(http) : "";
     http.end();
+    computerRefuses = code == HTTP_CODE_FORBIDDEN;
     if (!heardFrom(body.c_str())) return false;
     computerHost = host;
     return true;
@@ -331,8 +335,10 @@ static String downloadUsage() {
         got = computerIp && ask();
         // The search takes seconds, so not each time.
         const bool patient = claude.askedAt != NEVER && usage.known && now - usage.at < 60;
-        if (!got && !patient) got = findComputer() && ask();
+        if (!got && !patient && !computerRefuses) got = findComputer() && ask();
     }
+    // It would not change by itself, so do not wait until the numbers are old.
+    if (computerRefuses) return fail(HTTP_CODE_FORBIDDEN, "Run claude_usage.sh pair on the computer");
     if (got || usage.fresh(now)) return "";
     return fail(0, "No computer with the limits of Claude");
 }
@@ -596,7 +602,7 @@ static Screen screen(Minutes now) {
     // One lost connection is not worth a word, unless there is no data at all.
     const int bearable = settings.homeAssistant() && !homeSize ? 0 : 1;
     for (const Feed *feed : {&wifi, &homeAssistant, &sky, &claude}) {
-        if (feed->failures > bearable && out.problem.empty()) out.problem = feed->problem;
+        if (feed->failures > (feed == &claude && computerRefuses ? 0 : bearable) && out.problem.empty()) out.problem = feed->problem;
     }
     if (settings.readsMail()) out.mailProblem = mail.problem;
     return out;
@@ -863,7 +869,7 @@ struct NewsLine {
         asked = true;
         askedAt = millis();
         if (!line.connect(host.c_str(), computerHost.substring(colon + 1).toInt(), 2000)) return;
-        line.print("GET /?news=" + String(sessions.news) + " HTTP/1.1\r\nHost: " + host + "\r\nConnection: close\r\n\r\n");
+        line.print("GET /?news=" + String(sessions.news) + " HTTP/1.1\r\nHost: " + host + "\r\n" + BADGE + ": " + badge() + "\r\nConnection: close\r\n\r\n");
     }
 
     void listen() {
@@ -882,6 +888,7 @@ struct NewsLine {
         const int body = answer.indexOf("\r\n\r\n");
         const uint32_t before = sessions.news;
         const bool good = body > 0 && !tooMuch && heardFrom(answer.c_str() + body + 4);
+        if (answer.startsWith("HTTP/1.1 403")) computerSilent = true;   // the next regular request tells
         const bool quick = millis() - askedAt < 10000;
         failures = good ? 0 : failures + 1;
         hangUp();

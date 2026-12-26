@@ -26,7 +26,13 @@
 
 ## The script for Claude
 
-The script for Claude tells anyone who asks the computer in its network, also in a café: two percentages, a few times, how many sessions wait, and the names of the folders of two of them. Never what is said in a session. If a folder name is a secret, do not use the script in networks of others. Anyone in your home network can send false ones to Home Assistant. Nothing else is possible that way.
+The script answers only a board that it is paired with. It tells two percentages, a few times, how many sessions wait, and the names of the folders of two of them. Never what is said in a session.
+
+- **How they pair.** For half an hour after `install` or `pair`, the first board that asks is let in, and nobody after it. It is known by a code that is made from the key in its chip and tells nothing about that key. A chip without a key uses a random code.
+- **What this protects from.** Strangers in other networks, such as in a café, and web pages in your browser get nothing.
+- **What it does not protect from.** Between the board and the computer nothing is encrypted. Somebody in your home network who listens there, or pretends to be your computer, can learn the code and ask the same as the board. If the wrong one was paired, your board says that the computer does not know it: run `unpair`, then `pair`.
+
+Anyone in your home network can send false numbers to Home Assistant. Nothing else is possible that way.
 
 ## Updates
 

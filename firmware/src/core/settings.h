@@ -51,6 +51,7 @@ Settings loadSettings();
 // The passwords and the token are encrypted, see vault.h. The first time this
 // writes a key into the chip. Returns what went wrong, or "".
 String saveSettings(const Settings &s);
+String badge();                                     // what the computer knows this board by
 void hideExposed(Settings &s);                      // wipes the flash and saves again. Only with Wi-Fi off
 void savePlace(const Place &place);
 void saveCaseButtons(bool on);

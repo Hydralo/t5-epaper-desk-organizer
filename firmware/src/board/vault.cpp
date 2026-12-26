@@ -50,14 +50,24 @@ static bool writeKey() {
 bool Vault::hasKey() { return findKey() != EFUSE_BLK_KEY_MAX; }
 bool Vault::ready() { return hasKey() || (writeKey() && hasKey()); }
 
-// Runs `work` with a key of our own, so that others can use the one in the chip too.
+// Another one for each purpose, so that others can use the one in the chip too.
+static bool derive(const char *purpose, uint8_t (&key)[32]) {
+    const esp_efuse_block_t block = findKey();
+    return block != EFUSE_BLK_KEY_MAX && !esp_hmac_calculate(static_cast<hmac_key_id_t>(block - EFUSE_BLK_KEY0), purpose, strlen(purpose), key);
+}
+
+String Vault::badge() {
+    uint8_t code[32];
+    if (!derive("t5-epaper-desk-organizer computer 1", code)) return "";
+    char text[65];
+    for (int i = 0; i < 32; i++) snprintf(text + i * 2, 3, "%02x", code[i]);
+    return text;
+}
+
 template <typename Work>
 static bool withKey(Work work) {
-    static const char LABEL[] = "t5-epaper-desk-organizer settings 1";
-    esp_efuse_block_t block = findKey();
-    if (block == EFUSE_BLK_KEY_MAX) return false;
     uint8_t key[32];
-    if (esp_hmac_calculate(static_cast<hmac_key_id_t>(block - EFUSE_BLK_KEY0), LABEL, sizeof(LABEL) - 1, key)) return false;
+    if (!derive("t5-epaper-desk-organizer settings 1", key)) return false;
     mbedtls_gcm_context gcm;
     mbedtls_gcm_init(&gcm);
     bool ok = !mbedtls_gcm_setkey(&gcm, MBEDTLS_CIPHER_ID_AES, key, 256) && work(gcm, key);

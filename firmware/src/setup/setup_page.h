@@ -141,7 +141,7 @@ legend{font-weight:700;padding:0}
 <label>Computer<input name=computer autocapitalize=none autocorrect=off maxlength=60 placeholder="found automatically" value="{{computer}}"></label>
 <small>Leave it empty. Only if the board does not find the computer, enter the address that the script shows.</small>
 <details class=help><summary>How to set up the computer</summary>
-<ol><li>On a Mac with Claude Code, open <b>github.com/Hydralo/t5-epaper-desk-organizer</b> and find “Claude”.<li>Copy the command from there into Terminal.<li>It shows every step and says “Done”. Then save here.</ol>
+<ol><li>On a Mac with Claude Code, open <b>github.com/Hydralo/t5-epaper-desk-organizer</b> and find “Claude”.<li>Copy the command from there into Terminal.<li>It shows every step and then waits for the board. Save here, and the two get to know each other.</ol>
 <p>It never sees your sign-in or what is said in a session, and changes no settings of Claude Code.</details>
 </div>
 <h2>Notifications</h2>

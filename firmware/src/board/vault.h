@@ -13,5 +13,6 @@ namespace Vault {
 bool hasKey();
 bool ready();                                       // writes the key if there is none. False: that failed
 std::vector<uint8_t> seal(const String &text);      // empty if it failed
+String badge();                                     // tells this board from others, for ever. Empty without a key. Says nothing about the key
 String open(const std::vector<uint8_t> &sealed);    // empty if it is damaged or from another board
 }

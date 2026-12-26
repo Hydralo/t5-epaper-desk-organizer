@@ -8,10 +8,15 @@
 #
 #   claude_usage.sh install                                    macOS: from now on
 #   claude_usage.sh install http://homeassistant.local:8123    to Home Assistant as well
+#   claude_usage.sh pair                                       lets in another board
+#   claude_usage.sh unpair                                     forgets all boards
 #   claude_usage.sh uninstall
 #   claude_usage.sh refresh [address of Home Assistant]        once, for cron elsewhere
 #   claude_usage.sh serve                                      answers one request, for inetd
 #   claude_usage.sh watch                                      keeps an eye on the sessions
+#
+# Only a board that it knows gets an answer. It gets to know the first one that
+# asks within half an hour after `install` or `pair`.
 #
 # It needs Claude Code, signed in with a Pro or Max plan, and jq, which is part
 # of macOS 15 and later.
@@ -115,17 +120,55 @@ read_news() {
     IFS= read -r news 2> /dev/null < "$DIR/news.json" || news=
 }
 
+# The first board that asks while the door is open gets in, and closes it. A board
+# has a code of its own, made from the key in its chip. Moving the file is what
+# only one of several can do.
+admitted() {
+    [ ${#code} -eq 64 ] || return 1
+    case "$code" in *[!0-9a-f]*) return 1 ;; esac
+    while IFS= read -r known_board; do
+        [ "$known_board" != "$code" ] || return 0
+    done 2> /dev/null < "$DIR/boards"
+    door_open && mv "$DIR/pairing" "$DIR/pairing.$$" 2> /dev/null || return 1
+    rm -f "${DIR:?}/pairing.$$"
+    echo "$code" >> "$DIR/boards"
+}
+
+door_open() {
+    IFS= read -r until 2> /dev/null < "$DIR/pairing" && [ "$(date +%s)" -lt "$until" ]
+}
+
+refuse() {
+    # Firmware before 0.10.0 has no code. Let pair() tell.
+    [ -n "$code" ] || [ -z "$board" ] || ! door_open || : > "$DIR/outdated"
+    printf 'HTTP/1.1 403 Forbidden\r\nContent-Type: application/json\r\nContent-Length: 2\r\nConnection: close\r\n\r\n{}'
+    exit 0
+}
+
 # launchd listens at the port and starts this for each request, with the
 # connection as input and output. The board says which news it has already,
 # "GET /?news=1766700000". Then the answer waits until there are others, or for
 # three quarters of a minute: 40 rounds take a little longer than 40 seconds.
 serve() {
+    umask 077
     end=$(printf '\r')
     patience=
     [ "$(uname)" != Darwin ] || patience='-t 5'     # not every sh has it
     IFS= read -r $patience request || request=
     lines=0
-    while [ $lines -lt 50 ] && IFS= read -r $patience line && [ -n "${line%"$end"}" ]; do lines=$((lines + 1)); done
+    code=
+    board=
+    while [ $lines -lt 50 ] && IFS= read -r $patience line && [ -n "${line%"$end"}" ]; do
+        lines=$((lines + 1))
+        line=${line%"$end"}
+        case "$line" in
+            [Xx]-[Dd]esk-[Oo]rganizer:*) code=${line#*:}; code=${code# } ;;
+            [Uu]ser-[Aa]gent:*ESP32*) board=yes ;;
+            [Oo]rigin:*) code=; board=; break ;;    # a page in a browser
+        esac
+    done
+    case "$request" in 'GET '*) ;; *) code= ;; esac
+    admitted || refuse
     known=
     case "$request" in *[?]news=[0-9]*) known=${request#*news=}; known=${known%%[!0-9]*} ;; esac
     { : > "$DIR/asked"; } 2> /dev/null || true
@@ -204,6 +247,7 @@ install() {
     command -v claude > /dev/null || broken "Claude Code" "The claude command is not installed: https://code.claude.com"
     ok "Claude Code $(claude --version < /dev/null | cut -d' ' -f1)"
     mkdir -p "$DIR" "$AGENTS"
+    chmod 700 "$DIR"
     if ! problem=$(refresh "$1" 2>&1); then broken "Limits of your plan" "$problem"; fi
     ok "$(jq -r '"Limits of your plan: 5 hours \(.session.percent)%, week \(.week.percent)%"' "$DIR/limits.json")"
     [ -z "$1" ] || ok "Home Assistant has them too"
@@ -228,15 +272,65 @@ install() {
         <key>SockServiceName</key><string>$PORT</string><key>SockType</key><string>stream</string>
         <key>Bonjour</key><array><string>desk-organizer</string></array>
     </dict></dict>" "$what"
-    curl -fsS --max-time 10 --retry 3 --retry-connrefused "http://127.0.0.1:$PORT/" 2> /dev/null | jq -e .session > /dev/null 2>&1 ||
+    # It does not know us, so it has to refuse.
+    answer=$(curl -s -o /dev/null -w '%{http_code}' --max-time 10 --retry 3 --retry-connrefused "http://127.0.0.1:$PORT/" 2> /dev/null) || answer=
+    [ "$answer" = 403 ] ||
         broken "$what" "Nothing came back. Does another program use the port? See: lsof -nP -iTCP:$PORT"
     ok "$what: tested"
-    the_end "Done"
-    if [ -z "$1" ]; then
+    count_boards
+    if [ "$boards" -gt 0 ]; then
+        ok "Paired boards: $boards, as before"
+    elif [ -n "$1" ]; then
+        none "Paired boards: none. To let a board ask this computer too: sh \"$DIR/claude_usage.sh\" pair"
+    else
         address=$(ipconfig getifaddr en0 || ipconfig getifaddr en1 || true)
-        echo "Now switch on Claude in the settings of the board."
-        echo "Only if it does not find this computer, enter the address there: ${address:-$(scutil --get LocalHostName).local}"
+        echo "Only if the board does not find this computer, enter the address there: ${address:-$(scutil --get LocalHostName).local}"
+        pair
     fi
+    the_end "Done"
+}
+
+count_boards() {
+    boards=0
+    while IFS= read -r one; do [ -z "$one" ] || boards=$((boards + 1)); done 2> /dev/null < "$DIR/boards" || true
+}
+
+# Waits for a board to introduce itself. serve() lets it in.
+pair() {
+    mkdir -p "$DIR"
+    chmod 700 "$DIR"
+    count_boards
+    before=$boards
+    known_came=
+    rm -f "${DIR:?}/outdated"
+    (umask 077 && echo $(($(date +%s) + 1800)) > "$DIR/pairing")
+    echo "Waiting for the board, for half an hour at most"
+    echo "  On the board: choose Claude and this computer in the settings and save."
+    echo "  Is that done already? Then choose \"Get new data now\" in its menu."
+    while door_open; do
+        if [ -e "$DIR/outdated" ]; then
+            rm -f "${DIR:?}/outdated"
+            remark "A board has asked that is older than 0.10.0. Update it first, this goes on waiting"
+        fi
+        if [ -z "$known_came" ] && [ "$DIR/asked" -nt "$DIR/pairing" ] && door_open; then
+            known_came=yes
+            none "A board that is paired already has asked, and got its answer. Was it this one? Then press Ctrl-C"
+        fi
+        sleep 1
+    done
+    count_boards
+    rm -f "${DIR:?}/pairing"
+    if [ "$boards" -le "$before" ]; then
+        remark "No board came. When it is ready, run: sh \"$DIR/claude_usage.sh\" pair"
+        return
+    fi
+    ok "Board paired. Others get no answer"
+}
+
+unpair() {
+    count_boards
+    rm -f "${DIR:?}/boards" "${DIR:?}/pairing"
+    if [ "$boards" -eq 0 ]; then none "Boards: there were none"; else ok "Boards: forgot $boards"; fi
 }
 
 # $1: name, $2: what it was good for
@@ -260,7 +354,7 @@ uninstall() {
         remove_agent "$SERVE" "Answers for the board at port $PORT"
     fi
     if [ -d "$DIR" ]; then
-        for file in claude_usage.sh last.log limits.json limits.new sessions.json sessions.new news.json news.new asked; do
+        for file in claude_usage.sh last.log limits.json limits.new sessions.json sessions.new news.json news.new asked boards pairing outdated; do
             rm -f "${DIR:?}/${file:?}"
         done
         if rmdir "$DIR" 2> /dev/null; then ok "The script, its numbers and its log: removed"
@@ -287,6 +381,8 @@ case "${1:-}" in
     background) refresh "$url" > "$DIR/last.log" 2>&1 ;;
     serve) serve ;;
     watch) watch ;;
+    pair) pair; the_end "Done" ;;
+    unpair) unpair ;;
     uninstall) uninstall ;;
-    *) sed -n '2,18s/^# \{0,1\}//p' "$0" ;;
+    *) sed -n '2,23s/^# \{0,1\}//p' "$0" ;;
 esac
