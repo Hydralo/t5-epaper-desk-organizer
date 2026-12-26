@@ -26,6 +26,8 @@ button{font:700 18px system-ui,sans-serif;color:var(--paper);background:var(--in
 esp-web-install-button{display:block;margin:24px 0 8px}
 </style>
 <h1>Install the desk organizer</h1>
+<p>An e-paper screen for your desk: the time, the weather, your calendar, unread mail, the 3D printer and the limits of Claude. It is free and open source: <a href="https://github.com/Hydralo/t5-epaper-desk-organizer">what it does and how it works</a>.</p>
+<p id="current" class="soft" hidden>Newest version: <a></a></p>
 <p>For the <b>LilyGO T5 4.7" E-Paper S3, V2.3</b>. No other board works, also not the T5 S3 Pro or the small 2.13" T5.</p>
 <img src="hero.png" width="1280" height="800" alt="The main screen: a large clock, the weather, events of today and tomorrow, a print and unread mail">
 
@@ -54,5 +56,12 @@ esp-web-install-button{display:block;margin:24px 0 8px}
 
 <p class="soft" style="margin-top:40px"><a href="https://github.com/Hydralo/t5-epaper-desk-organizer">The project on GitHub</a> · This page has no tracking and no ads. It installs with <a href="https://esphome.github.io/esp-web-tools/">ESP Web Tools</a>.</p>
 <script>
-fetch('manifest.json').then(r=>r.json()).then(m=>{document.getElementById('version').textContent='version '+m.version})
+// The version that the button installs, so the two cannot differ.
+fetch('manifest.json').then(r=>r.json()).then(m=>{
+  document.getElementById('version').textContent='version '+m.version
+  const line=document.getElementById('current'),link=line.querySelector('a')
+  link.textContent=m.version+', what is new'
+  link.href='https://github.com/Hydralo/t5-epaper-desk-organizer/releases/tag/v'+m.version
+  line.hidden=false
+})
 </script>
