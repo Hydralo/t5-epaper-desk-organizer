@@ -39,9 +39,11 @@ void Schedule::fetched(const State &s, Minutes now, Minutes next) {
 
 // The next page that has something to show; with none, asks for fresh data.
 void Schedule::turnPage(const Screen &screen, Minutes now, int step) {
-    Page next = page;
-    do next = (Page)((next + PAGE_COUNT + step) % PAGE_COUNT);
-    while (!screen.has(next));
+    const std::vector<Page> order = screen.order();
+    size_t at = std::find(order.begin(), order.end(), page) - order.begin();
+    do at = (at + order.size() + step) % order.size();
+    while (!screen.has(order[at]));
+    const Page next = order[at];
     if (next == page) {
         fetchAt = now;
         drawnAt = NEVER;                            // the blink shows that the press was noticed

@@ -38,7 +38,8 @@ public:
     bool hasUnread() const;                 // then the main page has a bar at the bottom
     int parts() const;                      // of the list of notices, 0: there are none
     NoticeSet onPart() const;               // which ones `part` shows
-    bool has(Page page) const;              // is there anything to show on it?
+    bool has(Page page) const;
+    std::vector<Page> order() const;        // of all pages, with something to show or not              // is there anything to show on it?
     // Below the clock on the main page, from left to right.
     struct Column {
         int width;                          // the whole page has 6

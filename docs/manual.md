@@ -13,7 +13,7 @@ It is the third one on the board, next to RST and BOOT.
 | **Short press** | next page, or the notifications while there is a black bar | next line |
 | **Hold** | 3 seconds: open the menu | 1 second: choose the line |
 
-A short press turns the page: main, calendar, printer, mail, weather, Claude. Pages with nothing to show are skipped. The main page returns after 3 minutes. If there is only one page, a press fetches fresh data.
+A short press turns the page: main, calendar, printer, mail, weather, Claude. Pages with nothing to show are skipped. The order is up to you: choose **Settings**, then **Layout**, and move them under **Pages**. The main page is always the first one and returns after 3 minutes. If there is only one page, a press fetches fresh data.
 
 The menu installs a new version, fetches fresh data, switches the colors, the language and the pause at night, turns the picture upside down, and opens the settings.
 
@@ -21,7 +21,7 @@ The menu installs a new version, fetches fresh data, switches the colors, the la
 
 What needs typing is on a page for a phone or a computer: Wi-Fi, the city, mailboxes, Claude, Home Assistant. Choose **Settings** in the menu and scan the QR code. The list has four groups and shows what everything is set to; tap a line to change it, then press **Save and restart**.
 
-- **Screen**: the layout of the main page, the language, the clock and the colors.
+- **Screen**: the layout of the main page, the order of the pages, the language, the clock and the colors.
 - **Widgets**: the calendar, the printer, mail, the weather and Claude. Each has its own switch and settings. One that is off appears nowhere, and the board does not ask for its data.
 - **Connections**: Wi-Fi and Home Assistant.
 - **Device**: the time zone, how often to get new data, and **About** with updates from a file and the journal.

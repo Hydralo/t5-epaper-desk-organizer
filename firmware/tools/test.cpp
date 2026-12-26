@@ -186,6 +186,13 @@ static void testSchedule() {
     p.fetchDue(now);
     CHECK(p.page == PAGE_MAIN && p.toDraw(today, now) == Schedule::ALL);
 
+    // The same in the order of the owner.
+    today.options.pages = "printer calendar";
+    for (Page page : {PAGE_PRINTER, PAGE_CALENDAR, PAGE_MAIN}) {
+        p.turnPage(screen, now);
+        CHECK(p.page == page);
+    }
+
     // Nothing but the clock: a press asks for fresh data.
     State empty;
     Schedule q;
@@ -293,6 +300,13 @@ static void testNotices() {
         for (int y = 135; y < 160; y++) for (int x = 47; x < 80; x++) words = words || frame[y * W / 2 + x] != 0xFF;
         CHECK(words);
     }
+
+    // The owner has another order. What is not in it comes after, and what is unknown does not matter.
+    State own = quiet;
+    own.options.pages = "mail nonsense printer mail";
+    CHECK((Screen(frame, own, now).order() == std::vector<Page>{PAGE_MAIN, PAGE_MAIL, PAGE_PRINTER, PAGE_CALENDAR, PAGE_WEATHER, PAGE_CLAUDE, PAGE_NOTICES}));
+    own.options.pages = "";
+    CHECK((Screen(frame, own, now).order() == std::vector<Page>{PAGE_MAIN, PAGE_CALENDAR, PAGE_PRINTER, PAGE_MAIL, PAGE_WEATHER, PAGE_CLAUDE, PAGE_NOTICES}));
 
     // It is to the left of the main page.
     Schedule q;

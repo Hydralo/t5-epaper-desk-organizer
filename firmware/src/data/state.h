@@ -98,6 +98,9 @@ struct Options {
     // A Layout and the key of a Widget for each of its places, such as
     // "wide-halves calendar printer mail". Anything else: the board decides.
     std::string main;
+    // The keys of the widgets in the order of their pages. Those that are not in
+    // it come after them, in the usual order.
+    std::string pages;
 
     bool isNight(Minutes now) const;
     bool asksComputer() const { return limits && claude; }

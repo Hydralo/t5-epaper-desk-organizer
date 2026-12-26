@@ -210,9 +210,7 @@ void Screen::noticesPage() {
 // The line at the bottom: where we are, and what the board runs on.
 void Screen::foot(Page current) {
     std::vector<Page> pages;
-    for (int p = 0; p < PAGE_NOTICES; p++) {
-        if (p == current || has((Page)p)) pages.push_back((Page)p);
-    }
+    for (Page p : order()) if (p != PAGE_NOTICES && (p == current || has(p))) pages.push_back(p);
     const int size = 12, step = 24;
     int x = W / 2 - ((int)pages.size() * step - size) / 2, y = FOOT_Y - size / 2;
     // The notices are no page like the others: they come and go. A bell to the left, which moves nothing.
@@ -253,6 +251,23 @@ bool Screen::has(Page page) const {
     if (page == PAGE_MAIN) return true;
     if (page == PAGE_NOTICES) return problems() | notices.there;
     return WIDGETS[page - 1]->hasPage(*this);
+}
+
+// The main page is always the first one, and the notices are the last, so to the left of it.
+std::vector<Page> Screen::order() const {
+    std::vector<Page> out = {PAGE_MAIN};
+    auto add = [&](int widget) {
+        const Page page = static_cast<Page>(widget + 1);
+        if (std::find(out.begin(), out.end(), page) == out.end()) out.push_back(page);
+    };
+    for (size_t from = 0, to; from < options.pages.size(); from = to + 1) {
+        to = std::min(options.pages.find(' ', from), options.pages.size());
+        const std::string key = options.pages.substr(from, to - from);
+        for (int i = 0; i < WIDGET_COUNT; i++) if (key == WIDGETS[i]->key) add(i);
+    }
+    for (int i = 0; i < WIDGET_COUNT; i++) add(i);
+    out.push_back(PAGE_NOTICES);
+    return out;
 }
 
 Clock Screen::draw(Page page) {

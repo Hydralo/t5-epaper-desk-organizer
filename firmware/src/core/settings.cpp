@@ -81,6 +81,7 @@ Settings loadSettings() {
         Options &o = s.options;
         for (const Switch &w : SWITCHES) o.*w.on = p.getBool(w.name, o.*w.on);
         o.main = p.getString("main").c_str();
+        o.pages = p.getString("pages").c_str();
         s.computer = p.getString("computer");
         o.refreshMinutes = p.getInt("refresh", o.refreshMinutes);
         o.nightStart = p.getInt("night_from", o.nightStart);
@@ -154,6 +155,7 @@ String saveSettings(const Settings &s) {
     const Options &o = s.options;
     for (const Switch &w : SWITCHES) p.putBool(w.name, o.*w.on);
     p.putString("main", o.main.c_str());
+    p.putString("pages", o.pages.c_str());
     p.putString("computer", s.computer);
     p.putInt("refresh", o.refreshMinutes);
     p.putInt("night_from", o.nightStart);

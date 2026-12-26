@@ -113,6 +113,7 @@ static String value(const String &name, const Settings &s, const String &network
     if (name == "from") return clockValue(o.nightStart);
     if (name == "to") return clockValue(o.nightEnd);
     if (name == "main") return escape(o.main.c_str());
+    if (name == "pages") return escape(o.pages.c_str());
     if (name == "widgets") return widgets();
     if (name == "rotated") return checked(s.rotated);
     if (name == "version") return VERSION;
@@ -242,6 +243,7 @@ static String readForm(WebServer &web, const Settings &current, const Settings &
     Options &o = s.options;
     for (const Switch &w : SWITCHES) if (w.box) o.*w.on = web.hasArg(w.name);
     o.main = web.arg("main").substring(0, 100).c_str();
+    o.pages = web.arg("pages").substring(0, 100).c_str();
     o.russian = web.arg("lang") == "ru";
     o.fahrenheit = web.arg("degrees") == "F";
     o.hours12 = web.arg("hours") == "12";

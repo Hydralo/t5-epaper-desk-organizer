@@ -62,6 +62,12 @@ legend{font-weight:700;padding:0}
 .kinds svg{width:57px;height:30px;fill:var(--soft)}
 #places{display:grid;grid-template-columns:1fr 1fr;gap:0 12px}
 #places .full{grid-column:1/3}
+#order{margin:8px 0 0;padding:0;list-style:none;border-top:1px solid var(--line)}
+#order li{display:flex;align-items:center;gap:8px;margin:0;padding:4px 0;border-bottom:1px solid var(--line)}
+#order b{flex:1;font-weight:400}
+#order button{width:46px;min-height:46px;margin:0;padding:0}
+#order button:disabled{opacity:.3}
+#moved{position:absolute;clip-path:inset(50%)}
 .bar{position:fixed;left:0;right:0;bottom:0;background:var(--paper);border-top:1px solid var(--line);padding:12px 20px calc(12px + env(safe-area-inset-bottom))}
 .bar button,.bar small{display:block;max-width:420px;margin:0 auto}
 .bar small{margin-bottom:8px}
@@ -80,6 +86,10 @@ legend{font-weight:700;padding:0}
 <fieldset><legend>Main page</legend><div class=kinds id=kinds></div></fieldset>
 <div id=places></div>
 <small id=rule style="margin-top:12px"></small>
+<input type=hidden name=pages id=pages value="{{pages}}">
+<fieldset><legend>Pages</legend>
+<small>The button turns them in this order, after the main page. One with nothing to show is skipped.</small>
+<ol id=order></ol><span id=moved role=status></span></fieldset>
 </section>
 <section id=look data-title="Appearance" hidden><a class=back href="#">Settings</a><h1 tabindex=-1>Appearance</h1>
 <label>Language<select name=lang><option value=en>English<option value=ru{{russian}}>Русский</select></label>
@@ -415,6 +425,37 @@ function frontPage(){
     :'Only widgets with something to show appear. The calendar comes first and takes the free room, without it the weather does. Then come the printer and Claude, and mail if something is unread.'
   picture()
 }
+// Those that are switched off keep their place, but are not in the list.
+const usual=WIDGETS.map(w=>w[0]),sequence=pages.value.split(' ').filter(k=>usual.includes(k))
+sequence.push(...usual.filter(k=>!sequence.includes(k)))
+function pageList(){
+  const now=sequence.filter(k=>fits(k))
+  pages.value=sequence.join()==usual.join()?'':sequence.join(' ')
+  order.replaceChildren(...now.map((key,i)=>{
+    const l=document.createElement('li'),b=document.createElement('b'),name=WIDGETS.find(w=>w[0]==key)[1]
+    b.textContent=name
+    l.append(b,...[[-1,'↑','up'],[1,'↓','down']].map(([step,sign,way])=>{
+      const m=document.createElement('button'),other=now[i+step]
+      m.type='button'
+      m.className='plain'
+      m.textContent=sign
+      m.setAttribute('aria-label',`Move ${name} ${way}`)
+      m.disabled=!other
+      m.onclick=()=>{
+        const from=sequence.indexOf(key),to=sequence.indexOf(other)
+        ;[sequence[from],sequence[to]]=[other,key]
+        pageList()
+        // The same button again, for the next step. At the end only the other one is left.
+        const both=[...order.children[i+step].querySelectorAll('button')]
+        ;(both[step>0?1:0].disabled?both[step>0?0:1]:both[step>0?1:0]).focus()
+        moved.textContent=`${name} is number ${i+step+1} of ${now.length}`
+      }
+      return m
+    }))
+    return l
+  }))
+}
+pageList()
 // Drawn by the board. One at a time, it cannot do more.
 let asked='',busy=false
 function picture(){
@@ -463,7 +504,7 @@ onhashchange=e=>{
     back.href='#'+(widget?widget.id:'')
     back.textContent=widget?titleOf(widget.id):'Settings'
   }
-  const screen=show();if(screen==front)frontPage();scrollTo(0,0);if(screen)screen.querySelector('h1').focus()}
+  const screen=show();if(screen==front){frontPage();pageList()}scrollTo(0,0);if(screen)screen.querySelector('h1').focus()}
 // Says what is wrong in `where`, on the screen where it is.
 function wrongIn(where){
   const bad=[...where.querySelectorAll('input,select')].find(e=>!e.checkValidity())
