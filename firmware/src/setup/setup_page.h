@@ -138,8 +138,8 @@ legend{font-weight:700;padding:0}
 <label>Get them from<select name=claude onchange="sources()"><option value=home>Home Assistant<option value=computer{{claude}}>A computer with Claude Code</select></label>
 <nav class=home id=viahome style="margin-top:16px"></nav>
 <div id=computing>
-<label>Computer<input name=computer autocapitalize=none autocorrect=off maxlength=60 placeholder="found automatically" value="{{computer}}"></label>
-<small>Leave it empty. Only if the board does not find the computer, enter the address that the script shows.</small>
+<label>Address of the computer<input name=computer autocapitalize=none autocorrect=off autocomplete=off spellcheck=false maxlength=60 placeholder="192.168.1.20" value="{{computer}}"></label>
+<small>Leave it empty if both are in the same network: the board finds the computer by itself. Otherwise enter the address that the script shows, such as 192.168.1.20 or my-mac.local.</small>
 <details class=help><summary>How to set up the computer</summary>
 <ol><li>On a Mac with Claude Code, open <b>github.com/Hydralo/t5-epaper-desk-organizer</b> and find “Claude”.<li>Copy the command from there into Terminal.<li>It shows every step and then waits for the board. Save here, and the two get to know each other.</ol>
 <p>It never sees your sign-in or what is said in a session, and changes no settings of Claude Code.</details>
@@ -524,6 +524,26 @@ done.onclick=()=>{
 settings.addEventListener('submit',e=>{if(wrongIn(settings))e.preventDefault()},true)
 settings.addEventListener('keydown',e=>{if(e.key=='Enter'&&e.target.matches('input')){e.preventDefault();done.click()}})
 for(const m of {{mailboxes}})mailbox(m)
+// The address of the computer as the board wants it: no http://, no page and no
+// usual port, whatever was pasted. Some keyboards have only a comma.
+const tidy=v=>{
+  v=v.trim().toLowerCase().replace(/^https?:\/\//,'').replace(/\/.*/,'').replace(/:8765$/,'')
+  return /^[\d.,]+$/.test(v)?v.replace(/,/g,'.'):v
+}
+const isAddress=v=>{
+  const [host,port,...more]=v.split(':')
+  if(more.length||port!==undefined&&!(/^\d{1,5}$/.test(port)&&port>0&&port<65536))return false
+  if(/^[\d.]+$/.test(host))return /^(\d{1,3}\.){3}\d{1,3}$/.test(host)&&host.split('.').every(n=>n<256)
+  return /^[a-z0-9]([a-z0-9-]*[a-z0-9])?(\.[a-z0-9]([a-z0-9-]*[a-z0-9])?)*$/.test(host)
+}
+function checkComputer(){
+  const v=tidy(f.computer.value)
+  f.computer.setCustomValidity(!v||f.claude.value!='computer'||isAddress(v)?'':'This is not an address. It looks like 192.168.1.20 or my-mac.local')
+}
+f.computer.oninput=checkComputer
+f.computer.onchange=()=>{f.computer.value=tidy(f.computer.value);checkComputer();f.computer.reportValidity()}
+f.claude.addEventListener('change',checkComputer)
+checkComputer()
 // Without Home Assistant only a computer can know the limits, once it is set up.
 if(!f.server.value&&f.claude.value=='home'){f.claude.value='computer';f.show_claude.checked=false}
 frontPage()

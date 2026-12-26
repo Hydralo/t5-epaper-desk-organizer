@@ -233,7 +233,7 @@ static String readForm(WebServer &web, const Settings &current, const Settings &
     s.computer.trim();
     s.computer.toLowerCase();
     s.computer.replace("http://", "");
-    while (s.computer.endsWith("/")) s.computer.remove(s.computer.length() - 1);
+    if (s.computer.indexOf('/') >= 0) s.computer.remove(s.computer.indexOf('/'));
     s.weather = web.arg("weather");
     s.weather.trim();
     if (s.weather == current.weather) s.place = current.place;

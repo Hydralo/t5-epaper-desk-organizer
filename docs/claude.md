@@ -19,7 +19,7 @@ Shows how much of the 5 hours and of the week of your Claude plan is used, and t
 2. Hold the button on the board for 3 seconds, choose **Settings** and scan the QR code with a phone.
 3. Open **Claude**, switch on **Show the usage limits**, choose **A computer with Claude Code** and save. The board finds the Mac by itself, and Terminal says `✓ Board paired`. From then on the Mac answers only this board.
 
-**If it does not find the Mac**, enter the address that the script showed in the field **Computer**. This is needed when the two are in different networks behind one router. The router then has to let the board reach port 8765 of the Mac, and the address of the Mac should not change.
+**If it does not find the Mac**, enter the address that the script showed in the field **Address of the computer**. This is needed when the two are in different networks behind one router. The router then has to let the board reach port 8765 of the Mac, and the address of the Mac should not change.
 
 **If the screen says "Run claude_usage.sh pair on the computer"**, the Mac does not know this board. Run this, and choose **Get new data now** in the menu of the board:
 
