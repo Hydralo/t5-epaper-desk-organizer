@@ -40,7 +40,7 @@ A widget says more in a larger place: the printer adds the layer, the temperatur
 
 ## Notifications
 
-A black bar at the bottom of the main page tells the most urgent thing and how many more there are: the battery is low, a source does not answer, a print has finished, a new version is out. A press opens the list, four on a page, and the next press goes on or back to the main page. The bell to the left of the page dots is there as long as the list has something in it.
+A black bar at the bottom of the main page tells the most urgent thing and how many more there are: the battery is low, a source does not answer, the passwords could not be encrypted, a print has finished, a new version is out. A press opens the list, four on a page, and the next press goes on or back to the main page. The bell to the left of the page dots is there as long as the list has something in it.
 
 <img src="screens/page_notices.png" alt="The list of notifications: a low battery, a finished print and a new version" width="480">
 

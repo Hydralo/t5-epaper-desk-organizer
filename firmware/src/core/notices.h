@@ -4,15 +4,15 @@
 // What the owner should know, the most urgent first. A problem is there as long
 // as it lasts. An event has happened once and is over when it has been read.
 enum class Notice : uint8_t {
-    CLAUDE_WAITS, LOW_BATTERY, OLD_DATA, NO_ANSWER, MAIL_FAILS, SESSION_LIMIT, WEEK_LIMIT,                  // problems
+    CLAUDE_WAITS, LOW_BATTERY, OLD_DATA, NO_ANSWER, MAIL_FAILS, NOT_ENCRYPTED, SESSION_LIMIT, WEEK_LIMIT,                  // problems
     PRINT_FAILED, NOT_INSTALLED, WENT_BACK, PRINT_DONE, CLAUDE_DONE, NEW_VERSION, UPDATED, MAIL_WORKS,                   // events
     ONLY_CLOCK,                                                                                             // no hurry
     COUNT
 };
 
-using NoticeSet = uint16_t;                         // a bit for each
-static_assert(static_cast<int>(Notice::COUNT) <= 16, "NoticeSet is too small");
-constexpr NoticeSet bitOf(Notice n) { return 1 << static_cast<int>(n); }
+using NoticeSet = uint32_t;                         // a bit for each
+static_assert(static_cast<int>(Notice::COUNT) < 32, "NoticeSet is too small");
+constexpr NoticeSet bitOf(Notice n) { return NoticeSet(1) << static_cast<int>(n); }
 
 // What is remembered of them, small enough to survive deep sleep. One event of a
 // kind: a new one takes the place of the last.

@@ -24,7 +24,8 @@ struct Settings {
     bool mailTitles = true;                         // who wrote and about what, not only how many
     bool mailNew = false;                           // the mailboxes have changed: say once that they work
     bool unreadable = false;                        // the saved passwords cannot be decrypted
-    bool exposed = false;                           // the flash still has passwords from before 0.2.0
+    bool encrypted = false;                         // the saved passwords are, and could be decrypted
+    bool exposed = false;                           // some are in the flash as they are: from before 0.2.0, or it could not encrypt
     bool caseButtons = false;                       // the last press was on one of them
     String sealed;                                  // the encrypted part as it was, with what a newer version put there
     String computer;                                // that knows the limits of Claude, empty: look for it

@@ -65,6 +65,7 @@ RTC_DATA_ATTR static uint32_t clockSetAt = 0;       // UTC
 RTC_DATA_ATTR static Schedule schedule = FRESH_SCHEDULE;
 RTC_DATA_ATTR static Minutes fetchedAt = NEVER;     // the last time all went well
 RTC_DATA_ATTR static bool lowBatteryShown = false;
+RTC_DATA_ATTR static bool notEncrypted = false;     // it has tried and could not
 RTC_DATA_ATTR static float volts = 0;
 RTC_DATA_ATTR static int32_t channel = 0;           // of the last network used,
 RTC_DATA_ATTR static uint8_t bssid[6];              // to skip the Wi-Fi scan
@@ -583,6 +584,7 @@ static Screen screen(Minutes now) {
     out.part = noticePart;
     out.updateProblem = updateProblem;
     out.caseButtons = settings.caseButtons;
+    out.notEncrypted = notEncrypted;
     out.connected = settings.homeAssistant() || settings.readsWeather() || settings.readsMail() || settings.options.asksComputer();
     // One lost connection is not worth a word, unless there is no data at all.
     const int bearable = settings.homeAssistant() && !homeSize ? 0 : 1;
@@ -1033,7 +1035,8 @@ void setup() {
         // needs the radio and the wiping must not have it on, so one after the other.
         if (!Vault::hasKey() && Vault::ready()) Board::sleep(1);
         hideExposed(settings);
-        updateCheckedAt = 0;
+        notEncrypted = settings.exposed;
+        if (!notEncrypted) updateCheckedAt = 0;
     }
     applyOptions();
     showMail();

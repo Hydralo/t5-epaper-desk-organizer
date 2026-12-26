@@ -263,6 +263,7 @@ static void testNotices() {
         Screen full(frame, all, now);
         full.caseButtons = mix & 4;
         full.connected = false;
+        full.notEncrypted = true;
         full.battery = 3;
         full.problem = full.mailProblem = full.updateProblem = std::string(120, 'M');
         for (int i = 0; i < Notices::EVENTS; i++) full.notices.add((Notice)(Notices::FIRST + i), mix & 4 ? now - i * DAY : NEVER, i % 2 * 9999);
@@ -289,6 +290,7 @@ static void testNotices() {
         Screen only(frame, one, now);
         if ((Notice)i == Notice::LOW_BATTERY) only.battery = 5;
         if ((Notice)i == Notice::OLD_DATA) only.problem = "x";
+        only.notEncrypted = (Notice)i == Notice::NOT_ENCRYPTED;
         if ((Notice)i == Notice::MAIL_FAILS) only.mailProblem = "x";
         if ((Notice)i == Notice::SESSION_LIMIT) one.usage = {true, {95, now + 60}, {89, NEVER}, NEVER};
         if ((Notice)i == Notice::WEEK_LIMIT) one.usage = {true, {95, now}, {90, NEVER}, NEVER};     // the 5 hours have ended

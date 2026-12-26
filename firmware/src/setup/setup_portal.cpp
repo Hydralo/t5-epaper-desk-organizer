@@ -91,6 +91,10 @@ static String journal(const Settings &s) {
 // browser could send forms to the board too, but it does not know this.
 static String pageKey;
 
+static String whyOpen() {
+    return Vault::hasKey() ? "the chip has a key, but a test of it failed." : "the chip has no key for that, and none could be written.";
+}
+
 // The value of a {{name}} in setup_page.h.
 static String value(const String &name, const Settings &s, const String &networks, const String &error) {
     const Options &o = s.options;
@@ -119,9 +123,12 @@ static String value(const String &name, const Settings &s, const String &network
     if (name == "version") return VERSION;
     if (name == "key") return pageKey;
     if (name == "journal") return journal(s);
+    if (name == "safety") return s.unreadable ? "cannot be decrypted" : s.encrypted ? "encrypted" : s.exposed ? "not encrypted" : "nothing saved yet";
     if (name == "stored") {
-        if (s.exposed && !Vault::hasKey()) return "The passwords on this board are not encrypted: its chip has no key for that.";
-        return "All passwords are stored encrypted. The first save writes a key for that into the chip, once and for good. It does not get in the way of other firmware.";
+        if (s.unreadable) return "The saved passwords cannot be decrypted. Enter them again and save.";
+        if (s.encrypted) return String("Your passwords and the token are encrypted, with a key inside the chip.") + (s.exposed ? " An older copy that is not gets wiped soon." : "");
+        if (s.exposed) return "The Wi-Fi password and the token are not encrypted: " + whyOpen() + " So this board keeps no mail passwords.";
+        return "Your passwords and the token will be encrypted. The first save writes a key for that into the chip, once and for good. It does not get in the way of other firmware.";
     }
     if (name == "upgrade") {
         String latest = Updater::available();
@@ -219,6 +226,7 @@ static String readForm(WebServer &web, const Settings &current, const Settings &
     s.city = web.arg("city");
     s.rotated = web.hasArg("rotated");
     s.caseButtons = current.caseButtons;
+    s.encrypted = current.encrypted;
     s.exposed = current.exposed;
     s.sealed = current.sealed;
     s.computer = web.arg("computer");
@@ -401,7 +409,9 @@ void runSetupPortal(const Settings &current, const State &known, Minutes now) {
             return;
         }
         Journal::write(SETTINGS_SAVED);
-        web.send(200, "text/html", note("<p>Saved. Watch the screen: it shows the picture or what went wrong."));
+        const Settings now = loadSettings();        // what is really in the flash
+        web.send(200, "text/html", note((now.exposed && !now.encrypted ? "<p role=alert><b>Saved, but the Wi-Fi password and the token are not encrypted:</b> " + whyOpen() : String("<p>Saved.")) +
+                                        "<p>Watch the screen: it shows the picture or what went wrong."));
         done = true;
     });
     String updateError = "No file";

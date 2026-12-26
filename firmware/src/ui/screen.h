@@ -29,6 +29,7 @@ public:
     int battery = -1;                       // percent, -1: runs on a cable
     bool connected = true;                  // is there anything set up but the clock?
     bool caseButtons = false;               // three of them, or the one on the board
+    bool notEncrypted = false;              // the saved passwords are not, and that will not change by itself
     std::string problem;                    // why the data is old, if it is
     std::string updateProblem;              // why a new version was not installed
     Notices notices;                        // what has happened

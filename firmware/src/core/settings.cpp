@@ -62,6 +62,7 @@ Settings loadSettings() {
             p.getBytes("secrets", sealed.data(), sealed.size());
             String json = Vault::open(sealed);
             s.unreadable = json.isEmpty();
+            s.encrypted = !s.unreadable;
             unpack(json, s);
         } else {                                    // from before 0.2.0, or without a key in the chip
             s.password = p.getString("password");

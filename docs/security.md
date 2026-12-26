@@ -6,7 +6,8 @@
 
 ## What the board stores
 
-- The Wi-Fi password, the token and the mail passwords are stored encrypted (AES-256-GCM). The key is derived from one inside the chip that software can use but not read, so a copy of the flash does not reveal them. The rest is not encrypted: the name of the Wi-Fi, the address of Home Assistant, the city and the time zone. If the chip has no room for a key, the Wi-Fi password and the token are stored openly, mailboxes are refused, and the settings page says so.
+- The Wi-Fi password, the token and the mail passwords are stored encrypted (AES-256-GCM). The key is derived from one inside the chip that software can use but not read, so a copy of the flash does not reveal them. The rest is not encrypted: the name of the Wi-Fi, the address of Home Assistant, the city and the time zone. If the chip has no room for a key, the Wi-Fi password and the token are stored openly, mailboxes are refused, and the board says so: after saving, and in a [notification](manual.md#notifications) on the screen.
+- Whether they are encrypted is under **About** in the settings. The board tries it out every time you save: it decrypts what it has encrypted and compares.
 - Encryption does not protect against someone who takes the board and puts their own program on it: that program can use the key as well. If the board gets lost, revoke the app passwords and the token.
 - The token should belong to a user without administrator rights.
 - The [journal](troubleshooting.md#the-journal) holds no passwords, names, addresses or subjects.

@@ -12,6 +12,8 @@ static constexpr size_t COLUMNS = 3;                // of the main page, at most
 
 static const Text BATTERY = {"Battery %d%%", "Батарея %d%%"};
 static const Text CHARGE = {"connect a charger", "подключи зарядку"};
+static const Text OPEN_PASSWORDS = {"Passwords are not encrypted", "Пароли не зашифрованы"};
+static const Text SEE_ABOUT = {"see About in the settings", "смотри About в настройках"};
 static const Text NOT_UPDATED = {"Not updated", "Нет обновления"};
 static const Text NO_DATA = {"No data", "Нет данных"};
 static const Text ONLY_CLOCK = {"Only the clock", "Только часы"};
@@ -92,6 +94,7 @@ NoticeSet Screen::problems() const {
     if (battery >= 0 && battery <= 20) out |= bitOf(Notice::LOW_BATTERY);
     if (!connected) out |= bitOf(Notice::ONLY_CLOCK);
     if (!problem.empty()) out |= bitOf(Notice::OLD_DATA);
+    if (notEncrypted) out |= bitOf(Notice::NOT_ENCRYPTED);
     for (const Widget *w : WIDGETS) {
         if (w->silent && s.*w->silent) out |= bitOf(Notice::NO_ANSWER);
         if (w->problems) out |= w->problems(*this);
@@ -116,6 +119,10 @@ void Screen::tell(Notice what, int value, Told &out) const {
             for (const Widget *w : WIDGETS) {
                 if (w->silent && s.*w->silent) out.text += (out.text.empty() ? "" : ", ") + std::string(t(w->name));
             }
+            break;
+        case Notice::NOT_ENCRYPTED:
+            out.title = t(OPEN_PASSWORDS);
+            out.text = t(SEE_ABOUT);
             break;
         case Notice::NOT_INSTALLED:
             out.title = t(NOT_INSTALLED);

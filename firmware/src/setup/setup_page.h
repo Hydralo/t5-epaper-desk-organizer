@@ -176,6 +176,8 @@ legend{font-weight:700;padding:0}
 </form>
 <section id=board data-title="About" hidden><a class=back href="#">Settings</a><h1 tabindex=-1>About</h1>
 <small>Desk organizer {{version}}, for the LilyGO T5 4.7″ S3 V2.3.</small>
+<h2>Passwords: {{safety}}</h2>
+<small>{{stored}}</small>
 <nav style="margin-top:16px"><a class=row href="#install"><b>Install from a file</b><span></span></a><a class=row href="#events"><b>Journal</b><span>what happened</span></a><a class=row href="#erase"><b>Erase everything</b><span></span></a></nav>
 </section>
 <section id=install hidden><a class=back href="#board">About</a><h1 tabindex=-1>Install from a file</h1>
