@@ -1,6 +1,6 @@
 # Development
 
-[How it works](#how-it-works) · [Build and test](#build-and-test) · [Where things are](#where-things-are) · [Adding something new](#adding-something-new)
+[How it works](#how-it-works) · [Build and test](#build-and-test) · [Where things are](#where-things-are) · [Adding something new](#adding-something-new) · [Release notes](#release-notes)
 
 ## How it works
 
@@ -64,3 +64,25 @@ What it shows is a **widget**, where the data comes from is a **supplier**. They
 5. Run the tests and look at it with `preview`, in both languages.
 
 New blocks and pages follow the [design rules](docs/design.md), so that everything looks like one piece.
+
+## Release notes
+
+Every release has the same form. The names of the sections follow [Keep a Changelog](https://keepachangelog.com). One without entries is left out, except the last one.
+
+```markdown
+One sentence: what this version is about.
+
+### Added
+- What is new, and where to find it.
+
+### Changed
+- What works differently than before.
+
+### Fixed
+- What was wrong, as the owner of a board saw it.
+
+### Before you install
+- What to do on the computer or in Home Assistant, or "Nothing to do."
+```
+
+The title is the tag, such as `v0.8.0`. An entry is a full sentence in plain words, without names from the code. A new feature raises the middle number, a version with only fixes the last one.
