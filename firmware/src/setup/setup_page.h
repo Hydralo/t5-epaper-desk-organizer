@@ -117,6 +117,7 @@ legend{font-weight:700;padding:0}
 <button type=button class=plain id=add>Add a mailbox</button>
 <div id=mailing hidden>
 <label>Look for mail every<select name=mail_every>{{mail_every}}</select></label>
+<small>On a cable: every 5 minutes.</small>
 <label class=check style="margin-top:10px"><input type=checkbox role=switch name=mail_titles{{mail_titles}}>Show senders and subjects</label>
 <label class=check id=quiet hidden><input type=checkbox role=switch name=mail_quiet{{mail_quiet}}>Hide promotions and social mail in Gmail</label>
 </div>
@@ -168,7 +169,7 @@ legend{font-weight:700;padding:0}
 </section>
 <section id=fresh data-title="Updating data" hidden><a class=back href="#">Settings</a><h1 tabindex=-1>Updating data</h1>
 <label>Get new data every<select name=refresh>{{refresh}}</select></label>
-<small>Less often saves the battery. The clock moves every minute anyway.</small>
+<small>On a cable: every 5 minutes. On battery, less often makes it last longer. The clock moves every minute anyway.</small>
 <label class=check style="margin-top:10px"><input type=checkbox role=switch name=night{{night}} onclick="between.hidden=!this.checked">Pause at night</label>
 <div class=two id=between{{day}}><label>From<input name=from type=time value={{from}}></label><label>To<input name=to type=time value={{to}}></label></div>
 </section>

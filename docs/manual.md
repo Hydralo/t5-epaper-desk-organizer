@@ -28,6 +28,8 @@ What needs typing is on a page for a phone or a computer: Wi-Fi, the city, mailb
 
 <img src="settings.png" alt="The settings page on a phone: the list with its four groups, a new mailbox, and the settings of Claude" width="800">
 
+**How often it gets new data.** On battery as often as you set, on a cable every 5 minutes. The forecast comes every half an hour either way, and at night the board pauses. It cannot see the cable itself, only the voltage: with a battery connected it notices the cable when the battery is nearly full, and up to then it goes by your setting.
+
 ## Main page
 
 The clock and the date are always there. What is below is up to you: choose **Settings**, then **Layout**, one of five divisions and what goes where. The picture on top is drawn by the board from your own data.

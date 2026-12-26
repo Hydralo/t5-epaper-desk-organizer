@@ -9,9 +9,9 @@ flowchart LR
     C[Calendars] --> HA
     P[Bambu Lab printer] --> HA
     N[More mailboxes] --> HA
-    HA["Home Assistant, optional<br>sensor.desk_organizer"] -- "every 10 minutes" --> B["T5 board<br>draws the screen"]
+    HA["Home Assistant, optional<br>sensor.desk_organizer"] -- "every 10 minutes,<br>on a cable every 5" --> B["T5 board<br>draws the screen"]
     O[Open-Meteo] -- "every 30 minutes" --> B
-    M[Mailboxes] -- "every 30 minutes" --> B
+    M[Mailboxes] -- "every 30 minutes,<br>on a cable every 5" --> B
     K["Mac with Claude Code"] -- "every 10 minutes,<br>on a cable at once" --> B
 ```
 

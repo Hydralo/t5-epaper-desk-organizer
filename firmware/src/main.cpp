@@ -486,18 +486,25 @@ struct Supplier {
     String (*read)();                               // returns an error to show, or ""
 };
 
+// On a cable there is nothing to save. But not every minute: each time the data
+// has changed, the whole screen blinks.
+static int orOnCable(int minutes) {
+    constexpr int CABLE_MINUTES = 5;
+    return Board::batteryPercent(volts) < 0 ? min(minutes, CABLE_MINUTES) : minutes;
+}
+
 static const Supplier SUPPLIERS[] = {
-    {homeAssistant, [] { return settings.homeAssistant(); }, [] { return settings.options.refreshMinutes; },
+    {homeAssistant, [] { return settings.homeAssistant(); }, [] { return orOnCable(settings.options.refreshMinutes); },
      [] { return false; }, false,
      [] { return noted(homeAssistant, FROM_HOME, download()); }},
     {sky, [] { return settings.readsWeather(); }, [] { return max(settings.options.refreshMinutes, WEATHER_MINUTES); },
      [] { return weather.fahrenheit != settings.options.fahrenheit || !weather.known(localNow()); }, false,
      [] { return noted(sky, FROM_WEATHER, downloadWeather()); }},
-    {claude, [] { return settings.options.asksComputer(); }, [] { return settings.options.refreshMinutes; },
+    {claude, [] { return settings.options.asksComputer(); }, [] { return orOnCable(settings.options.refreshMinutes); },
      [] { return false; }, true,
      [] { return noted(claude, FROM_COMPUTER, downloadUsage()); }},
     // Each mailbox has its own failures, so it takes care of them itself.
-    {mail, [] { return settings.readsMail(); }, [] { return settings.mailMinutes; },
+    {mail, [] { return settings.readsMail(); }, [] { return orOnCable(settings.mailMinutes); },
      [] { return false; }, true,
      [] { return downloadMail(), String(); }},
 };
