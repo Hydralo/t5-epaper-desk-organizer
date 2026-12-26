@@ -76,7 +76,7 @@ Up to five mailboxes: Gmail, iCloud and most others, but not Outlook.com or Prot
 
 ### Claude
 
-One command on a Mac with Claude Code, then a switch on the board. [Set up Claude](docs/claude.md)
+One command on a Mac with Claude Code, then a switch on the board. The two find each other and pair by themselves. [Set up Claude](docs/claude.md)
 
 ### Calendar and 3D printer
 
@@ -96,7 +96,7 @@ Everything else is in the [manual](docs/manual.md).
 - Your passwords stay on the board, encrypted, and go only to your own Wi-Fi, mail server and Home Assistant.
 - The board only reads. It changes nothing in your mailboxes or in Home Assistant.
 - Someone who has the board in their hands can still get at the passwords with a program of their own. If you lose it, revoke the app passwords and the token.
-- The script for Claude never sees your sign-in, but it tells the names of project folders to anyone in the same network.
+- The script for Claude never sees your sign-in and answers only your board.
 
 [All the details](docs/security.md)
 
