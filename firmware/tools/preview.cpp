@@ -13,6 +13,7 @@
 #include <fstream>
 #include <sstream>
 
+#include "core/version.h"
 #include "ui/screen.h"
 
 int main(int argc, char **argv) {
@@ -71,13 +72,13 @@ int main(int argc, char **argv) {
     }
     if (argc > 3 && !strcmp(argv[3], "menu")) {
         Screen::Menu menu;
-        menu.version = "0.1.0";
-        menu.newVersion = "0.1.1";
+        menu.version = "0.13.0";
+        menu.newVersion = VERSION;
         menu.fetchedAt = now;
         menu.begin(caseButtons);
         screen.drawMenu(menu);
     } else if (argc > 3 && !strcmp(argv[3], "install")) {
-        screen.drawInstall("0.1.2", 70, 1);
+        screen.drawInstall(VERSION, 70, 1);
     } else {
         screen.draw((Page)page);
     }
