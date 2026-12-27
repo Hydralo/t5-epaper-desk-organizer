@@ -60,7 +60,7 @@ Only sessions of Claude Code on this Mac are seen, not those in the cloud. While
 
 | What you see | What to do |
 |---|---|
-| **"Update claude_usage.sh"** on the screen | Run the two lines from step 1 again. Your answers and settings are kept. |
+| **"Update claude_usage.sh"** on the screen | Run the lines from step 1 again. Your answers and settings are kept. |
 | **"Run claude_usage.sh pair on the computer"** on the screen | The Mac does not know this board. Run the line below, then choose **Get new data now** in the menu of the board. A second board is added the same way. |
 | The board does not find the Mac | Enter the address that Terminal showed in the settings, under **Address of the computer**. |
 | A step in Terminal begins with `✗` or `!` | The reason stands next to it or below it. |
