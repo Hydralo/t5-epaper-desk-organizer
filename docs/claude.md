@@ -75,6 +75,8 @@ sh ~/Library/Application\ Support/desk-organizer/claude_usage.sh uninstall
 
 If you use Home Assistant, also delete `desk_organizer_claude.yaml` from `packages` and reload **Template entities**. On the board, switch Claude off in the settings.
 
+To change between with and without Home Assistant, remove it first and then install it the other way.
+
 ---
 
 What leaves your Mac and who can see it: [Passwords and privacy](security.md#the-script-for-claude). How the script works, and Linux: [Development](../CONTRIBUTING.md#the-script-for-claude).

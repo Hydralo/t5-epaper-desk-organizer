@@ -471,7 +471,6 @@ install() {
         remark "$what: this Claude Code is too old. Run: claude update, then install again"
     fi
     if [ -n "$to" ]; then
-        close_port
         first_message
         the_end "Done"
         echo "On the board, choose Home Assistant under Claude in the settings."
@@ -498,15 +497,6 @@ install() {
         pair
     fi
     the_end "Done"
-}
-
-# With Home Assistant nobody has to reach this computer.
-close_port() {
-    for file in boards pairing asked; do rm -f "${DIR:?}/${file:?}"; done
-    installed "$SERVE" || return 0
-    remove_agent "$SERVE" "Port $PORT for the board"
-    if curl -q -s -o /dev/null --max-time 5 "http://127.0.0.1:$PORT/"; then remark "Something still answers at port $PORT. See: lsof -nP -iTCP:$PORT"; fi
-    echo "    If your router lets the board reach this computer, remove that rule."
 }
 
 # macOS may keep programs in the background from the local network without a word.
