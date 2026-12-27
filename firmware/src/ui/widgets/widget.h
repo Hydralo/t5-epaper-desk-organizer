@@ -10,8 +10,8 @@ struct View : Canvas {
     View(uint8_t *frame, const State &state, Minutes now) : Canvas(frame, state.options, now), s(state) {}
 };
 
-// Heights of a block, see below.
-constexpr int HALF = 128, ONE_LINE = 100;
+// The height of a block, see below.
+constexpr int HALF = 128;
 
 // One thing that the organizer shows: a block on the main page, a page of its
 // own, and what it has to tell. A widget only looks at the State. Where that
@@ -23,9 +23,7 @@ constexpr int HALF = 128, ONE_LINE = 100;
 //
 // A block has to do with any of these sizes, the smallest says only the most
 // important thing and a larger one adds to it:
-//   a line      a third of the screen wide and less than ONE_LINE high, when the
-//               bar at the bottom takes the room
-//   half        a third wide and HALF high
+//   half        a third of the screen wide and HALF high
 //   a column    a third wide and twice as high
 //   more        two or three columns wide, only if it `spreads`
 struct Widget {
@@ -50,7 +48,8 @@ struct Widget {
     void (*page)(View &);
     bool State::*silent;                    // its source in Home Assistant does not answer
     NoticeSet (*problems)(const View &);    // that there are now
-    // Puts one of its notices into words. False if it is not one of its own.
+    // Puts one of its notices into words. False if it is not one of its own. Its
+    // page has to say the same: there is no bar about it at the bottom of that one.
     bool (*tell)(const View &, Notice, int value, Told &);
 };
 

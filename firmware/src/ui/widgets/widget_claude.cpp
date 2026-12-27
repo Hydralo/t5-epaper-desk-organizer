@@ -117,10 +117,7 @@ static void block(View &v, int y, int bottom, Span c) {
         if (at != NEVER) resets[i] = format(v.t(RESETS), (i ? v.when(at) : v.clockText(at)).c_str());
     }
     const std::string old = asOf(v), waiting = howMany(v);
-    if (bottom - y >= ONE_LINE && c.x1 - c.x0 >= 2 * COLUMN && v.s.sessions.at != NEVER) return wideBlock(v, y, bottom, c, both);
-    if (bottom - y < ONE_LINE) {
-        return v.heading(y + 40, c, ICON_TERMINAL, "Claude", format("%d%% / %d%%", both[0].percent, both[1].percent), true);
-    }
+    if (c.x1 - c.x0 >= 2 * COLUMN && v.s.sessions.at != NEVER) return wideBlock(v, y, bottom, c, both);
     const bool roomy = bottom - y >= 240;           // for both times below the bars
     const bool listed = bottom - y > HALF && hasNames(v);
     if (!waiting.empty()) v.heading(y + 40, c, ICON_TERMINAL, "Claude", waiting, true);
@@ -217,7 +214,8 @@ static void page(View &v) {
     if (waits(v)) {
         Told told;
         tell(v, Notice::CLAUDE_WAITS, 0, told);
-        v.drawToast(told, told.at == NEVER ? "" : v.when(told.at));
+        const int w = v.text(M, 476, told.title, bold26) + 16;
+        v.text(M + w, 476, told.text, medium26, BLACK, false, W - 2 * M - w);
     } else if (v.s.sessions.at != NEVER) {
         v.text(M, 476, v.t(v.s.sessions.fresh(v.now) ? NO_SESSIONS : SILENT), medium26, GRAY);
     }

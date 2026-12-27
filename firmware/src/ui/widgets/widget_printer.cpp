@@ -29,18 +29,12 @@ static void block(View &v, int y, int bottom, Span c) {
     const bool paused = p.status == Printer::PAUSED;
     if (p.status == Printer::FINISHED || p.status == Printer::FAILED) {
         const char *status = v.t(p.status == Printer::FAILED ? FAILED : FINISHED);
-        if (bottom - y < ONE_LINE) {
-            v.icon(c.x0, y + 19, ICON_PRINTER, 2);
-            v.text(c.x0 + 34, y + 40, status, bold26, BLACK, false, c.x1 - c.x0 - 34);
-            return;
-        }
         v.heading(y + 40, c, ICON_PRINTER, v.t(PRINTER));
         v.text(c.x0, y + 80, status, bold26);
         v.text(c.x0, y + 120, p.job, medium26, BLACK, false, c.x1 - c.x0);
         return;
     }
     const std::string percent = format("%d%%", p.percent);
-    if (bottom - y < ONE_LINE) return v.heading(y + 40, c, ICON_PRINTER, v.t(PRINTER), paused ? v.t(PAUSED) : percent, true);
     std::string note = paused ? v.t(PAUSED)
                      : p.doneAt == NEVER ? v.t(PREPARING) : format(v.t(DONE_AT), v.when(p.doneAt).c_str());
     v.heading(y + 40, c, ICON_PRINTER, v.t(PRINTER), note, paused);

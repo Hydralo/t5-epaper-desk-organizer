@@ -13,6 +13,7 @@ constexpr int GAP = 32, COLUMN = (W - 2 * M - 2 * GAP) / 3;     // of the main p
 constexpr int BLACK = 0, GRAY = 4, LIGHT = 11, WHITE = 15;
 
 struct Area { int x, y, w, h; };
+constexpr int TITLE_CLOCK = 6;              // the pitch of the clock on every page but the main one
 constexpr Area TOAST{28, 446, W - 56, 56};
 struct Span { int x0, x1; };
 
@@ -57,6 +58,8 @@ public:
     uint8_t *px;
     const Options &options;
     Minutes now;
+    // The clock of this page. A pitch asks title() for one, which then says where it is.
+    Clock face{0, 0, 0, false};
 
     void fill(int x0, int y0, int x1, int y1, int level);
     void frameRect(int x0, int y0, int x1, int y1, int width);
@@ -66,7 +69,8 @@ public:
     void number(int x, int y, const std::string &str, int pitch);
     void heading(int y, Span span, Icon icon, const std::string &name, const std::string &note = "", bool strong = false);
     void title(Icon icon, const std::string &name, const std::string &note = "", bool strong = false);
-    Clock clock(int pitch);
+    // `x` and `pitch` have to be even.
+    Clock clock(int pitch, int x, int y);
     // The black bar at the bottom, on the place TOAST in the frame.
     void drawToast(const Told &told, const std::string &time = "");
 

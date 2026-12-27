@@ -20,7 +20,10 @@ struct Feed {
 struct Schedule {
     Minutes fetchAt = 0;                    // when to ask for new data
     Page page = PAGE_MAIN;
-    Minutes pageUntil = 0;                  // then back to the main page
+    Minutes pageUntil = 0;                  // then back to the main page, NEVER: it stays
+    Minutes quietUntil = 0;                 // somebody is reading this page
+    Page back = PAGE_MAIN;                  // where the bar at the bottom was pressed, if the notices are open
+    Minutes backUntil = 0;                  // pageUntil of that page
 
     // What is on the screen now.
     Minutes drawnAt = NEVER;                // whole screen
@@ -28,13 +31,16 @@ struct Schedule {
     Clock clock{0, 0, 0, false};
     Page drawnPage = PAGE_MAIN;
 
-    static constexpr int PAGE_MINUTES = 3;  // any other page than the main one
+    static constexpr int READING = 3;       // minutes for one page
 
     enum Draw { NOTHING, CLOCK, ALL };
 
     bool fetchDue(Minutes now);
     void fetched(const State &s, Minutes now, Minutes next);    // `next`: when the first source wants to be asked again
     void turnPage(const Screen &screen, Minutes now, int step = 1);     // -1: back
+    void open(Page page, const Options &options, Minutes now);          // because of a press
+    void openNotices(const Options &options, Minutes now);              // from the bar at the bottom
+    void leave(const Screen &screen, Minutes now);                      // if the time is up or there is nothing to show any more
     Draw toDraw(const State &s, Minutes now) const;
     void drawn(Minutes now, const Clock &shown);
     Minutes wakeAt(Minutes now) const;

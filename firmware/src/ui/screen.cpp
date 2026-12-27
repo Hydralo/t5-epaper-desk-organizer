@@ -91,6 +91,7 @@ const Layout LAYOUT[LAYOUTS] = {
 struct Screen::Item : Told {
     Notice what;
     bool read;
+    Page page = PAGE_NOTICES;                       // of the widget it is from, if there is one
 };
 
 static constexpr int ITEMS = 4;                     // on one page
@@ -179,15 +180,30 @@ std::vector<Screen::Item> Screen::items() const {
             item.at = notices.at[i - Notices::FIRST];
             value = notices.value[i - Notices::FIRST];
         }
-        bool told = false;
-        for (const Widget *w : WIDGETS) told = told || (w->tell && w->tell(*this, item.what, value, item));
-        if (!told) tell(item.what, value, item);
+        for (int w = 0; w < WIDGET_COUNT && item.page == PAGE_NOTICES; w++) {
+            if (WIDGETS[w]->tell && WIDGETS[w]->tell(*this, item.what, value, item)) item.page = static_cast<Page>(w + 1);
+        }
+        if (item.page == PAGE_NOTICES) tell(item.what, value, item);
         out.push_back(item);
     }
     return out;
 }
 
-bool Screen::hasUnread() const { return (problems() | notices.there) & ~notices.read; }
+// No page tells again below what it is about. The list of notices is about all of them.
+std::vector<Screen::Item> Screen::unread(Page page) const {
+    std::vector<Item> out;
+    if (page == PAGE_NOTICES) return out;
+    for (const Item &item : items()) if (!item.read && item.page != page) out.push_back(item);
+    return out;
+}
+
+bool Screen::hasUnread(Page page) const { return !unread(page).empty(); }
+
+NoticeSet Screen::toldBy(Page page) const {
+    NoticeSet out = 0;
+    for (const Item &item : items()) if (item.page == page && page != PAGE_NOTICES) out |= bitOf(item.what);
+    return out;
+}
 
 int Screen::parts() const { return (items().size() + ITEMS - 1) / ITEMS; }
 
@@ -198,20 +214,13 @@ NoticeSet Screen::onPart() const {
     return out;
 }
 
-// The most urgent one that has not been read, and how many more there are.
-// False if there is nothing to tell.
-bool Screen::unreadBar() {
-    const std::vector<Item> all = items();
-    const Item *first = nullptr;
-    int more = 0;
-    for (const Item &item : all) {
-        if (item.read) continue;
-        if (first) more++;
-        else first = &item;
-    }
-    if (!first) return false;
-    drawToast(*first, more ? format(t(MORE), more) : first->at == NEVER ? "" : when(first->at));
-    return true;
+// The most urgent one that has not been read, and how many more there are. Lies
+// on top of whatever page there is, which does not have to know about it.
+void Screen::unreadBar(Page page) {
+    const std::vector<Item> all = unread(page);
+    if (all.empty()) return;
+    fill(0, TOAST.y - 8, W, TOAST.y, WHITE);
+    drawToast(all[0], all.size() > 1 ? format(t(MORE), static_cast<int>(all.size() - 1)) : all[0].at == NEVER ? "" : when(all[0].at));
 }
 
 // What has been read already is less bold.
@@ -296,10 +305,12 @@ std::vector<Page> Screen::order() const {
 Clock Screen::draw(Page page) {
     memset(px, 0xFF, FRAME_BYTES);
     foot(page);
-    if (page == PAGE_MAIN) return mainPage();
-    if (page == PAGE_NOTICES) noticesPage();
+    face.pitch = TITLE_CLOCK;
+    if (page == PAGE_MAIN) face = mainPage();
+    else if (page == PAGE_NOTICES) noticesPage();
     else WIDGETS[page - 1]->page(*this);
-    return {0, 0, 0, false};
+    unreadBar(page);
+    return face;
 }
 
 // Each column begins with a third of the page, or two for a place that is wide.
@@ -395,16 +406,15 @@ std::vector<Screen::Column> Screen::columns() const {
 
 // The clock is always there, the rest comes and goes.
 Clock Screen::mainPage() {
-    const bool told = unreadBar();
     const std::vector<Column> list = columns();
     if (list.empty()) {
-        Clock face = clock(36);
+        Clock face = clock(36, M, M);
         text(M, 346, weekday(now) + ", " + date(now), bold44);
         if (options.hours12) text(W - M, 346, half(now), bold44, BLACK, true);
         return face;
     }
 
-    Clock face = clock(26);
+    Clock face = clock(26, M, M);
     const Span side{M + 25 * 26 + 28, W - M};
     int room = side.x1 - side.x0;
     if (options.hours12) room -= text(side.x1, 56, half(now), medium26, BLACK, true) + 10;
@@ -414,7 +424,7 @@ Clock Screen::mainPage() {
     text(side.x0, 96, date(now), medium32, BLACK, false, side.x1 - side.x0);
     for (const Widget *w : WIDGETS) if (w->corner && w->hasBlock(*this)) w->corner(*this, side.x0, 136);
 
-    const int top = 236, bottom = told ? TOAST.y - 12 : 492;
+    const int top = 236, bottom = 492;
     fill(M, top - 1, W - M + 1, top + 1, BLACK);
     for (const Column &c : list) {
         const int x = M + (W - 2 * M + GAP) * c.at / 6;

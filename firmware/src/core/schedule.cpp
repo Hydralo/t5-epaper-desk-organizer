@@ -26,8 +26,7 @@ bool Feed::due(Minutes now, int interval, int every) const {
 }
 
 bool Schedule::fetchDue(Minutes now) {
-    if (page != PAGE_MAIN && now >= pageUntil) page = PAGE_MAIN;
-    if (page != PAGE_MAIN) return false;            // do not disturb who is reading
+    if (page != PAGE_MAIN && now < quietUntil) return false;
     return now >= fetchAt || fetchAt > now + 2 * DAY;   // the latter if the clock was wrong
 }
 
@@ -48,13 +47,37 @@ void Schedule::turnPage(const Screen &screen, Minutes now, int step) {
         fetchAt = now;
         drawnAt = NEVER;                            // the blink shows that the press was noticed
     }
+    open(next, screen.options, now);
+}
+
+void Schedule::open(Page next, const Options &options, Minutes now) {
     page = next;
-    pageUntil = now + PAGE_MINUTES;
+    back = PAGE_MAIN;
+    quietUntil = now + READING;
+    pageUntil = page == PAGE_NOTICES ? quietUntil : options.homeMinutes ? now + options.homeMinutes : NEVER;
+}
+
+void Schedule::openNotices(const Options &options, Minutes now) {
+    const Page from = page;
+    const Minutes until = pageUntil;
+    open(PAGE_NOTICES, options, now);
+    back = from;
+    backUntil = until;
+}
+
+void Schedule::leave(const Screen &screen, Minutes now) {
+    auto over = [&] { return page != PAGE_MAIN && ((pageUntil != NEVER && now >= pageUntil) || !screen.has(page)); };
+    if (!over()) return;
+    if (page == PAGE_NOTICES) {
+        page = back;
+        pageUntil = backUntil;
+        back = PAGE_MAIN;
+    }
+    if (over()) page = PAGE_MAIN;
 }
 
 Schedule::Draw Schedule::toDraw(const State &s, Minutes now) const {
     if (drawnAt == NEVER || page != drawnPage || drawnAt > now) return ALL;
-    if (page != PAGE_MAIN) return NOTHING;
     // Even without new data: events end, and a full redraw
     // cleans up what the partial ones leave behind. It blinks, so rarely at night.
     int every = s.options.isNight(now) ? 60 : s.options.refreshMinutes;
@@ -70,6 +93,4 @@ void Schedule::drawn(Minutes now, const Clock &shown) {
     drawnPage = page;
 }
 
-Minutes Schedule::wakeAt(Minutes now) const {
-    return page != PAGE_MAIN && pageUntil > now ? pageUntil : now + 1;
-}
+Minutes Schedule::wakeAt(Minutes now) const { return now + 1; }

@@ -92,7 +92,8 @@ static void block(View &v, int y, int bottom, Span c) {
 
 // Who wrote and about what. Only the mailboxes that the board reads itself.
 static void page(View &v) {
-    v.title(ICON_MAIL, v.t(MAIL), format(v.t(UNREAD), total(v)));
+    const bool fails = !v.mailProblem.empty();
+    v.title(ICON_MAIL, v.t(MAIL), fails ? v.t(NO_MAIL) : format(v.t(UNREAD), total(v)), fails);
     letters(v, 148, 490, {M, W - M}, 76);
 }
 

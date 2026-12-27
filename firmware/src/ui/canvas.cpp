@@ -144,7 +144,13 @@ void Canvas::heading(int y, Span c, Icon what, const std::string &name, const st
 
 // The same for a whole page.
 void Canvas::title(Icon what, const std::string &name, const std::string &note, bool strong) {
-    int w = text(W - M, 70, note, strong ? bold26 : medium26, strong ? BLACK : GRAY, true);
+    int w = 0;
+    if (face.pitch) {
+        w = 25 * face.pitch;
+        face = clock(face.pitch, W - M - w, 32);
+        w += 28;
+    }
+    w += text(W - M - w, 70, note, strong ? bold26 : medium26, strong ? BLACK : GRAY, true);
     icon(M, 30, what, 4);
     text(M + 66, 70, name, bold44, BLACK, false, W - 2 * M - 66 - w - 24);
     fill(M, 99, W - M + 1, 101, BLACK);
@@ -228,15 +234,15 @@ static bool dot(Minutes at, bool hours12, int column, int row) {
     return DIGITS[digit][row] >> (4 - x) & 1;
 }
 
-Clock Canvas::clock(int pitch) {
+Clock Canvas::clock(int pitch, int left, int top) {
     int size = cellSize(pitch);
     for (int c = 0; c < 25; c++) {
         for (int r = 0; r < 7; r++) {
-            int x = M + c * pitch, y = M + r * pitch;
+            int x = left + c * pitch, y = top + r * pitch;
             if (dot(now, options.hours12, c, r)) fill(x, y, x + size, y + size, BLACK);
         }
     }
-    return {M, M, pitch, options.hours12};
+    return {left, top, pitch, options.hours12};
 }
 
 bool Canvas::clockDots(uint8_t *image, const Clock &clock, Minutes shown, Minutes other) {

@@ -90,6 +90,7 @@ legend{font-weight:700;padding:0}
 <fieldset><legend>Pages</legend>
 <small>The button turns them in this order, after the main page. One with nothing to show is skipped.</small>
 <ol id=order></ol><span id=moved role=status></span></fieldset>
+<label>Return to the main page after<select name=home_after>{{home_after}}</select></label>
 </section>
 <section id=look data-title="Appearance" hidden><a class=back href="#">Settings</a><h1 tabindex=-1>Appearance</h1>
 <label>Language<select name=lang><option value=en>English<option value=ru{{russian}}>Русский</select></label>

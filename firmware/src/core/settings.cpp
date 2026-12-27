@@ -85,6 +85,7 @@ Settings loadSettings() {
         o.pages = p.getString("pages").c_str();
         s.computer = p.getString("computer");
         o.refreshMinutes = p.getInt("refresh", o.refreshMinutes);
+        o.homeMinutes = p.getInt("home_after", o.homeMinutes);
         o.nightStart = p.getInt("night_from", o.nightStart);
         o.nightEnd = p.getInt("night_to", o.nightEnd);
         o.night = p.getBool("night", o.nightStart != o.nightEnd);
@@ -159,6 +160,7 @@ String saveSettings(const Settings &s) {
     p.putString("pages", o.pages.c_str());
     p.putString("computer", s.computer);
     p.putInt("refresh", o.refreshMinutes);
+    p.putInt("home_after", o.homeMinutes);
     p.putInt("night_from", o.nightStart);
     p.putInt("night_to", o.nightEnd);
     p.end();

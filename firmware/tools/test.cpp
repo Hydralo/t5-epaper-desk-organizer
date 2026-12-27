@@ -86,12 +86,12 @@ static void testSpools() {
 
 // Moving the dots must give the same digits as drawing the page again.
 static void testClock() {
-    for (bool hours12 : {false, true}) {
+    for (bool hours12 : {false, true}) for (Page page : {PAGE_MAIN, PAGE_NOTICES}) {
         State s;
         s.options.hours12 = hours12;
         for (Minutes t = at("2026-12-22T00:00"); t < at("2026-12-23T00:00"); t++) {
-            Clock c = Screen(frame, s, t).draw(PAGE_MAIN);
-            Screen(other, s, t + 1).draw(PAGE_MAIN);
+            Clock c = Screen(frame, s, t).draw(page);
+            Screen(other, s, t + 1).draw(page);
             std::vector<uint8_t> off(c.width() / 2 * c.height()), on(off.size());
             Screen::clockDots(off.data(), c, t, t + 1);
             Screen::clockDots(on.data(), c, t + 1, t);
@@ -133,9 +133,54 @@ static Count run(Schedule &p, const State &s, Minutes from, Minutes to, bool onl
             default: break;
         }
         CHECK(p.wakeAt(now) > now);
-        CHECK(p.clockAt == now || p.page != PAGE_MAIN);     // the time is never old
+        CHECK(p.clockAt == now);         // the time is never old
     }
     return n;
+}
+
+// When a page gives way to another one without a press.
+static void testReturn(State s, Minutes now) {
+    Screen screen(frame, s, now);
+    Schedule p;
+    p.fetchAt = now;
+    for (int minutes : {3, 15, 60}) {
+        s.options.homeMinutes = minutes;
+        p.open(PAGE_PRINTER, s.options, now);
+        CHECK(!p.fetchDue(now + 2) && p.fetchDue(now + 3));         // new data, as on the main page
+        p.leave(screen, now + minutes - 1);
+        CHECK(p.page == PAGE_PRINTER);
+        p.leave(screen, now + minutes);
+        CHECK(p.page == PAGE_MAIN);
+    }
+    s.options.homeMinutes = 0;
+    p.open(PAGE_PRINTER, s.options, now);
+    p.leave(screen, now + 30 * DAY);
+    CHECK(p.page == PAGE_PRINTER);
+
+    // The notices go back to where they were opened from.
+    screen.problem = "no Wi-Fi";
+    p.openNotices(s.options, now + 1);
+    p.leave(screen, now + 3);
+    CHECK(p.page == PAGE_NOTICES && p.back == PAGE_PRINTER);
+    p.leave(screen, now + 4);
+    CHECK(p.page == PAGE_PRINTER && p.back == PAGE_MAIN);
+    p.openNotices(s.options, now + 4);
+    screen.problem = "";                            // nothing left to tell
+    p.leave(screen, now + 4);
+    CHECK(p.page == PAGE_PRINTER);
+    s.options.homeMinutes = 3;                      // and further, if the time of that page is up too
+    p.open(PAGE_PRINTER, s.options, now);
+    p.openNotices(s.options, now + 2);
+    p.leave(screen, now + 5);
+    CHECK(p.page == PAGE_MAIN);
+
+    // Nothing left to show.
+    s.options.homeMinutes = 0;
+    p.open(PAGE_PRINTER, s.options, now);
+    s.printer = Printer();
+    CHECK(!screen.has(PAGE_PRINTER));
+    p.leave(screen, now);
+    CHECK(p.page == PAGE_MAIN);
 }
 
 static void testSchedule() {
@@ -181,10 +226,14 @@ static void testSchedule() {
     p.turnPage(screen, now, -1);
     CHECK(p.page == PAGE_PRINTER);
     p.drawn(now, screen.draw(p.page));
-    CHECK(p.toDraw(today, now + 1) == Schedule::NOTHING);
-    now = p.wakeAt(now);
-    p.fetchDue(now);
+    CHECK(p.toDraw(today, now) == Schedule::NOTHING && p.toDraw(today, now + 1) == Schedule::CLOCK);
+    CHECK(p.wakeAt(now) == now + 1);
+    p.leave(screen, now + 2);
+    CHECK(p.page == PAGE_PRINTER);
+    now += 3;
+    p.leave(screen, now);
     CHECK(p.page == PAGE_MAIN && p.toDraw(today, now) == Schedule::ALL);
+    testReturn(today, now);
 
     // The same in the order of the owner.
     today.options.pages = "printer calendar";
@@ -201,6 +250,34 @@ static void testSchedule() {
     CHECK(q.page == PAGE_MAIN && q.fetchDue(now) && q.toDraw(empty, now) == Schedule::ALL);
 }
 
+// The bar lies on top of any page, and changes nothing above it. None tells about its own page.
+static void testBar() {
+    const Minutes now = at("2026-12-22T14:20");
+    State s;
+    parseState(DATA, s);
+    s.waiting = s.calendarError = s.printerError = s.mailError = s.claudeError = false;
+    const size_t above = W / 2 * (TOAST.y - 8);
+    for (Page page : {PAGE_MAIN, PAGE_CALENDAR, PAGE_PRINTER}) {
+        Screen plain(other, s, now), told(frame, s, now);
+        told.notices.add(Notice::NEW_VERSION, now, 300);
+        CHECK(told.hasUnread(page) && !told.toldBy(page));
+        const Clock c = plain.draw(page);
+        told.draw(page);
+        CHECK(c.pitch && c.x % 2 == 0 && c.pitch % 2 == 0);
+        // The bell next to the dots of the pages is the only other thing that may differ.
+        if (page != PAGE_MAIN) CHECK(!memcmp(frame, other, above));
+        CHECK(memcmp(frame + above, other + above, sizeof(frame) - above));
+    }
+    Screen own(frame, s, now);
+    own.notices.add(Notice::PRINT_DONE, now);
+    own.mailProblem = "x";
+    CHECK(own.hasUnread(PAGE_PRINTER) && own.hasUnread(PAGE_MAIL) && own.hasUnread(PAGE_MAIN) && !own.hasUnread(PAGE_NOTICES));
+    CHECK(own.toldBy(PAGE_PRINTER) == bitOf(Notice::PRINT_DONE) && own.toldBy(PAGE_MAIL) == bitOf(Notice::MAIL_FAILS));
+    CHECK(!own.toldBy(PAGE_MAIN) && !own.toldBy(PAGE_NOTICES));
+    own.notices.read |= own.toldBy(PAGE_MAIL);
+    CHECK(!own.hasUnread(PAGE_PRINTER) && own.hasUnread(PAGE_MAIN));
+}
+
 static void testNotices() {
     const Minutes now = at("2026-12-22T14:20");
     State s;
@@ -208,24 +285,24 @@ static void testNotices() {
     const State quiet = s;
     s.waiting = s.calendarError = s.printerError = s.mailError = s.claudeError = false;
     Screen screen(frame, s, now);
-    CHECK(!screen.hasUnread() && !screen.has(PAGE_NOTICES) && screen.parts() == 0);
+    CHECK(!screen.hasUnread(PAGE_MAIN) && !screen.has(PAGE_NOTICES) && screen.parts() == 0);
 
     // An event is over once it was read and the list closed, a problem lasts.
     Notices &n = screen.notices;
     n.add(Notice::UPDATED, now, 300);
     screen.problem = "no Wi-Fi";
-    CHECK(screen.hasUnread() && screen.has(PAGE_NOTICES) && screen.parts() == 1);
+    CHECK(screen.hasUnread(PAGE_MAIN) && screen.has(PAGE_NOTICES) && screen.parts() == 1);
     CHECK(screen.onPart() == (bitOf(Notice::UPDATED) | bitOf(Notice::OLD_DATA)));
     n.read |= screen.onPart();
-    CHECK(!screen.hasUnread() && screen.has(PAGE_NOTICES));
+    CHECK(!screen.hasUnread(PAGE_MAIN) && screen.has(PAGE_NOTICES));
     n.dropRead();
     n.problemsNow(screen.problems());
-    CHECK(!n.has(Notice::UPDATED) && !screen.hasUnread() && screen.has(PAGE_NOTICES));
+    CHECK(!n.has(Notice::UPDATED) && !screen.hasUnread(PAGE_MAIN) && screen.has(PAGE_NOTICES));
     screen.problem = "";                            // it goes and comes back
     n.problemsNow(screen.problems());
     CHECK(!screen.has(PAGE_NOTICES));
     screen.problem = "no Wi-Fi";
-    CHECK(screen.hasUnread());
+    CHECK(screen.hasUnread(PAGE_MAIN));
 
     // What was read once is told again if it happens again.
     n.add(Notice::NEW_VERSION, now, 300);
@@ -276,7 +353,7 @@ static void testNotices() {
             full.notices.read |= full.onPart();
             full.draw(PAGE_NOTICES);
         }
-        CHECK(seen == (1 << (int)Notice::COUNT) - 1 && !full.hasUnread());
+        CHECK(seen == (1 << (int)Notice::COUNT) - 1 && !full.hasUnread(PAGE_MAIN));
         full.notices.read = 0;
         full.draw(PAGE_MAIN);
         full.draw(PAGE_CLAUDE);
@@ -592,7 +669,7 @@ static void testLayout() {
         for (const Widget *w : WIDGETS) {
             CHECK(w->hasBlock(view));
             for (const Span &span : spans) {
-                for (int height : {70, HALF, 198, 256}) {
+                for (int height : {HALF, 198, 256}) {
                     if (height <= HALF && span.x1 - span.x0 > 436) continue;
                     if (span.x1 - span.x0 > 436 && !w->spreads) continue;
                     memset(frame, 0xFF, sizeof(frame));
@@ -915,6 +992,7 @@ int main() {
     testMenu();
     testVersions();
     testLayout();
+    testBar();
     testNotices();
     testOccasions();
     testLimits();

@@ -21,6 +21,7 @@ static constexpr char NETWORK[] = "Desk-Organizer";
 static constexpr uint32_t TIMEOUT_MS = 15 * 60 * 1000;        // enough to make an app password meanwhile
 static constexpr size_t JOURNAL_LINES = 100;
 static constexpr int REFRESH_CHOICES[] = {5, 10, 15, 30, 60};        // minutes
+static constexpr int HOME_CHOICES[] = {3, 15, 60, 0};                // 0: never
 static constexpr int MAIL_CHOICES[] = {10, 15, 30, 60, 120};
 
 static String escape(String s) {
@@ -33,7 +34,7 @@ static String escape(String s) {
 template <size_t N>
 static String minuteOptions(const int (&choices)[N], int chosen) {
     String options;
-    for (int minutes : choices) options += "<option value=" + String(minutes) + (minutes == chosen ? " selected>" : ">") + minutes + " minutes";
+    for (int minutes : choices) options += "<option value=" + String(minutes) + (minutes == chosen ? " selected>" : ">") + (minutes ? String(minutes) + " minutes" : String("Never"));
     return options;
 }
 
@@ -141,6 +142,7 @@ static String value(const String &name, const Settings &s, const String &network
     if (name == "refresh") {
         return minuteOptions(REFRESH_CHOICES, o.refreshMinutes);
     }
+    if (name == "home_after") return minuteOptions(HOME_CHOICES, o.homeMinutes);
     if (name == "mail_every") return minuteOptions(MAIL_CHOICES, s.mailMinutes);
     if (name == "mail_titles") return checked(s.mailTitles);
     if (name == "mail_quiet") return checked(s.mailQuiet);
@@ -258,6 +260,9 @@ static String readForm(WebServer &web, const Settings &current, const Settings &
     o.claude = web.arg("claude") == "computer";
     for (int minutes : REFRESH_CHOICES) {
         if (web.arg("refresh").toInt() == minutes) o.refreshMinutes = minutes;
+    }
+    for (int minutes : HOME_CHOICES) {
+        if (web.arg("home_after") == String(minutes)) o.homeMinutes = minutes;
     }
     int from = parseClock(web.arg("from").c_str()), to = parseClock(web.arg("to").c_str());
     if (from >= 0 && to >= 0 && from != to) {

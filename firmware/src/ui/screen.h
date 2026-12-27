@@ -37,7 +37,8 @@ public:
     int part = 0;                           // which part of a long list of notices
 
     NoticeSet problems() const;             // that there are now
-    bool hasUnread() const;                 // then the main page has a bar at the bottom
+    bool hasUnread(Page page) const;        // then this page has a bar at the bottom
+    NoticeSet toldBy(Page page) const;      // the notices of its widget: the page itself says so
     int parts() const;                      // of the list of notices, 0: there are none
     NoticeSet onPart() const;               // which ones `part` shows
     bool has(Page page) const;
@@ -81,8 +82,9 @@ public:
 private:
     struct Item;
     std::vector<Item> items() const;        // the notices, the most urgent first
+    std::vector<Item> unread(Page page) const;
     void tell(Notice what, int value, Told &out) const;
-    bool unreadBar();
+    void unreadBar(Page page);
     void foot(Page current);
     std::vector<Column> chosenColumns(const Layout &layout, const std::string &names) const;
     std::vector<Column> freeColumns() const;

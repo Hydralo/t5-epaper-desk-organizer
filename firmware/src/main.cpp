@@ -282,7 +282,7 @@ static bool heardFrom(const char *answer) {
     state.sessions = sessions;
     if (!settings.options.claudeNews) return true;
     notices.watch(before, sessions, now);
-    const bool visible = schedule.page == PAGE_MAIN || schedule.page == PAGE_CLAUDE;    // somebody may be reading another one
+    const bool visible = schedule.page != PAGE_NOTICES;     // the bar is on every other page
     if (visible && !(sessions.looksLike(before) && sessions.wait(now) == before.wait(now))) schedule.drawnAt = NEVER;
     // On the main page the list can wait for the next data: the whole screen blinks each time.
     if (schedule.page == PAGE_CLAUDE && !sessions.sameList(before)) schedule.drawnAt = NEVER;
@@ -677,9 +677,16 @@ static void forgetRead() {
 }
 
 // Brings data and screen up to date. Needs the clock to be set.
+static void leavePage() {
+    // Called many times a second on a cable, but nothing is over before something is to be drawn.
+    if (schedule.page != PAGE_MAIN && schedule.toDraw(state, localNow()) != Schedule::NOTHING) schedule.leave(screen(localNow()), localNow());
+}
+
 static void update() {
+    leavePage();
     if (schedule.fetchDue(localNow())) fetch();
     Minutes now = localNow();
+    leavePage();                                    // it may have been about something that is over
     switch (schedule.toDraw(state, now)) {
         case Schedule::ALL: {
             if (schedule.page != PAGE_NOTICES) forgetRead();
@@ -816,7 +823,8 @@ static void runMenu() {
         start = millis();
     }
     free(before);
-    schedule.page = PAGE_MAIN;
+    schedule.open(schedule.page == PAGE_NOTICES ? schedule.back : schedule.page, settings.options, localNow());
+    if (updateAsked) schedule.quietUntil = 0;       // new data was asked for
     schedule.drawnAt = NEVER;
     update();
 }
@@ -836,20 +844,26 @@ static void turnPage(int step) {
     update();
 }
 
-static void showPage(Page page, int part) {
-    schedule.page = page;
-    schedule.pageUntil = localNow() + Schedule::PAGE_MINUTES;
+// The same page again, or the one that was just opened.
+static void drawAgain(int part = 0) {
     schedule.drawnAt = NEVER;
     noticePart = part;
     update();
 }
 
+// Whoever presses a button has seen what the page on the screen says. Without a
+// press nobody knows, so it is told again on the next page.
+static void seen() {
+    if (Board::clock() && schedule.page == schedule.drawnPage) notices.read |= screen(localNow()).toldBy(schedule.page);
+}
+
 // `held` only matters for the button of the board. While there is a bar at the
-// bottom of the main page, a press opens the notices. From there it goes on to
-// the rest of them and then back. Before the clock is set there are no pages, only setup.
+// bottom, a press opens the notices. From there it goes on to the rest of them
+// and then back. Before the clock is set there are no pages, only setup.
 static void act(Button button, bool held) {
     noteButton(button);
     if (button != BOARD_BUTTON) Board::forgetPress();
+    seen();
     const bool arrow = button == PREVIOUS_BUTTON || button == NEXT_BUTTON;
     const int step = button == PREVIOUS_BUTTON ? -1 : 1;
     if (held || (!Board::clock() && button == SELECT_BUTTON)) {
@@ -858,16 +872,24 @@ static void act(Button button, bool held) {
         return;
     } else if (schedule.drawnPage == PAGE_NOTICES && schedule.page == PAGE_NOTICES) {
         const int part = noticePart + step;
-        if (part >= 0 && part < screen(localNow()).parts()) showPage(PAGE_NOTICES, part);
-        else if (step > 0) showPage(PAGE_MAIN, 0);
-        else turnPage(step);
-    } else if (!arrow && schedule.drawnPage == PAGE_MAIN && screen(localNow()).hasUnread()) {
-        showPage(PAGE_NOTICES, 0);
+        if (part >= 0 && part < screen(localNow()).parts()) {
+            schedule.quietUntil = schedule.pageUntil = localNow() + Schedule::READING;
+            drawAgain(part);
+        } else if (step > 0) {
+            schedule.open(schedule.back, settings.options, localNow());
+            drawAgain();
+        } else {
+            turnPage(step);
+        }
+    } else if (!arrow && schedule.page == schedule.drawnPage && screen(localNow()).hasUnread(schedule.page)) {
+        schedule.openNotices(settings.options, localNow());
+        drawAgain();
     } else if (button == SELECT_BUTTON) {
         openMenu();
     } else {
         turnPage(step);
     }
+    seen();
 }
 
 // Stays awake for `ms` or 10 s after the last press.

@@ -13,7 +13,7 @@ It is the third one on the board, next to RST and BOOT.
 | **Short press** | next page, or the notifications while there is a black bar | next line |
 | **Hold** | 3 seconds: open the menu | 1 second: choose the line |
 
-A short press turns the page: main, calendar, printer, mail, weather, Claude. Pages with nothing to show are skipped. The order is up to you: choose **Settings**, then **Layout**, and move them under **Pages**. The main page is always the first one and returns after 3 minutes. If there is only one page, a press fetches fresh data.
+A short press turns the page: main, calendar, printer, mail, weather, Claude. Pages with nothing to show are skipped. The order is up to you: choose **Settings**, then **Layout**, and move them under **Pages**. The main page is always the first one. It returns after 3 minutes; under **Return to the main page after** you can make that 15 or 60 minutes, or never. Every page has the time on top and gets fresh data. If there is only one page, a press fetches fresh data.
 
 The menu installs a new version, fetches fresh data, switches the colors, the language and the pause at night, turns the picture upside down, and opens the settings.
 
@@ -21,7 +21,7 @@ The menu installs a new version, fetches fresh data, switches the colors, the la
 
 What needs typing is on a page for a phone or a computer: Wi-Fi, the city, mailboxes, Claude, Home Assistant. Choose **Settings** in the menu and scan the QR code. The list has four groups and shows what everything is set to; tap a line to change it, then press **Save and restart**.
 
-- **Screen**: the layout of the main page, the order of the pages, the language, the clock and the colors.
+- **Screen**: the layout of the main page, the order of the pages, when the main page returns, the language, the clock and the colors.
 - **Widgets**: the calendar, the printer, mail, the weather and Claude. Each has its own switch and settings. One that is off appears nowhere, and the board does not ask for its data.
 - **Connections**: Wi-Fi and Home Assistant.
 - **Device**: the time zone, how often to get new data, and **About** with updates from a file and the journal.
@@ -42,11 +42,11 @@ A widget says more in a larger place: the printer adds the layer, the temperatur
 
 ## Notifications
 
-A black bar at the bottom of the main page tells the most urgent thing and how many more there are: the battery is low, a source does not answer, the passwords could not be encrypted, the script for Claude is too old, a print has finished, a new version is out. A press opens the list, four on a page, and the next press goes on or back to the main page. The bell to the left of the page dots is there as long as the list has something in it.
+A black bar at the bottom tells the most urgent thing and how many more there are: the battery is low, a source does not answer, the passwords could not be encrypted, the script for Claude is too old, a print has finished, a new version is out. It lies on top of any page, except for the one it is about: that page says it itself. A press opens the list, four on a page, and the next press goes on or back to where you were. The bell to the left of the page dots is there as long as the list has something in it.
 
 <img src="screens/page_notices.png" alt="The list of notifications: a low battery, a finished print and a new version" width="480">
 
-Only what was on the screen counts as read. An event is then gone. A problem leaves the bar but stays in the list until it is solved, and is told again if it comes back. New mail is not in this list, it has a page of its own.
+Only what was in the list counts as read, or what was on the screen when you pressed the button on the page it is about. An event is then gone. A problem leaves the bar but stays in the list until it is solved, and is told again if it comes back. New mail is not in this list, it has a page of its own.
 
 ## Updates
 

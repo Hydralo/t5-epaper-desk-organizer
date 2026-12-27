@@ -77,10 +77,6 @@ static void small(View &v, int y, int bottom, Span c, const Events (&days)[2]) {
         const int from = x == c.x0 ? std::max(times + 12, 92) : times + 12;
         v.text(x + from, base, e.title, medium26, ink, false, c.x1 - x - from);
     };
-    if (bottom - y < ONE_LINE) {
-        v.icon(c.x0, y + 19, today ? ICON_TODAY : ICON_TOMORROW, 2);
-        return title(y + 40, *events[0], c.x0 + 34, BLACK);
-    }
     const size_t rows = 2;
     std::string note;
     if (events.size() > rows) note = format(v.t(MORE), static_cast<int>(events.size() - rows));

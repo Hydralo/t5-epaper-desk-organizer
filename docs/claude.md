@@ -44,7 +44,7 @@ The two find each other, and Terminal says `✓ Board paired`. From then on the 
 
 ## Notifications
 
-A black bar on the main page tells when
+A black bar at the bottom of any other page tells when
 
 - a session has been waiting for you for half a minute,
 - a session has finished after working for more than two minutes,

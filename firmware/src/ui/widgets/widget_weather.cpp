@@ -38,12 +38,6 @@ static void block(View &v, int y, int bottom, Span c) {
     const bool narrow = width <= COLUMN;
     // In a column three of them have to reach as far as five do in two.
     const int n = narrow ? 3 : width / 110, step = narrow ? 3 : 2, first = narrow ? 3 : 1;
-    if (bottom - y < ONE_LINE) {
-        const Minutes at = (v.now / 60 + first) * 60;
-        const Weather::Hour *h = w.hour(at);
-        if (h) v.heading(y + 40, c, iconOf(h->code, h->light), hourText(v, at), degrees(h->degrees), true);
-        return;
-    }
     auto centered = [&v](int middle, int base, const std::string &str, const Font &font, int level) {
         v.text(middle - textWidth(str, font) / 2, base, str, font, level);
     };
