@@ -7,7 +7,6 @@
 #include "core/version.h"
 #include "ui/widgets/widget.h"
 
-static constexpr int FOOT_Y = 519;                  // middle of the line with the pages and the power
 static constexpr size_t COLUMNS = 3;                // of the main page, at most
 
 static const Text BATTERY = {"Battery %d%%", "Батарея %d%%"};

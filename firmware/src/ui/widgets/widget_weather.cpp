@@ -6,7 +6,6 @@
 
 static const Text FEELS = {"feels like %s", "ощущается %s"};
 static const Text WIND = {"wind %d %s", "ветер %d %s"};
-static const Text CREDIT = {"Weather data by Open-Meteo.com", "Weather data by Open-Meteo.com"};
 static const Text NAME = {"Weather", "Погода"};
 
 // In the order of Sky.
@@ -86,8 +85,9 @@ static void page(View &v) {
     const Weather::Hour &h = *w.hour(v.now);
     const Weather::Day &d = *w.day(v.now);
     const char *sky = (v.options.russian ? SKY_RU : SKY_EN)[skyOf(h.code)];
-    // Open-Meteo asks for this line: https://open-meteo.com/en/licence
-    v.title(iconOf(h.code, h.light), sky, v.t(CREDIT));
+    v.title(iconOf(h.code, h.light), sky);
+    // Has to be where the data is, https://open-meteo.com/en/licence, but not in the way.
+    v.text(M, FOOT_Y + 8, "Open-Meteo.com", medium24, GRAY);
     v.number(M, 122, bigDegrees(h.degrees), 12);
 
     // The sun, from right to left.
