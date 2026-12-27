@@ -170,6 +170,12 @@ bool Sessions::looksLike(const Sessions &o) const {
         && !strcmp(project, o.project) && !strcmp(doneProject, o.doneProject);
 }
 
+bool Sessions::sameList(const Sessions &o) const {
+    return count == o.count && std::equal(list, list + count, o.list, [](const Session &a, const Session &b) {
+        return a.is == b.is && a.waitsFor == b.waitsFor && a.since == b.since && !strcmp(a.project, b.project);
+    });
+}
+
 // Cuts between two letters, not inside of one.
 template <size_t SIZE> static void copyName(char (&out)[SIZE], JsonVariantConst from) {
     const std::string name = str(from);
@@ -206,9 +212,9 @@ bool parseUsage(const char *json, int offset, Usage &out, Sessions &sessions, Mi
     for (JsonVariantConst one : claude["sessions"].as<JsonArrayConst>()) {
         const std::string is = str(one["is"]), what = str(one["for"]);
         if (seen.count == Sessions::MOST) break;
-        if (is != "waiting" && is != "busy" && is != "done") continue;
+        if (is != "waiting" && is != "busy" && is != "done" && is != "open") continue;
         Session &to = seen.list[seen.count++];
-        to.is = is == "waiting" ? Session::WAITS : is == "busy" ? Session::WORKS : Session::DONE;
+        to.is = is == "waiting" ? Session::WAITS : is == "busy" ? Session::WORKS : is == "open" ? Session::OPEN : Session::DONE;
         to.waitsFor = what == "permission" ? Session::PERMISSION : what == "answer" ? Session::ANSWER : Session::YOU;
         copyName(to.project, one["project"]);
         to.since = parseTime(one["since"]);

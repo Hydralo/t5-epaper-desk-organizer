@@ -406,12 +406,18 @@ static void testUsage() {
     const char *DATA3 = R"({"state":"x","attributes":{"script":3,"heard":"2026-12-22T14:18:00-05:00","session":{"percent":1},"week":{"percent":2},"data":{"script":3,"at":"2026-12-22T19:10:05Z",
         "session":{"percent":27,"resets_at":"2026-12-23T00:00:00Z"},"week":{"percent":54,"resets_at":null},"claude":{"waiting":1,"project":"aa","since":"2026-12-22T19:16:00Z","newest":"2026-12-22T19:16:00Z",
         "sessions":[{"is":"waiting","for":"permission","since":"2026-12-22T19:16:00Z","project":"aa"},{"is":"nonsense"},{"is":"busy","since":"2026-12-22T18:00:00Z"},{"is":"waiting","for":"x","project":7},
-                    {"is":"done","since":5},{"is":"done"},{"is":"done"}]}}}})";
-    CHECK(parseUsage(DATA3, -300, h.ownUsage, h.sessions, now) && !leftByOldScript(DATA3) && h.sessions.script == SCRIPT);
+                    {"is":"done","since":5},{"is":"open"},{"is":"done"}]}}}})";
+    CHECK(parseUsage(DATA3, -300, h.ownUsage, h.sessions, now) && !leftByOldScript(DATA3) && h.sessions.script == 3);
     CHECK(h.limits().session.percent == 27 && h.limits().session.resetsAt == at("2026-12-22T19:00") && h.sessions.at == at("2026-12-22T14:18"));
     const Session *list = h.sessions.list;
     CHECK(h.sessions.count == Sessions::MOST && list[0].is == Session::WAITS && list[0].waitsFor == Session::PERMISSION && list[0].since == at("2026-12-22T14:16") && std::string(list[0].project) == "aa");
-    CHECK(list[1].is == Session::WORKS && list[1].since == at("2026-12-22T13:00") && !list[1].project[0] && list[2].waitsFor == Session::YOU && list[3].since == NEVER);
+    CHECK(list[1].is == Session::WORKS && list[1].since == at("2026-12-22T13:00") && !list[1].project[0] && list[2].waitsFor == Session::YOU && list[3].since == NEVER && list[4].is == Session::OPEN);
+    Sessions other = h.sessions;
+    CHECK(other.sameList(h.sessions));
+    other.list[1].since++;
+    CHECK(!other.sameList(h.sessions) && other.looksLike(h.sessions));
+    other.count = 0;
+    CHECK(!other.sameList(h.sessions));
     CHECK(parseUsage(R"({"attributes":{"script":2,"at":"2026-12-22T14:10","session":{"percent":1},"week":{"percent":2},"claude":null}})", 0, h.ownUsage, h.sessions, now));
     CHECK(h.sessions.at == NEVER && !h.sessions.wait(now));                                     // nobody watches the sessions
     const char *OLD = R"({"state":"x","attributes":{"session":{"percent":1,"resets_at":null},"week":{"percent":2,"resets_at":null}}})";

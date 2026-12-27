@@ -26,7 +26,7 @@
 
 ## The script for Claude
 
-The script tells two percentages, a few times, and for up to five sessions whether they wait, work or have finished, with the name of their folder. Never what is said in a session, and it never sees the sign-in of Claude.
+The script tells two percentages, a few times, and for up to five sessions whether they wait, work, have finished or are only open, with the name of their folder. Never what is said in a session, and it never sees the sign-in of Claude.
 
 **With Home Assistant** the Mac only sends. It listens nowhere, so the board, Home Assistant and everything else in their network cannot start a connection to it.
 

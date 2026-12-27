@@ -284,6 +284,8 @@ static bool heardFrom(const char *answer) {
     notices.watch(before, sessions, now);
     const bool visible = schedule.page == PAGE_MAIN || schedule.page == PAGE_CLAUDE;    // somebody may be reading another one
     if (visible && !(sessions.looksLike(before) && sessions.wait(now) == before.wait(now))) schedule.drawnAt = NEVER;
+    // On the main page the list can wait for the next data: the whole screen blinks each time.
+    if (schedule.page == PAGE_CLAUDE && !sessions.sameList(before)) schedule.drawnAt = NEVER;
     return true;
 }
 

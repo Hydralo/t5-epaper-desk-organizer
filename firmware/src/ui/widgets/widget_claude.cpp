@@ -16,10 +16,10 @@ static const Text NAME = {"Claude", "Claude"};
 static const Text HOW_MANY = {"%d waiting", "ждут: %d"};
 static const Text FOR_YOU = {"Waits for you", "Ждёт вас"}, FOR_PERMISSION = {"Waits for permission", "Ждёт разрешения"}, FOR_ANSWER = {"Waits for your answer", "Ждёт ответа"};
 static const Text YOU = {"Waits", "Ждёт"}, PERMISSION = {"Permission", "Разрешение"}, ANSWER = {"Question", "Ответ"};    // the same in less room
-static const Text WORKS = {"Works", "Работает"}, FINISHED = {"Done", "Закончил"};
+static const Text WORKS = {"Works", "Работает"}, FINISHED = {"Done", "Закончил"}, OPENED = {"Open", "Открыта"};
 static const Text SINCE = {"since %s", "с %s"}, AT = {"at %s", "в %s"};
 static const Text ONE_SESSION = {"Session", "Сессия"};
-static const Text NO_SESSIONS = {"No active sessions", "Активных сессий нет"};
+static const Text NO_SESSIONS = {"No session is open", "Открытых сессий нет"};
 static const Text SILENT = {"No news from the computer", "Компьютер молчит"};
 
 // The computer that knows the limits may be asleep.
@@ -41,7 +41,7 @@ static Limit current(const View &v, const Limit &read) {
 enum More { ONLY_NAMES, A_WORD, A_SENTENCE };
 
 static const char *doing(const View &v, const Session &one, More more) {
-    if (one.is != Session::WAITS) return v.t(one.is == Session::WORKS ? WORKS : FINISHED);
+    if (one.is != Session::WAITS) return v.t(one.is == Session::WORKS ? WORKS : one.is == Session::DONE ? FINISHED : OPENED);
     switch (one.waitsFor) {
         case Session::PERMISSION: return v.t(more == A_WORD ? PERMISSION : FOR_PERMISSION);
         case Session::ANSWER: return v.t(more == A_WORD ? ANSWER : FOR_ANSWER);
@@ -54,7 +54,7 @@ static void list(View &v, int y, int bottom, Span c, int step, More more) {
     const int middle = c.x0 + (c.x1 - c.x0) * (more == A_SENTENCE ? 48 : 52) / 100;
     for (int i = 0; i < v.s.sessions.count && y <= bottom; i++, y += step) {
         const Session &one = v.s.sessions.list[i];
-        const bool waits = one.is == Session::WAITS, done = one.is == Session::DONE;
+        const bool waits = one.is == Session::WAITS, done = one.is == Session::DONE || one.is == Session::OPEN;
         const int top = y - size - (size == 16 ? 2 : 0);
         if (waits) v.fill(c.x0, top, c.x0 + size, top + size, BLACK);
         else if (!done) v.frameRect(c.x0, top, c.x0 + size, top + size, size / 7);

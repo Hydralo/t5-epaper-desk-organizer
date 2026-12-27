@@ -27,7 +27,7 @@ set -eu
 
 PORT=8765                               # the same as in firmware/src/main.cpp
 OLD_HOOK=desk_organizer_claude          # was the same for everybody before 0.12.0
-SCRIPT=3                                # the same as in firmware/src/data/state.h
+SCRIPT=4                                # the same as in firmware/src/data/state.h
 PACKAGE=2                               # raised when the file for Home Assistant changes
 SOURCE=https://raw.githubusercontent.com/Hydralo/t5-epaper-desk-organizer/development
 REFRESH=desk-organizer.claude-usage     # every 15 minutes
@@ -261,7 +261,8 @@ connect() {
 # What Claude Code says about its sessions, and what this script remembered of
 # them, become what it should remember now. It does not say since when a session
 # waits. `busy` that lasted turns into `done`, unless a question was refused: then
-# you are there. `done` is over when the session goes on or ends.
+# you are there. `done` is over when the session goes on or ends. `ended` is the
+# same for the list, however short it was.
 SESSIONS='
     (now | floor) as $now | (.[0].sessions? // {}) as $before
     | {sessions: (.[1] | map(select(.sessionId // .id)
@@ -273,12 +274,14 @@ SESSIONS='
             name: (.cwd // "" | if . == env.HOME then "" else split("/")[-1] // "" end),
             since: (if $was.is == $is then $was.since else $now end),
             began: (if $is == "idle" then null else $was.began // $now end),
-            done: (if $is != "idle" then null elif $was.is == "busy" and $now - $was.began >= 120 then $now else $was.done end)}}
+            done: (if $is != "idle" then null elif $was.is == "busy" and $now - $was.began >= 120 then $now else $was.done end),
+            ended: (if $is != "idle" then null elif $was.is and $was.is != "idle" then $now else $was.ended end)}}
         ) | from_entries)}'
 # What the board gets of it: who has been waiting for longer than half a minute,
 # the longest one by name, and who has finished last. Then the five most
-# important sessions: who waits, who works, who has finished. A question that is
-# younger than half a minute still counts as work.
+# important sessions: who waits, who works, who has finished, and who has not been
+# asked anything yet. A question that is younger than half a minute still counts
+# as work.
 NEWS='
     (now | floor) as $now
     | [.sessions[] | select(.is == "waiting" and $now - .since >= 30)] as $waiting
@@ -288,8 +291,9 @@ NEWS='
     + ($done | if . == [] then {} else max_by(.done) | {done: {project: .name, at: (.done | todate)}} end)
     + {sessions: (($waiting | sort_by(.since) | map({is: "waiting", for, since, name}))
         + ([.sessions[] | select(.is == "busy" or (.is == "waiting" and $now - .since < 30))] | sort_by(.began) | map({is: "busy", since: .began, name}))
-        + ($done | sort_by(-.done) | map({is: "done", since: .done, name}))
-        | .[0:5] | map({is, for, since: (.since | todate), project: .name[0:40]} | with_entries(select(.value != null))))}'
+        + ([.sessions[] | select(.ended)] | sort_by(-.ended) | map({is: "done", since: .ended, name}))
+        + [.sessions[] | select(.is == "idle" and (.ended | not)) | {is: "open", name}]
+        | .[0:5] | map({is, for, since: (.since | if . then todate else null end), project: .name[0:40]} | with_entries(select(.value != null))))}'
 
 look() {
     list=$(cd / && claude agents --json < /dev/null 2> /dev/null) || return 0

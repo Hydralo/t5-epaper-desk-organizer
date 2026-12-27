@@ -43,7 +43,7 @@ struct Usage {
 };
 // One session of Claude Code.
 struct Session {
-    enum Is : uint8_t { WAITS, WORKS, DONE } is = DONE;
+    enum Is : uint8_t { WAITS, WORKS, DONE, OPEN } is = DONE;     // OPEN: nothing was asked yet
     enum For : uint8_t { YOU, PERMISSION, ANSWER } waitsFor = YOU;
     char project[42] = "";          // empty: not told
     Minutes since = NEVER;
@@ -60,16 +60,17 @@ struct Sessions {
     Minutes at = NEVER;             // when the computer said so
     uint32_t news = 0;              // the number of this news, 0: the computer does not tell any
     int script = 0;                 // which claude_usage.sh says so, see SCRIPT
-    int count = 0;                  // of the list: first who waits, then who works, then who has finished
+    int count = 0;                  // of the list: first who waits, then who works, who has finished, who is only open
     Session list[MOST] = {};
 
     // If the computer has gone, the question may have been answered on it.
     bool fresh(Minutes now) const { return at != NEVER && now - at < 60; }
     bool wait(Minutes now) const { return waiting > 0 && fresh(now); }
-    bool looksLike(const Sessions &other) const;
+    bool looksLike(const Sessions &other) const;    // apart from the list
+    bool sameList(const Sessions &other) const;
 };
 // Raised when an older script should be replaced. The same as in claude_usage.sh.
-constexpr int SCRIPT = 3;
+constexpr int SCRIPT = 4;
 constexpr Usage NO_USAGE = {false, {0, NEVER}, {0, NEVER}, NEVER};
 
 struct Slot {
