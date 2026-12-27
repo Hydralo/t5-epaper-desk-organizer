@@ -52,7 +52,7 @@ A black bar on the main page tells when
 
 On a USB cable you see it within half a minute, on battery with the next update, every 10 minutes unless you chose otherwise. It is silent during the pause at night. You can switch the notifications off in the settings under **Claude**.
 
-Only sessions of Claude Code on this Mac are seen, not those in the cloud. While the Mac sleeps, the limits stay as they were and the sessions disappear after an hour.
+Only sessions of Claude Code on this Mac are seen, not those in the cloud. One that is open but has nothing to do is not listed: with only such ones the page says "No active sessions". While the Mac sleeps, the limits stay as they were and the sessions disappear after an hour.
 
 ## If it does not work
 

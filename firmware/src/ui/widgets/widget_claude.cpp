@@ -19,7 +19,7 @@ static const Text YOU = {"Waits", "Ждёт"}, PERMISSION = {"Permission", "Ра
 static const Text WORKS = {"Works", "Работает"}, FINISHED = {"Done", "Закончил"};
 static const Text SINCE = {"since %s", "с %s"}, AT = {"at %s", "в %s"};
 static const Text ONE_SESSION = {"Session", "Сессия"};
-static const Text NO_SESSIONS = {"No session is open", "Сессий нет"};
+static const Text NO_SESSIONS = {"No active sessions", "Активных сессий нет"};
 static const Text SILENT = {"No news from the computer", "Компьютер молчит"};
 
 // The computer that knows the limits may be asleep.
@@ -218,6 +218,8 @@ static void page(View &v) {
         Told told;
         tell(v, Notice::CLAUDE_WAITS, 0, told);
         v.drawToast(told, told.at == NEVER ? "" : v.when(told.at));
+    } else if (v.s.sessions.at != NEVER) {
+        v.text(M, 476, v.t(v.s.sessions.fresh(v.now) ? NO_SESSIONS : SILENT), medium26, GRAY);
     }
 }
 
