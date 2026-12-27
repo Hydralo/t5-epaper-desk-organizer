@@ -390,7 +390,7 @@ static void testUsage() {
     CHECK(!notices.has(Notice::CLAUDE_DONE));
     s.options.claudeNews = false;
     leaveOut(s);
-    CHECK(!s.sessions.waiting && s.ownUsage.known);
+    CHECK(!Screen(frame, s, now).problems() && s.sessions.waiting && s.ownUsage.known);     // the list stays
     s.options.claudeNews = true;
 
     // The same by way of Home Assistant, in local time. How old it is counts from when it was heard.
@@ -400,8 +400,18 @@ static void testUsage() {
     State h;
     CHECK(parseUsage(HOME, -300, h.ownUsage, h.sessions, now) && !leftByOldScript(HOME));
     CHECK(h.limits().session.percent == 27 && h.limits().session.resetsAt == at("2026-12-22T19:00") && h.limits().at == at("2026-12-22T14:10"));
-    CHECK(h.sessions.script == SCRIPT && h.sessions.since == at("2026-12-22T14:16") && h.sessions.doneAt == NEVER && std::string(h.sessions.project) == "a b");
+    CHECK(h.sessions.script == 2 && h.sessions.since == at("2026-12-22T14:16") && h.sessions.doneAt == NEVER && std::string(h.sessions.project) == "a b");
     CHECK(h.sessions.wait(at("2026-12-22T15:17")) && !h.sessions.wait(at("2026-12-22T15:18")));
+    // What the computer has sent, in UTC, and next to it what Home Assistant says in local time.
+    const char *DATA3 = R"({"state":"x","attributes":{"script":3,"heard":"2026-12-22T14:18:00-05:00","session":{"percent":1},"week":{"percent":2},"data":{"script":3,"at":"2026-12-22T19:10:05Z",
+        "session":{"percent":27,"resets_at":"2026-12-23T00:00:00Z"},"week":{"percent":54,"resets_at":null},"claude":{"waiting":1,"project":"aa","since":"2026-12-22T19:16:00Z","newest":"2026-12-22T19:16:00Z",
+        "sessions":[{"is":"waiting","for":"permission","since":"2026-12-22T19:16:00Z","project":"aa"},{"is":"nonsense"},{"is":"busy","since":"2026-12-22T18:00:00Z"},{"is":"waiting","for":"x","project":7},
+                    {"is":"done","since":5},{"is":"done"},{"is":"done"}]}}}})";
+    CHECK(parseUsage(DATA3, -300, h.ownUsage, h.sessions, now) && !leftByOldScript(DATA3) && h.sessions.script == SCRIPT);
+    CHECK(h.limits().session.percent == 27 && h.limits().session.resetsAt == at("2026-12-22T19:00") && h.sessions.at == at("2026-12-22T14:18"));
+    const Session *list = h.sessions.list;
+    CHECK(h.sessions.count == Sessions::MOST && list[0].is == Session::WAITS && list[0].waitsFor == Session::PERMISSION && list[0].since == at("2026-12-22T14:16") && std::string(list[0].project) == "aa");
+    CHECK(list[1].is == Session::WORKS && list[1].since == at("2026-12-22T13:00") && !list[1].project[0] && list[2].waitsFor == Session::YOU && list[3].since == NEVER);
     CHECK(parseUsage(R"({"attributes":{"script":2,"at":"2026-12-22T14:10","session":{"percent":1},"week":{"percent":2},"claude":null}})", 0, h.ownUsage, h.sessions, now));
     CHECK(h.sessions.at == NEVER && !h.sessions.wait(now));                                     // nobody watches the sessions
     const char *OLD = R"({"state":"x","attributes":{"session":{"percent":1,"resets_at":null},"week":{"percent":2,"resets_at":null}}})";
@@ -497,7 +507,12 @@ static void testLayout() {
     CHECK(widths("three - weather mail") == "4w2m" && widths("three calendar - mail") == "4c2m" && widths("three - - mail") == "6m");
     CHECK(widths("wide-halves calendar - mail") == "4c2m" && widths("wide-halves calendar") == "6c" && widths("wide-halves - nonsense mail") == "6m");
     CHECK(widths("three - - -") == "" && widths("whole") == "" && widths("whole ") == "");
-    // The printer and Claude have nothing to say in a wide place: others take it, or nobody.
+    // Claude is wide where it was put, if a computer tells its sessions, also while there are none.
+    CHECK(widths("wide-one claude calendar") == "4c2c" && widths("whole claude") == "6c");
+    s.sessions.count = s.sessions.waiting = 0;
+    CHECK(widths("wide-one claude calendar") == "4c2c" && widths("") == widths("nonsense"));
+    s.sessions = Sessions();
+    // The printer has nothing to say in a wide place, nor has Claude without that: others take it, or nobody.
     CHECK(widths("wide-one claude calendar") == "2c4c" && widths("halves-wide mail claude printer") == "4mc2p");
     CHECK(widths("three calendar printer -") == "4c2p" && widths("three - claude weather") == "2c4w");
     CHECK(widths("whole claude") == "2c" && widths("three printer - claude") == "2p2c" && widths("wide-one - printer") == "2p");
@@ -555,6 +570,17 @@ static void testLayout() {
             for (Ams &a : full.printer.ams) for (Slot &slot : a.slots) slot.type = longest;
             full.printer.status = mix & 16 ? Printer::FAILED : Printer::PAUSED;
             full.usage.session.percent = full.usage.week.percent = 100;
+            full.sessions.count = Sessions::MOST;
+            full.sessions.waiting = 100;
+            for (Session &one : full.sessions.list) {
+                memset(one.project, 'W', sizeof(one.project) - 1);
+                one.is = mix & 16 ? Session::WAITS : Session::WORKS;
+                one.waitsFor = Session::PERMISSION;
+                one.since = now - (mix & 2 ? 5 : DAY);
+            }
+            Screen(frame, full, now).draw(PAGE_CLAUDE);
+        } else if (mix & 16) {
+            full.sessions.count = full.sessions.waiting = 0;
         }
         Screen view(frame, full, now);
         for (const Widget *w : WIDGETS) {

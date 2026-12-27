@@ -1,6 +1,6 @@
 # Development
 
-[How it works](#how-it-works) · [Build and test](#build-and-test) · [Where things are](#where-things-are) · [Adding something new](#adding-something-new) · [Release notes](#release-notes)
+[How it works](#how-it-works) · [Build and test](#build-and-test) · [Where things are](#where-things-are) · [The script for Claude](#the-script-for-claude) · [Adding something new](#adding-something-new) · [Release notes](#release-notes)
 
 ## How it works
 
@@ -55,13 +55,27 @@ c++ -std=c++17 -Isrc -I$JSON -o test tools/test.cpp src/core/schedule.cpp src/da
 | `homeassistant` | the file for Home Assistant |
 | `computer` | the script for the limits and the sessions of Claude |
 
+## The script for Claude
+
+`computer/claude_usage.sh` runs on the Mac under launchd. Claude Code tells it everything, so it needs no hooks, changes no settings and never sees the sign-in.
+
+- **The sessions** come from [`claude agents --json`](https://code.claude.com/docs/en/agent-view#list-sessions-as-json), every 10 seconds, or without Home Assistant every 5 seconds while a board asks. A session that stopped because of an error looks like one that has finished.
+- **The limits** come from `claude -p /usage`, every 15 minutes. This sends no message to a model and uses up nothing. The [format of the report](https://code.claude.com/docs/en/agent-sdk/typescript#sdkusagereport) is experimental, so an update of Claude Code may break this.
+- **With Home Assistant** it posts both to a webhook, whenever something changes and every 15 minutes. The script writes the file for Home Assistant itself, with an address of its own. The board reads the attribute `data`, which is what the script has sent, so new fields need no new file. If the file does change, raise `PACKAGE`: `install` then asks to replace it.
+- **Without** it launchd waits at port 8765 and starts the script when the board asks. On a cable the answer is held back until there is news.
+- **`SCRIPT`** is raised together with `state.h` when the firmware needs a newer script. The screen then asks for the update.
+
+More commands: `connect <address>` makes a new secret address, `pair` lets in another board, `unpair` forgets all of them. Its log is `~/Library/Application Support/desk-organizer/last.log`.
+
+**On Linux** there is no `install`. Let cron call `claude_usage.sh refresh` every 15 minutes and let systemd keep `claude_usage.sh watch` running. With Home Assistant run `claude_usage.sh connect http://192.168.1.10:8123` once. Without it let systemd or inetd start `claude_usage.sh serve` at port 8765, and run `claude_usage.sh pair` once.
+
 ## Adding something new
 
 What it shows is a **widget**, where the data comes from is a **supplier**. They only meet in `State`, so a calendar can come from Home Assistant today and from the internet tomorrow, and nothing on the screen changes.
 
 1. Give the data a place in `State`, see `state.h`.
 2. If Home Assistant has it, read it in `parseState()` and add it to `fields()` below, which keeps it during deep sleep. If the board asks somebody else, write how and add a line to `SUPPLIERS`: when to ask, how often, and what to do. Pauses after failures and sharing one trip to the network come by themselves.
-3. Copy the smallest widget, `widget_claude.cpp`, and add it to `WIDGETS` and `Page`. Its block has to do with every size listed in `widget.h`: a larger one says more, not the same in larger letters. If it has nothing more to say in two columns, leave `spreads` empty. The settings page offers it by itself. Give it an example in `sample.cpp`.
+3. Copy the smallest widget, `widget_mail.cpp`, and add it to `WIDGETS` and `Page`. Its block has to do with every size listed in `widget.h`: a larger one says more, not the same in larger letters. If it has nothing more to say in two columns, leave `spreads` empty. The settings page offers it by itself. Give it an example in `sample.cpp`.
 4. For a switch in the settings, add a line to `SWITCHES` and a box to `setup_page.h`.
 5. Run the tests and look at it with `preview`, in both languages.
 

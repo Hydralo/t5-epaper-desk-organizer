@@ -105,7 +105,7 @@ void leaveOut(State &s) {
     if (!s.options.mail) s.mail.clear(), s.ownMail.clear(), s.letters.clear(), s.mailError = false;
     if (!s.options.weather) s.weather = Weather();
     if (!s.options.limits) s.usage = s.ownUsage = NO_USAGE, s.claudeError = false;
-    if (!s.options.limits || !s.options.claudeNews) s.waiting = false, s.sessions = Sessions();
+    if (!s.options.limits) s.waiting = false, s.sessions = Sessions();
 }
 
 bool parseState(const char *json, State &out) {
@@ -185,7 +185,11 @@ bool parseUsage(const char *json, int offset, Usage &out, Sessions &sessions, Mi
     if (deserializeJson(doc, json)) return false;
     JsonVariantConst from = doc.as<JsonVariantConst>();
     const bool home = from["attributes"].is<JsonObjectConst>();
-    if (home) from = from["attributes"], offset = 0;
+    const Minutes heard = home ? parseTime(from["attributes"]["heard"]) : now;
+    if (home) from = from["attributes"];
+    // What the computer has sent, or before 0.13.0 what Home Assistant made of it, in local time.
+    if (from["data"].is<JsonObjectConst>()) from = from["data"];
+    else if (home) offset = 0;
     if (!from["session"]["percent"].is<int>() || !from["week"]["percent"].is<int>()) return false;
     Usage read = {true, limit(from["session"]), limit(from["week"]), parseTime(from["at"])};
     if (read.at == NEVER) return false;
@@ -199,11 +203,22 @@ bool parseUsage(const char *json, int offset, Usage &out, Sessions &sessions, Mi
     copyName(seen.doneProject, done["project"]);
     seen.doneAt = parseTime(done["at"]);
     seen.news = claude["news"] | 0u;
+    for (JsonVariantConst one : claude["sessions"].as<JsonArrayConst>()) {
+        const std::string is = str(one["is"]), what = str(one["for"]);
+        if (seen.count == Sessions::MOST) break;
+        if (is != "waiting" && is != "busy" && is != "done") continue;
+        Session &to = seen.list[seen.count++];
+        to.is = is == "waiting" ? Session::WAITS : is == "busy" ? Session::WORKS : Session::DONE;
+        to.waitsFor = what == "permission" ? Session::PERMISSION : what == "answer" ? Session::ANSWER : Session::YOU;
+        copyName(to.project, one["project"]);
+        to.since = parseTime(one["since"]);
+        if (to.since != NEVER) to.since += offset;
+    }
     for (Minutes *time : {&read.at, &read.session.resetsAt, &read.week.resetsAt, &seen.since, &seen.newest, &seen.doneAt}) {
         if (*time != NEVER) *time += offset;
     }
     // Home Assistant goes on telling what it heard last, even if the computer sleeps.
-    if (claude.is<JsonObjectConst>()) seen.at = home ? parseTime(from["heard"]) : now;
+    if (claude.is<JsonObjectConst>()) seen.at = heard;
     out = read;
     sessions = seen;
     return true;

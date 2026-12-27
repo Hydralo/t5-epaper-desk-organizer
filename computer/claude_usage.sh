@@ -27,7 +27,8 @@ set -eu
 
 PORT=8765                               # the same as in firmware/src/main.cpp
 OLD_HOOK=desk_organizer_claude          # was the same for everybody before 0.12.0
-SCRIPT=2                                # the same as in firmware/src/data/state.h
+SCRIPT=3                                # the same as in firmware/src/data/state.h
+PACKAGE=2                               # raised when the file for Home Assistant changes
 SOURCE=https://raw.githubusercontent.com/Hydralo/t5-epaper-desk-organizer/development
 REFRESH=desk-organizer.claude-usage     # every 15 minutes
 SERVE=desk-organizer.claude-serve       # when the board asks
@@ -74,13 +75,27 @@ refresh() {
 
 # --- to Home Assistant -------------------------------------------------------
 
-# Three lines: the address of Home Assistant, the secret part of the address in
-# there, and whether to send the names of folders. $1: the file.
+# Four lines: the address of Home Assistant, the secret part of the address in
+# there, whether to send the names of folders, and which file is in there. $1: the
+# file with these lines.
 read_home() {
     url=
     hook=
     names=
-    { IFS= read -r url && IFS= read -r hook && IFS= read -r names; } 2> /dev/null < "${1:-$DIR/home}" || return 1
+    package=
+    { IFS= read -r url && IFS= read -r hook && IFS= read -r names; IFS= read -r package || true; } 2> /dev/null < "${1:-$DIR/home}" || true
+    [ -n "$names" ]
+}
+
+# What to go on with: what is in use, or what an earlier try has begun. A new kind
+# of file gets a new address, so it shows whether the old one was replaced.
+read_connection() {
+    read_home || true
+    [ "$package" != "$PACKAGE" ] || return 0
+    before=$names
+    if read_home "$DIR/home.new" && [ "$package" = "$PACKAGE" ]; then return 0; fi
+    hook=
+    names=$before
 }
 
 # Prints the status of the answer, 000 if there is none. The secret does not go
@@ -98,7 +113,7 @@ send() {
     [ -s "$DIR/limits.json" ] || return 1
     read_news
     printf '%s\n%s\n' "$(cat "$DIR/limits.json")" "${news:-null}" | jq -sc --arg names "$names" '.[0] + {claude: (.[1]
-        | if . == null then null else del(.news) | if $names == "yes" then . else del(.project, .done.project) end end)}' \
+        | if . == null then null else del(.news) | if $names == "yes" then . else del(.project, .done.project, .sessions[]?.project) end end)}' \
         > "$DIR/message.$$" || return 1
     status=$(call "$hook" -H 'Content-Type: application/json' --data-binary "@$DIR/message.$$")
     rm -f "${DIR:?}/message.$$"
@@ -109,8 +124,7 @@ send() {
     : > "$DIR/sent"
 }
 
-# What Home Assistant needs to listen to this computer. Everything that comes in
-# is made a number, a time or a short text.
+# What Home Assistant needs to listen to this computer.
 write_package() {
     mkdir -p "$FILES"
     (umask 077 && cat > "$FILES/desk_organizer_claude.yaml") << END
@@ -137,6 +151,9 @@ template:
         attributes:
           script: "{{ trigger.json.script | default(0) | int(0) }}"
           heard: "{{ now().isoformat() }}"
+          # As it came, for the board: it checks everything itself. The rest is for
+          # sensor.desk_organizer and firmware before 0.13.0.
+          data: "{{ trigger.json if trigger.json | to_json | length < 4000 else none }}"
           at: "{{ (trigger.json.at | default('') | string | as_datetime(now()) | as_local).isoformat() }}"
           session: >
             {% set resets = trigger.json.session.resets_at | default('', true) | string | as_datetime(none) %}
@@ -178,7 +195,7 @@ join() {
             case "$answer" in [Yy]*) names=yes ;; esac
         fi
     fi
-    (umask 077 && printf '%s\n%s\n%s\n' "$url" "$hook" "$names" > "$DIR/home.new")
+    (umask 077 && printf '%s\n%s\n%s\n%s\n' "$url" "$hook" "$names" "$PACKAGE" > "$DIR/home.new")
     status=$(call "$hook")
     case "$status" in
         200 | 405) ;;
@@ -199,8 +216,9 @@ join() {
             told_new=yes
             write_package
             echo "Waiting for Home Assistant, for half an hour at most"
-            echo "  1. Copy desk_organizer_claude.yaml into the folder packages in Home Assistant."
-            echo "     It is here: $FILES"
+            echo "  1. Copy desk_organizer_claude.yaml into the folder packages in Home Assistant,"
+            echo "     over the old one if there is one. It is here:"
+            echo "     $FILES"
             echo "  2. In Home Assistant open Developer tools, YAML, and reload \"Template entities\"."
             [ "$(uname)" != Darwin ] || open "$FILES" 2> /dev/null || true
         fi
@@ -231,7 +249,7 @@ connect() {
     [ -n "$url" ] || fail "Which address? claude_usage.sh connect http://homeassistant.local:8123"
     to=$url
     echo "Connecting"
-    read_home "$DIR/home.new" || { hook=; names=; }
+    read_home "$DIR/home.new" && [ "$package" = "$PACKAGE" ] || { hook=; names=; }
     url=$to
     join
     if [ -s "$DIR/limits.json" ]; then
@@ -251,20 +269,27 @@ SESSIONS='
            elif .status == "busy" or (.status == null and .state == "working") then "busy" else "idle" end) as $is
         | $before[.sessionId // .id] as $was
         | {key: (.sessionId // .id), value: {
-            is: $is, name: (.cwd // "" | if . == env.HOME then "" else split("/")[-1] // "" end),
+            is: $is, for: ({"permission prompt": "permission", "sandbox request": "permission", "input needed": "answer"}[.waitingFor // ""] // ""),
+            name: (.cwd // "" | if . == env.HOME then "" else split("/")[-1] // "" end),
             since: (if $was.is == $is then $was.since else $now end),
             began: (if $is == "idle" then null else $was.began // $now end),
             done: (if $is != "idle" then null elif $was.is == "busy" and $now - $was.began >= 120 then $now else $was.done end)}}
         ) | from_entries)}'
 # What the board gets of it: who has been waiting for longer than half a minute,
-# the longest one by name, and who has finished last.
+# the longest one by name, and who has finished last. Then the five most
+# important sessions: who waits, who works, who has finished. A question that is
+# younger than half a minute still counts as work.
 NEWS='
     (now | floor) as $now
     | [.sessions[] | select(.is == "waiting" and $now - .since >= 30)] as $waiting
     | [.sessions[] | select(.done)] as $done
     | {waiting: ($waiting | length)}
     + ($waiting | if . == [] then {} else {project: min_by(.since).name, since: (map(.since) | min | todate), newest: (map(.since) | max | todate)} end)
-    + ($done | if . == [] then {} else max_by(.done) | {done: {project: .name, at: (.done | todate)}} end)'
+    + ($done | if . == [] then {} else max_by(.done) | {done: {project: .name, at: (.done | todate)}} end)
+    + {sessions: (($waiting | sort_by(.since) | map({is: "waiting", for, since, name}))
+        + ([.sessions[] | select(.is == "busy" or (.is == "waiting" and $now - .since < 30))] | sort_by(.began) | map({is: "busy", since: .began, name}))
+        + ($done | sort_by(-.done) | map({is: "done", since: .done, name}))
+        | .[0:5] | map({is, for, since: (.since | todate), project: .name[0:40]} | with_entries(select(.value != null))))}'
 
 look() {
     list=$(cd / && claude agents --json < /dev/null 2> /dev/null) || return 0
@@ -444,7 +469,7 @@ install() {
     [ -n "$to" ] || { { read_home || read_home "$DIR/home.new"; } && to=$url; } ||
         to=$(sed -n 's/.*<string>background<\/string><string>\(http[^<]*\)<.*/\1/p' "$AGENTS/$REFRESH.plist" 2> /dev/null) || to=
     if [ -n "$to" ]; then
-        read_home || read_home "$DIR/home.new" || { hook=; names=; }
+        read_connection
         url=$to
         join
     fi

@@ -59,6 +59,18 @@ void addSamples(State &s, Minutes now) {
         } else if (w == &WEATHER_WIDGET) {
             sampleWeather(s.weather, now);
         } else if (w == &CLAUDE_WIDGET) {
+            Session waits, works;
+            waits.is = Session::WAITS;
+            waits.since = now - 4;
+            strcpy(waits.project, "desk-organizer");
+            works.is = Session::WORKS;
+            works.since = now - 25;
+            strcpy(works.project, "blog");
+            s.sessions = Sessions();
+            s.sessions.at = now;
+            s.sessions.waiting = 1;
+            s.sessions.list[s.sessions.count++] = waits;
+            s.sessions.list[s.sessions.count++] = works;
             (s.options.claude ? s.ownUsage : s.usage) = {true, {42, now + 130}, {63, now + 3 * DAY}, NEVER};
         }
     }

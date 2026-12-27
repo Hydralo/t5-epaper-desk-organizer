@@ -31,7 +31,7 @@ Firmware for the **LilyGO T5 4.7" E-Paper S3 (V2.3)**, 960×540.
 | **Clock** | the time and the date, always | Wi-Fi |
 | **Weather** | now, the next hours and days, for any city | Wi-Fi |
 | **Mail** | how many unread messages, who wrote and about what | an [app password](docs/mail.md) |
-| **Claude** | how much of your limits is used, and when Claude Code waits for you | a [Mac](docs/claude.md) |
+| **Claude** | how much of your limits is used, and which sessions of Claude Code wait for you | a [Mac](docs/claude.md) |
 | **Calendar** | today and tomorrow, from iCloud, Google and others | [Home Assistant](docs/home-assistant.md) |
 | **3D printer** | progress of a Bambu Lab print and the filament on each spool | [Home Assistant](docs/home-assistant.md) |
 
@@ -45,6 +45,8 @@ What has nothing to show takes no room. You choose the [layout](docs/manual.md#m
 | Printer page with the spools in the AMS | Calendar page |
 | ![Mail page with five messages](docs/screens/page_mail.png) | ![Main page, white on black](docs/screens/dark.png) |
 | Mail page | White on black |
+| ![Page of Claude with both limits and four sessions](docs/screens/page_claude.png) | ![Main page with the sessions of Claude](docs/screens/claude.png) |
+| Claude: limits and sessions | The same on the main page |
 
 <sub>These pictures are drawn on a computer by the same code that runs on the board.</sub>
 
@@ -76,7 +78,7 @@ Up to five mailboxes: Gmail, iCloud and most others, but not Outlook.com or Prot
 
 ### Claude
 
-One command on a Mac with Claude Code, then a switch on the board. The two find each other and pair by themselves. With Home Assistant the Mac sends the numbers there and nobody can reach it. [Set up Claude](docs/claude.md)
+One command on a Mac with Claude Code, then a switch on the board. It works with and without Home Assistant. [Set up Claude](docs/claude.md)
 
 ### Calendar and 3D printer
 
@@ -96,7 +98,7 @@ Everything else is in the [manual](docs/manual.md).
 - Your passwords stay on the board, encrypted, and go only to your own Wi-Fi, mail server and Home Assistant.
 - The board only reads. It changes nothing in your mailboxes or in Home Assistant.
 - Someone who has the board in their hands can still get at the passwords with a program of their own. If you lose it, revoke the app passwords and the token.
-- The script for Claude never sees your sign-in. It answers only your board, and with Home Assistant nobody at all.
+- The script for Claude never sees your sign-in. It sends only to your Home Assistant, or answers only your board.
 
 [All the details](docs/security.md)
 

@@ -41,8 +41,17 @@ struct Usage {
 
     bool fresh(Minutes now) const { return known && (at == NEVER || now - at < DAY); }
 };
+// One session of Claude Code.
+struct Session {
+    enum Is : uint8_t { WAITS, WORKS, DONE } is = DONE;
+    enum For : uint8_t { YOU, PERMISSION, ANSWER } waitsFor = YOU;
+    char project[42] = "";          // empty: not told
+    Minutes since = NEVER;
+};
+
 // What the sessions of Claude Code on a computer want. Survives deep sleep.
 struct Sessions {
+    static constexpr int MOST = 5;
     int waiting = 0;                // how many need an answer
     char project[48] = "";          // the one that has been waiting for longest
     Minutes since = NEVER, newest = NEVER;      // when the first and the last of them began to wait
@@ -51,13 +60,16 @@ struct Sessions {
     Minutes at = NEVER;             // when the computer said so
     uint32_t news = 0;              // the number of this news, 0: the computer does not tell any
     int script = 0;                 // which claude_usage.sh says so, see SCRIPT
+    int count = 0;                  // of the list: first who waits, then who works, then who has finished
+    Session list[MOST] = {};
 
     // If the computer has gone, the question may have been answered on it.
-    bool wait(Minutes now) const { return waiting > 0 && now - at < 60; }
+    bool fresh(Minutes now) const { return at != NEVER && now - at < 60; }
+    bool wait(Minutes now) const { return waiting > 0 && fresh(now); }
     bool looksLike(const Sessions &other) const;
 };
 // Raised when an older script should be replaced. The same as in claude_usage.sh.
-constexpr int SCRIPT = 2;
+constexpr int SCRIPT = 3;
 constexpr Usage NO_USAGE = {false, {0, NEVER}, {0, NEVER}, NEVER};
 
 struct Slot {

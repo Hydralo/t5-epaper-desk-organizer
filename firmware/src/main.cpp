@@ -279,8 +279,8 @@ static bool heardFrom(const char *answer) {
     computerSilent = computerRefuses = false;
     oldScript = sessions.script < SCRIPT;
     state.ownUsage = usage;
-    if (!settings.options.claudeNews) return true;
     state.sessions = sessions;
+    if (!settings.options.claudeNews) return true;
     notices.watch(before, sessions, now);
     const bool visible = schedule.page == PAGE_MAIN || schedule.page == PAGE_CLAUDE;    // somebody may be reading another one
     if (visible && !(sessions.looksLike(before) && sessions.wait(now) == before.wait(now))) schedule.drawnAt = NEVER;
@@ -1107,7 +1107,7 @@ void setup() {
     if (settings.readsWeather()) state.weather = weather;
     if (settings.readsClaude()) {
         state.ownUsage = usage;
-        if (settings.options.claudeNews) state.sessions = sessions;
+        state.sessions = sessions;
     }
     state.place = settings.place.name;
     if (!Board::frame()) Board::sleep(3600);

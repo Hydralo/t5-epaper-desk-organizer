@@ -2,6 +2,7 @@
 //   preview state.json out.pgm [main|calendar|printer|mail|weather|claude|notices|menu|install] [now] [battery] [alone | problem] [ru] [12h] [dark] [case]
 //   If state.json has "weather", that is an answer of Open-Meteo.
 //   "events" is what the notices page tells, see below.
+//   "sessions" is what claude_usage.sh says, but in local time.
 //   "own_mail" and "letters" are what the board has read itself.
 #include <stdio.h>
 #include <stdlib.h>
@@ -53,6 +54,11 @@ int main(int argc, char **argv) {
     for (JsonObject m : doc["own_mail"].as<JsonArray>()) state.ownMail.push_back({m["name"] | "", m["unread"] | -1});
     for (JsonObject m : doc["letters"].as<JsonArray>()) {
         state.letters.push_back({parseTime(m["at"]), m["from"] | "", m["subject"] | "", m["mailbox"] | ""});
+    }
+    if (doc["sessions"].is<JsonObject>()) {         // an answer of claude_usage.sh, but in local time
+        std::string sessions;
+        serializeJson(doc["sessions"], sessions);
+        if (!parseUsage(sessions.c_str(), 0, state.ownUsage, state.sessions, now)) return fprintf(stderr, "%s: bad sessions\n", argv[1]), 1;
     }
     static uint8_t frame[FRAME_BYTES];
     Screen screen(frame, state, now);

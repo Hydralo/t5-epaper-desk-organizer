@@ -32,7 +32,7 @@ The board finds them by itself:
 | Calendar | Any calendar integration, for example [CalDAV](https://www.home-assistant.io/integrations/caldav/) for iCloud |
 | Printer | [ha-bambulab](https://github.com/greghesp/ha-bambulab), with its default English entity IDs |
 | Mail, instead of [directly](mail.md) | [IMAP](https://www.home-assistant.io/integrations/imap/), once for each mailbox. Gmail needs an app password. The name of the device in Home Assistant is the name on the screen, so make it short. |
-| Limits and sessions of Claude, instead of [directly](claude.md) | A second small file, [which the script on your Mac makes](claude.md#by-way-of-home-assistant) |
+| Limits and sessions of Claude, instead of [directly](claude.md) | A second small file, [which the script on your Mac makes](claude.md#with-home-assistant) |
 
 ## What the printer page shows
 

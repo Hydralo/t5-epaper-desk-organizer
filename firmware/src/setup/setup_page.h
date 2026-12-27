@@ -132,8 +132,8 @@ legend{font-weight:700;padding:0}
 </div>
 </section>
 <section id=usage data-title="Claude" hidden><a class=back href="#">Settings</a><h1 tabindex=-1>Claude</h1>
-<label class=check><input type=checkbox role=switch name=show_claude{{show_claude}} onclick="sources()">Show the usage limits</label>
-<small>How much of the limits of a Claude plan is used and when they reset.</small>
+<label class=check><input type=checkbox role=switch name=show_claude{{show_claude}} onclick="sources()">Show the limits and sessions</label>
+<small>How much of a Claude plan is used, and which sessions of Claude Code wait, work or have finished.</small>
 <div id=limits>
 <label>Get them from<select name=claude onchange="sources()"><option value=home>Home Assistant<option value=computer{{claude}}>A computer with Claude Code</select></label>
 <nav class=home id=viahome style="margin-top:16px"></nav>
@@ -148,7 +148,7 @@ legend{font-weight:700;padding:0}
 <label class=check><input type=checkbox role=switch name=claude_news{{claude_news}} onclick="sources()">Tell me about Claude</label>
 <small id=newsfrom></small>
 <div id=naming><label class=check><input type=checkbox role=switch name=claude_names{{claude_names}}>Show project names</label>
-<small>Off: only that Claude is waiting, not in which folder. By way of Home Assistant the script has to send the names, it asks about that.</small></div>
+<small>Off: sessions appear without the name of their folder. By way of Home Assistant the script has to send the names, it asks about that.</small></div>
 </div>
 </section>
 <section id=wifi data-title="Wi-Fi" hidden><a class=back href="#">Settings</a><h1 tabindex=-1>Wi-Fi</h1>
