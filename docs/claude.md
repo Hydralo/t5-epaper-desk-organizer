@@ -17,6 +17,7 @@ Set up [Home Assistant for the board](home-assistant.md) first.
 1. On the Mac, paste this into Terminal, with the address of your Home Assistant:
 
    ```sh
+   cd /tmp
    curl -fsSLO https://raw.githubusercontent.com/Hydralo/t5-epaper-desk-organizer/development/computer/claude_usage.sh
    sh claude_usage.sh install http://192.168.1.10:8123
    ```
@@ -33,6 +34,7 @@ The Mac and the board have to be in the same home network.
 1. On the Mac, paste this into Terminal. If macOS asks about the local network, allow it.
 
    ```sh
+   cd /tmp
    curl -fsSLO https://raw.githubusercontent.com/Hydralo/t5-epaper-desk-organizer/development/computer/claude_usage.sh
    sh claude_usage.sh install
    ```
