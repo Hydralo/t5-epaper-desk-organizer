@@ -500,6 +500,16 @@ static void downloadMail() {
     }
 }
 
+static StartPage *starting = nullptr;               // while that is on the screen
+
+static void showGetting(const Text &what) {
+    if (!starting) return;
+    starting->start.joined = true;
+    starting->start.problem = "";
+    starting->start.getting = &what;
+    starting->show();
+}
+
 static bool updateAsked = false;                    // in the menu: then say how it went, whatever it is
 
 // Once a day. If it fails, there is always tomorrow.
@@ -507,6 +517,8 @@ static void checkForUpdate() {
     uint32_t now = Board::clock();
     if (!now || (updateCheckedAt && now - updateCheckedAt < 24 * 3600)) return;
     updateCheckedAt = now;
+    static const Text UPDATES = {"updates", "обновления"};
+    showGetting(UPDATES);
     const bool asked = updateAsked;
     updateAsked = false;
     String body = getPublic(String("https://api.github.com/repos/") + REPOSITORY + "/releases?per_page=3");
@@ -525,6 +537,7 @@ static void checkBattery();
 // Where the data comes from. Each has its own pace and its own failures, and all
 // share one trip to the network. What the data looks like is up to the widgets.
 struct Supplier {
+    Text name;
     Feed &feed;
     bool (*wanted)();                               // is it set up?
     int (*minutes)();                               // how often to ask
@@ -541,17 +554,17 @@ static int orOnCable(int minutes) {
 }
 
 static const Supplier SUPPLIERS[] = {
-    {homeAssistant, [] { return settings.homeAssistant(); }, [] { return orOnCable(settings.options.refreshMinutes); },
+    {{"Home Assistant", "Home Assistant"}, homeAssistant, [] { return settings.homeAssistant(); }, [] { return orOnCable(settings.options.refreshMinutes); },
      [] { return false; }, false,
      [] { return noted(homeAssistant, FROM_HOME, download()); }},
-    {sky, [] { return settings.readsWeather(); }, [] { return max(settings.options.refreshMinutes, WEATHER_MINUTES); },
+    {{"weather", "погода"}, sky, [] { return settings.readsWeather(); }, [] { return max(settings.options.refreshMinutes, WEATHER_MINUTES); },
      [] { return weather.fahrenheit != settings.options.fahrenheit || !weather.known(localNow()); }, false,
      [] { return noted(sky, FROM_WEATHER, downloadWeather()); }},
-    {claude, [] { return settings.readsClaude(); }, [] { return orOnCable(settings.options.refreshMinutes); },
+    {{"Claude", "Claude"}, claude, [] { return settings.readsClaude(); }, [] { return orOnCable(settings.options.refreshMinutes); },
      [] { return false; }, true,
      [] { return noted(claude, FROM_COMPUTER, downloadUsage()); }},
     // Each mailbox has its own failures, so it takes care of them itself.
-    {mail, [] { return settings.readsMail(); }, [] { return orOnCable(settings.mailMinutes); },
+    {{"mail", "почта"}, mail, [] { return settings.readsMail(); }, [] { return orOnCable(settings.mailMinutes); },
      [] { return false; }, true,
      [] { return downloadMail(), String(); }},
 };
@@ -609,6 +622,7 @@ static String fetch() {
             if (!from.wanted() || (from.needsClock && !Board::clock())) continue;
             const bool useless = from.useless() && !from.feed.failures;
             if (!useless && !from.feed.due(localNow(), from.minutes(), every)) continue;
+            showGetting(from.name);
             const String failed = from.read();
             if (error.isEmpty()) error = failed;
         }
@@ -832,6 +846,7 @@ static void runMenu() {
 // Without the time there is nothing but setup, and a version on trial that
 // cannot join the Wi-Fi may need another password.
 static void openMenu() {
+    starting = nullptr;
     if (!Board::clock() || Updater::onTrial()) setupPortal();
     runMenu();
 }
@@ -859,16 +874,17 @@ static void seen() {
 
 // `held` only matters for the button of the board. While there is a bar at the
 // bottom, a press opens the notices. From there it goes on to the rest of them
-// and then back. Before the clock is set there are no pages, only setup.
+// and then back. While the board is starting there are no pages, only setup.
 static void act(Button button, bool held) {
     noteButton(button);
     if (button != BOARD_BUTTON) Board::forgetPress();
     seen();
     const bool arrow = button == PREVIOUS_BUTTON || button == NEXT_BUTTON;
     const int step = button == PREVIOUS_BUTTON ? -1 : 1;
-    if (held || (!Board::clock() && button == SELECT_BUTTON)) {
+    const bool noPages = !Board::clock() || starting;
+    if (held || (noPages && button == SELECT_BUTTON)) {
         openMenu();
-    } else if (!Board::clock()) {
+    } else if (noPages) {
         return;
     } else if (schedule.drawnPage == PAGE_NOTICES && schedule.page == PAGE_NOTICES) {
         const int part = noticePart + step;
@@ -899,12 +915,12 @@ static void waitForButton(uint32_t ms) {
         const Button button = Board::pressed();
         if (button != NO_BUTTON) {
             act(button, button == BOARD_BUTTON && heldLong(millis()));
-            if (Board::clock()) {
+            if (Board::clock() && !starting) {
                 start = millis();
                 ms = 10000;
             }
         }
-        if (Board::clock()) update();
+        if (Board::clock() && !starting) update();
         Board::rest();
     }
 }
@@ -1030,17 +1046,23 @@ static void installUpdate(const String &version) {
 // After power-on, RESET or setup somebody is watching. Without the time there is
 // nothing new to show: say what is going on and keep trying.
 static void firstRun() {
-    if (esp_reset_reason() == ESP_RST_SW && !Guard::hung()) {         // setup has just ended, its page is still there
-        if (Updater::onTrial()) Board::message(ICON_DOWNLOAD, "Trying the new version", "It has to join the Wi-Fi first.\nIf it cannot, the old version comes back.");
-        else Board::message(ICON_WIFI, "Connecting", "Wi-Fi: " + settings.ssid);
+    constexpr uint32_t TRY_MS = 5 * 60000;
+    StartPage page(settings.options);
+    if (esp_reset_reason() == ESP_RST_SW && !Guard::hung()) {         // setup or an update has just ended, its page is still there
+        if (Updater::onTrial()) page.start.version = VERSION;
+        page.start.network = settings.ssid.c_str();
+        page.show();
+        starting = &page;
     } else {
         // Restarts that nobody asked for leave a trace here, see soc/reset_reasons.h.
         int why = esp_rom_get_reset_reason(0);
         showToast("Connecting", settings.ssid + (why == RESET_REASON_CHIP_POWER_ON ? "" : "  (restart " + String(why) + ")"));
     }
     String shown;
-    for (uint32_t start = millis(); millis() - start < 5 * 60000;) {
+    for (uint32_t start = millis(); millis() - start < TRY_MS;) {
         String error = fetch();
+        // Whatever comes next, a page takes its place.
+        if (Board::clock() && (online || !Updater::onTrial())) starting = nullptr;
         // A new version has to show that it can draw and be replaced by another one.
         if (Updater::onTrial() && online && Board::clock()) {
             tell(Notice::UPDATED, versionCode(VERSION));
@@ -1054,10 +1076,23 @@ static void firstRun() {
             return;
         }
         error = brief(error);
-        if (shown != error) showToast("Hold the button for setup", error);
+        const uint32_t tried = millis() - start;
+        if (starting) {
+            page.start.joined = online;
+            page.start.problem = error.c_str();
+            page.start.minutes = tried < TRY_MS ? (TRY_MS - tried + 59999) / 60000 : 0;
+            page.show();
+        } else if (shown != error) {
+            showToast("Hold the button for setup", error);
+        }
         shown = error;
         waitForButton(15000);
     }
+    if (starting && !Updater::onTrial()) {
+        page.start.minutes = 0;
+        page.show();
+    }
+    starting = nullptr;
 }
 
 static void checkBattery() {

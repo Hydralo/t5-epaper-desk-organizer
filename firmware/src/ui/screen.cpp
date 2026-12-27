@@ -57,6 +57,19 @@ static const Text KEEP_CABLE = {"Leave the cable in if there is one. The board r
 static const Text CHECKING = {"Checking every single byte", "Проверяю каждый байт"};
 static const Text CASE_ADD_SOURCES = {"add more in the settings", "добавь ещё в настройках"};
 static const Text CASE_INSTALL_IT = {"is out, install it from the menu", "вышла, установи её из меню"};
+static const Text STARTING = {"Starting %s", "Запуск %s"};
+static const Text CONNECTING = {"Connecting", "Подключение"};
+static const Text IS_INSTALLED = {"Installed", "Установлено"};
+static const Text JOINING = {"Joining the Wi-Fi", "Подключение к Wi-Fi"};
+static const Text JOINED = {"Joined the Wi-Fi", "Wi-Fi подключён"};
+static const Text GETTING = {"Getting new data", "Загрузка данных"};
+static const Text GET_LATER = {"Get new data", "Загрузить данные"};
+static const Text READY = {"Ready", "Готово"};
+static const Text TRYING = {"trying for %d more min", "попытки ещё %d мин"};
+static const Text TRY_LATER = {"next try in 10 minutes", "следующая попытка через 10 минут"};
+static const Text OR_BACK = {"Leave the board on. If this fails, the old version comes back by itself.", "Не выключай плату. Если не получится, старая версия вернётся сама."};
+static const Text OR_SETUP = {"For the settings hold the button for 3 s.", "Для настроек зажми кнопку на 3 с."};
+static const Text OR_BOTH = {"For the settings hold the button for 3 s. Otherwise the old version comes back.", "Для настроек зажми кнопку на 3 с. Иначе вернётся старая версия."};
 static const Text NOTICES = {"Notifications", "Уведомления"};
 static const Text CHOOSE = {"choose", "выбрать"};
 
@@ -455,6 +468,31 @@ void Screen::drawInstall(const std::string &version, int percent, unsigned mood)
     const char *remark = percent >= 100 ? t(CHECKING) : (options.russian ? MOODS_RU : MOODS_EN)[mood % MOODS];
     text(M, 404, std::string(remark) + "…", medium32);
     text(M, 508, t(KEEP_CABLE), medium24, GRAY, false, W - 2 * M);
+}
+
+// The cells are those of the bar: black is done, gray is still to come.
+void Screen::drawStart(const Start &start) {
+    memset(px, 0xFF, FRAME_BYTES);
+    const bool isNew = !start.version.empty(), fails = !start.problem.empty();
+    title(isNew ? ICON_DOWNLOAD : ICON_WIFI, isNew ? format(t(STARTING), start.version.c_str()) : t(CONNECTING));
+    enum { DONE, NOW, LATER };
+    int y = 176;
+    auto row = [&](int is, const std::string &name, const std::string &note) {
+        constexpr int CELL = 28;
+        fill(M, y - 24, M + CELL, y - 24 + CELL, is == LATER ? LIGHT : BLACK);
+        if (is == NOW) fill(M + 4, y - 20, M + CELL - 4, y - 28 + CELL, WHITE);
+        const int x = M + CELL + 24;
+        const int w = text(x, y, name, is == NOW ? bold32 : medium32, is == LATER ? GRAY : BLACK);
+        text(W - M, y, note, medium26, is == NOW ? BLACK : GRAY, true, W - M - x - w - 24);
+        y += 68;
+    };
+    const std::string again = !fails ? "" : start.minutes ? format(t(TRYING), start.minutes) : t(TRY_LATER);
+    if (isNew) row(DONE, t(IS_INSTALLED), "");
+    row(start.joined ? DONE : NOW, t(start.joined ? JOINED : JOINING), start.joined || !fails ? start.network : again);
+    row(start.joined ? NOW : LATER, t(start.joined ? GETTING : GET_LATER), !start.joined ? "" : fails ? again : start.getting ? t(*start.getting) : "");
+    row(LATER, t(READY), "");
+    text(M, 456, start.problem, bold26, BLACK, false, W - 2 * M);
+    if (isNew || fails) text(M, 508, t(!fails ? OR_BACK : isNew ? OR_BOTH : OR_SETUP), medium24, GRAY, false, W - 2 * M);
 }
 
 void Screen::Menu::move(int step) {

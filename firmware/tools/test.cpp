@@ -971,6 +971,20 @@ static void testMenu() {
             CHECK(memcmp(frame, other, FRAME_BYTES));
             memcpy(other, frame, FRAME_BYTES);
         }
+        // Each step looks different, and the longest texts stay in the frame.
+        static const Text WHAT = {"Home Assistant", "Home Assistant"};
+        for (int step = 0; step < 6; step++) {
+            Screen::Start start;
+            start.version = mix & 1 ? "10.20.30" : "";
+            start.network = std::string(32, 'W');
+            start.joined = step > 2;
+            if (step == 3) start.getting = &WHAT;
+            if (step == 1 || step == 2 || step == 5) start.problem = "Cannot join " + start.network + ". Check the password";
+            start.minutes = step == 1 ? 5 : 0;
+            Screen(frame, s, 0).drawStart(start);
+            CHECK(memcmp(frame, other, FRAME_BYTES));
+            memcpy(other, frame, FRAME_BYTES);
+        }
     }
 }
 

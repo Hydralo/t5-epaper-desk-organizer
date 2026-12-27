@@ -1,5 +1,5 @@
 // Draws a page on a computer, with the same code as the board:
-//   preview state.json out.pgm [main|calendar|printer|mail|weather|claude|notices|menu|install] [now] [battery] [alone | problem] [ru] [12h] [dark] [case]
+//   preview state.json out.pgm [main|calendar|printer|mail|weather|claude|notices|menu|install|start] [now] [battery] [alone | problem] [ru] [12h] [dark] [case]
 //   If state.json has "weather", that is an answer of Open-Meteo.
 //   "events" is what the notices page tells, see below.
 //   "sessions" is what claude_usage.sh says, but in local time.
@@ -79,6 +79,16 @@ int main(int argc, char **argv) {
         screen.drawMenu(menu);
     } else if (argc > 3 && !strcmp(argv[3], "install")) {
         screen.drawInstall(VERSION, 70, 1);
+    } else if (argc > 3 && !strcmp(argv[3], "start")) {
+        static const Text MAIL = {"mail", "почта"};
+        Screen::Start start;
+        start.version = VERSION;
+        start.network = "Home";
+        start.joined = screen.problem.empty();
+        start.getting = &MAIL;
+        start.problem = screen.problem;
+        start.minutes = 4;
+        screen.drawStart(start);
     } else {
         screen.draw((Page)page);
     }

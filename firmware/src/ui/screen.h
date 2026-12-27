@@ -75,6 +75,17 @@ public:
     // How far an update is. `mood` picks one of the remarks, any number will do.
     void drawInstall(const std::string &version, int percent, unsigned mood);
 
+    // The first minutes of a new version, or after the settings were saved.
+    struct Start {
+        std::string version;                // the new one, or ""
+        std::string network;
+        bool joined = false;
+        const Text *getting = nullptr;      // what it asks for at the moment
+        std::string problem;
+        int minutes = 0;                    // left to try again if there is a problem, 0: it has given up for now
+    };
+    void drawStart(const Start &start);
+
     // How to join the board's own network; `qr` tells which modules are black.
     void drawSetup(const std::string &network, const std::string &password, const std::string &address,
                    int qrSize, const std::function<bool(int x, int y)> &qr);
