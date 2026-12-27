@@ -140,15 +140,15 @@ legend{font-weight:700;padding:0}
 <div id=computing>
 <label>Address of the computer<input name=computer autocapitalize=none autocorrect=off autocomplete=off spellcheck=false maxlength=60 placeholder="192.168.1.20" value="{{computer}}"></label>
 <small>Leave it empty if both are in the same network: the board finds the computer by itself. Otherwise enter the address that the script shows, such as 192.168.1.20 or my-mac.local.</small>
-<details class=help><summary>How to set up the computer</summary>
-<ol><li>On a Mac with Claude Code, open <b>github.com/Hydralo/t5-epaper-desk-organizer</b> and find “Claude”.<li>Copy the command from there into Terminal.<li>It shows every step and then waits for the board. Save here, and the two get to know each other.</ol>
-<p>It never sees your sign-in or what is said in a session, and changes no settings of Claude Code.</details>
 </div>
+<details class=help><summary>How to set up the computer</summary>
+<ol><li>On a Mac with Claude Code, open <b>github.com/Hydralo/t5-epaper-desk-organizer</b> and find “Claude”.<li>Copy the command from there into Terminal.<li>It shows every step and what to do next. Save here in the meantime.</ol>
+<p>It never sees your sign-in or what is said in a session, and changes no settings of Claude Code.</details>
 <h2>Notifications</h2>
 <label class=check><input type=checkbox role=switch name=claude_news{{claude_news}} onclick="sources()">Tell me about Claude</label>
 <small id=newsfrom></small>
 <div id=naming><label class=check><input type=checkbox role=switch name=claude_names{{claude_names}}>Show project names</label>
-<small>Off: only that Claude is waiting, not in which folder.</small></div>
+<small>Off: only that Claude is waiting, not in which folder. By way of Home Assistant the script has to send the names, it asks about that.</small></div>
 </div>
 </section>
 <section id=wifi data-title="Wi-Fi" hidden><a class=back href="#">Settings</a><h1 tabindex=-1>Wi-Fi</h1>
@@ -371,9 +371,9 @@ function sources(){
   limits.hidden=!f.show_claude.checked
   computing.hidden=f.claude.value!='computer'
   viahome.hidden=!computing.hidden
-  naming.hidden=!f.claude_news.checked||computing.hidden
-  newsfrom.textContent=computing.hidden?'When 90 % of a limit is used.'
-    :'When it waits for your answer, when it has finished after more than two minutes, and when 90 % of a limit is used. On a cable within seconds, on battery with the other data.'
+  naming.hidden=!f.claude_news.checked
+  newsfrom.textContent='When it waits for your answer, when it has finished after more than two minutes, and when 90 % of a limit is used. On a cable within '
+    +(computing.hidden?'half a minute':'seconds')+', on battery with the other data.'
 }
 // The main page. A layout: its key, its name, and for each place where it is in 3 x 2 cells
 // (column, columns, row, rows) and what it is called. The keys are those of LAYOUT in screen.cpp.

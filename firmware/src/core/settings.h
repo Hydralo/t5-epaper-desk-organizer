@@ -33,6 +33,7 @@ struct Settings {
     // Only Wi-Fi and the zone are needed: the clock runs without the rest.
     bool complete() const { return !ssid.isEmpty() && !zone.isEmpty(); }
     bool homeAssistant() const { return !server.isEmpty() && !token.isEmpty(); }
+    bool readsClaude() const { return options.limits && (options.claude || homeAssistant()); }
     bool readsWeather() const { return options.weather && !weather.isEmpty(); }
     bool readsMail() const { return options.mail && !mail.empty(); }
 };

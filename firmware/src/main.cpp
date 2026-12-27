@@ -66,6 +66,7 @@ RTC_DATA_ATTR static uint32_t clockSetAt = 0;       // UTC
 RTC_DATA_ATTR static Schedule schedule = FRESH_SCHEDULE;
 RTC_DATA_ATTR static Minutes fetchedAt = NEVER;     // the last time all went well
 RTC_DATA_ATTR static bool lowBatteryShown = false;
+RTC_DATA_ATTR static bool oldScript = false;        // of Claude, on the computer
 RTC_DATA_ATTR static bool notEncrypted = false;     // it has tried and could not
 RTC_DATA_ATTR static float volts = 0;
 RTC_DATA_ATTR static int32_t channel = 0;           // of the last network used,
@@ -276,12 +277,38 @@ static bool heardFrom(const char *answer) {
     const Minutes now = localNow();
     if (!parseUsage(answer, offsetAt(settings.zone.c_str(), Board::clock()), usage, sessions, now)) return false;
     computerSilent = computerRefuses = false;
+    oldScript = sessions.script < SCRIPT;
     state.ownUsage = usage;
     if (!settings.options.claudeNews) return true;
     state.sessions = sessions;
     notices.watch(before, sessions, now);
     const bool visible = schedule.page == PAGE_MAIN || schedule.page == PAGE_CLAUDE;    // somebody may be reading another one
     if (visible && !(sessions.looksLike(before) && sessions.wait(now) == before.wait(now))) schedule.drawnAt = NEVER;
+    return true;
+}
+
+static String homeHost;                             // the address of Home Assistant without names of the local network
+
+// Reads what Home Assistant has heard from the computer. Its absence is no
+// failure: not everybody has Claude. False if there was no answer.
+static bool askHomeAboutClaude() {
+    Guard::feed();
+    if (homeHost.isEmpty()) homeHost = resolveLocal(settings.server);
+    HTTPClient http;
+    http.setConnectTimeout(2000);
+    http.setTimeout(3000);
+    if (!http.begin(homeHost + "/api/states/" + SENSOR + "_claude")) return false;
+    http.useHTTP10(true);                           // no chunks, for readBody()
+    http.addHeader("Authorization", "Bearer " + settings.token);
+    const int code = http.GET();
+    const String body = code == HTTP_CODE_OK ? readBody(http) : "";
+    http.end();
+    if (code < 0) homeHost = "";
+    if (code != HTTP_CODE_NOT_FOUND && body.isEmpty()) return false;
+    if (heardFrom(body.c_str())) return true;
+    oldScript = leftByOldScript(body.c_str());
+    state.ownUsage = usage = NO_USAGE;
+    state.sessions = sessions = NO_SESSIONS;
     return true;
 }
 
@@ -326,6 +353,10 @@ static String foundComputer() { return IPAddress(computerIp).toString() + ":" + 
 // How much of the limits of Claude is used. The computer may be asleep, which is
 // no failure: for a day the numbers of before will do.
 static String downloadUsage() {
+    if (!settings.options.claude) {
+        if (!homeAssistant.failures) askHomeAboutClaude();
+        return "";
+    }
     const Minutes now = localNow();
     bool got;
     if (settings.computer.length()) {
@@ -514,7 +545,7 @@ static const Supplier SUPPLIERS[] = {
     {sky, [] { return settings.readsWeather(); }, [] { return max(settings.options.refreshMinutes, WEATHER_MINUTES); },
      [] { return weather.fahrenheit != settings.options.fahrenheit || !weather.known(localNow()); }, false,
      [] { return noted(sky, FROM_WEATHER, downloadWeather()); }},
-    {claude, [] { return settings.options.asksComputer(); }, [] { return orOnCable(settings.options.refreshMinutes); },
+    {claude, [] { return settings.readsClaude(); }, [] { return orOnCable(settings.options.refreshMinutes); },
      [] { return false; }, true,
      [] { return noted(claude, FROM_COMPUTER, downloadUsage()); }},
     // Each mailbox has its own failures, so it takes care of them itself.
@@ -606,6 +637,7 @@ static Screen screen(Minutes now) {
     out.updateProblem = updateProblem;
     out.caseButtons = settings.caseButtons;
     out.notEncrypted = notEncrypted;
+    out.oldScript = oldScript && settings.readsClaude();
     out.connected = settings.homeAssistant() || settings.readsWeather() || settings.readsMail() || settings.options.asksComputer();
     // One lost connection is not worth a word, unless there is no data at all.
     const int bearable = settings.homeAssistant() && !homeSize ? 0 : 1;
@@ -855,7 +887,7 @@ static void waitForButton(uint32_t ms) {
 
 // --- news ------------------------------------------------------------------
 
-// Asks the computer for news of Claude. It answers when there are some, or after
+// Asks for news of Claude. The computer answers when there are some, or after
 // less than a minute, so this does not wait for it.
 struct NewsLine {
     WiFiClient line;
@@ -881,7 +913,15 @@ struct NewsLine {
         line.print("GET /?news=" + String(sessions.news) + " HTTP/1.1\r\nHost: " + host + "\r\n" + BADGE + ": " + badge() + "\r\nConnection: close\r\n\r\n");
     }
 
+    // Home Assistant does not hold an answer back, so ask again and again.
+    void askHome() {
+        if ((int32_t)(millis() - notBefore) < 0) return;
+        failures = askHomeAboutClaude() ? 0 : failures + 1;
+        pause(15000);
+    }
+
     void listen() {
+        if (!settings.options.claude) return askHome();
         if (!asked) {
             if ((int32_t)(millis() - notBefore) >= 0) ask();
             return;
@@ -907,7 +947,8 @@ struct NewsLine {
 };
 
 static bool hearsNews() {
-    return settings.options.asksComputer() && settings.options.claudeNews && sessions.news && !computerSilent
+    const bool told = settings.options.claude ? sessions.news : sessions.at != NEVER;       // does somebody watch the sessions?
+    return settings.readsClaude() && settings.options.claudeNews && told && !computerSilent
         && Board::batteryPercent(volts) < 0 && !settings.options.isNight(localNow());
 }
 
@@ -1064,7 +1105,7 @@ void setup() {
     applyOptions();
     showMail();
     if (settings.readsWeather()) state.weather = weather;
-    if (settings.options.asksComputer()) {
+    if (settings.readsClaude()) {
         state.ownUsage = usage;
         if (settings.options.claudeNews) state.sessions = sessions;
     }

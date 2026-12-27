@@ -50,11 +50,14 @@ struct Sessions {
     Minutes doneAt = NEVER;         // NEVER: none, or you have been there since
     Minutes at = NEVER;             // when the computer said so
     uint32_t news = 0;              // the number of this news, 0: the computer does not tell any
+    int script = 0;                 // which claude_usage.sh says so, see SCRIPT
 
     // If the computer has gone, the question may have been answered on it.
     bool wait(Minutes now) const { return waiting > 0 && now - at < 60; }
     bool looksLike(const Sessions &other) const;
 };
+// Raised when an older script should be replaced. The same as in claude_usage.sh.
+constexpr int SCRIPT = 2;
 constexpr Usage NO_USAGE = {false, {0, NEVER}, {0, NEVER}, NEVER};
 
 struct Slot {
@@ -127,10 +130,10 @@ struct State {
     std::string place;              // that the weather is for
     std::vector<Mailbox> ownMail;   // the mailboxes that the board reads itself
     std::vector<Letter> letters;    // the newest ones in them
-    Usage ownUsage = NO_USAGE;      // from a computer, see Options::claude
+    Usage ownUsage = NO_USAGE;      // from claude_usage.sh, straight or by way of Home Assistant
     Sessions sessions;              // the same
 
-    const Usage &limits() const { return options.claude ? ownUsage : usage; }
+    const Usage &limits() const { return options.claude || ownUsage.known ? ownUsage : usage; }
 };
 
 // `json` is an entity from /api/states/<entity_id>, or only its attributes.
@@ -151,11 +154,15 @@ bool unpackState(const std::string &packed, State &out);
 Minutes parseTime(const char *iso);
 
 // The answer of claude_usage.sh, its times are UTC. `offset`: see offsetAt().
-// False if it is something else.
+// Or the sensor that Home Assistant makes of it, with local times. False if it is
+// something else.
 bool parseUsage(const char *json, int offset, Usage &out, Sessions &sessions, Minutes now);
 
 // "23:05" in minutes; -1 if it is something else.
 int parseClock(const char *text);
+
+// Is this the sensor of a script before 0.12.0, or what is left of it?
+bool leftByOldScript(const char *json);
 
 // Minutes to add to UTC. `zone` lists when the offset changes, as the setup page
 // writes it: "-300 1773039600:-240 1793599200:-300". Empty means UTC.

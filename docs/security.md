@@ -26,13 +26,21 @@
 
 ## The script for Claude
 
-The script answers only a board that it is paired with. It tells two percentages, a few times, how many sessions wait, and the names of the folders of two of them. Never what is said in a session.
+The script tells two percentages, a few times, how many sessions wait, and the names of the folders of two of them. Never what is said in a session, and it never sees the sign-in of Claude.
+
+**By way of Home Assistant** the Mac only sends. It listens nowhere, so the board, Home Assistant and everything else in their network cannot start a connection to it.
+
+- **The secret address.** Home Assistant takes the numbers at an address that the script has made up, 256 random bits long. [There is no other password](https://www.home-assistant.io/triggers/webhook/), so treat `desk_organizer_claude.yaml` like one. Who knows the address can show you false numbers and texts, nothing else: what comes in is made a number, a time or a short text. The script needs no token.
+- **The names of folders** are sent only if you say yes. Home Assistant keeps them in its [history](https://www.home-assistant.io/integrations/recorder/), for 10 days unless you chose otherwise, and its other users may see them.
+- **What it does not protect from.** With an `http://` address nothing is encrypted on the way. Somebody who listens there can read the numbers and the secret address.
+- **Before 0.12.0** the address was the same for everybody, and the port described below was open as well. [How to update](claude.md#from-a-version-before-0120).
+
+**Straight to the board** the Mac listens at port 8765 and answers only a board that it is paired with.
 
 - **How they pair.** For half an hour after `install` or `pair`, the first board that asks is let in, and nobody after it. It is known by a code that is made from the key in its chip and tells nothing about that key. A chip without a key uses a random code.
 - **What this protects from.** Strangers in other networks, such as in a café, and web pages in your browser get nothing.
 - **What it does not protect from.** Between the board and the computer nothing is encrypted. Somebody in your home network who listens there, or pretends to be your computer, can learn the code and ask the same as the board. If the wrong one was paired, your board says that the computer does not know it: run `unpair`, then `pair`.
-
-Anyone in your home network can send false numbers to Home Assistant. Nothing else is possible that way.
+- **Do not open your router for this.** If smart devices have a network of their own, a rule that lets them reach your computer weakens exactly what that network is for.
 
 ## Updates
 

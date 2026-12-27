@@ -13,11 +13,12 @@ flowchart LR
     O[Open-Meteo] -- "every 30 minutes" --> B
     M[Mailboxes] -- "every 30 minutes,<br>on a cable every 5" --> B
     K["Mac with Claude Code"] -- "every 10 minutes,<br>on a cable at once" --> B
+    K -- "instead of that:<br>when something changes" --> HA
 ```
 
 The board wakes up once a minute to move the digits of the clock, with the time from the clock chip and Wi-Fi off. Every 10 minutes it reads one sensor from Home Assistant, every 30 minutes it asks for the forecast and looks for mail, and it draws the whole screen. The rest of the time it sleeps.
 
-On a cable and with notifications of Claude, the board stays awake and in the Wi-Fi instead.
+On a cable and with notifications of Claude, the board stays awake and in the Wi-Fi instead. Then it asks Home Assistant for `sensor.desk_organizer_claude` every 15 seconds and draws only if something has changed.
 
 ## Build and test
 

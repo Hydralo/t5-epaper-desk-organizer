@@ -177,15 +177,21 @@ template <size_t SIZE> static void copyName(char (&out)[SIZE], JsonVariantConst 
     while (size < name.size() && size && (name[size] & 0xC0) == 0x80) size--;
     memcpy(out, name.data(), size);
     out[size] = 0;
+    for (char &c : out) if (c > 0 && c < 32) c = ' ';           // a line break would spoil the bar
 }
 
 bool parseUsage(const char *json, int offset, Usage &out, Sessions &sessions, Minutes now) {
     JsonDocument doc;
-    if (deserializeJson(doc, json) || !doc["session"]["percent"].is<int>() || !doc["week"]["percent"].is<int>()) return false;
-    Usage read = {true, limit(doc["session"]), limit(doc["week"]), parseTime(doc["at"])};
+    if (deserializeJson(doc, json)) return false;
+    JsonVariantConst from = doc.as<JsonVariantConst>();
+    const bool home = from["attributes"].is<JsonObjectConst>();
+    if (home) from = from["attributes"], offset = 0;
+    if (!from["session"]["percent"].is<int>() || !from["week"]["percent"].is<int>()) return false;
+    Usage read = {true, limit(from["session"]), limit(from["week"]), parseTime(from["at"])};
     if (read.at == NEVER) return false;
-    JsonVariantConst claude = doc["claude"], done = claude["done"];
+    JsonVariantConst claude = from["claude"], done = claude["done"];
     Sessions seen;
+    seen.script = from["script"] | 0;
     seen.waiting = claude["waiting"] | 0;
     copyName(seen.project, claude["project"]);
     seen.since = parseTime(claude["since"]);
@@ -196,10 +202,17 @@ bool parseUsage(const char *json, int offset, Usage &out, Sessions &sessions, Mi
     for (Minutes *time : {&read.at, &read.session.resetsAt, &read.week.resetsAt, &seen.since, &seen.newest, &seen.doneAt}) {
         if (*time != NEVER) *time += offset;
     }
-    seen.at = now;
+    // Home Assistant goes on telling what it heard last, even if the computer sleeps.
+    if (claude.is<JsonObjectConst>()) seen.at = home ? parseTime(from["heard"]) : now;
     out = read;
     sessions = seen;
     return true;
+}
+
+bool leftByOldScript(const char *json) {
+    JsonDocument doc;
+    if (deserializeJson(doc, json)) return false;
+    return str(doc["state"]) == "unavailable" || (doc["attributes"]["session"].is<JsonObjectConst>() && !doc["attributes"]["script"].is<int>());
 }
 
 // --- in a few bytes --------------------------------------------------------

@@ -263,7 +263,7 @@ static void testNotices() {
         Screen full(frame, all, now);
         full.caseButtons = mix & 4;
         full.connected = false;
-        full.notEncrypted = true;
+        full.notEncrypted = full.oldScript = true;
         full.battery = 3;
         full.problem = full.mailProblem = full.updateProblem = std::string(120, 'M');
         for (int i = 0; i < Notices::EVENTS; i++) full.notices.add((Notice)(Notices::FIRST + i), mix & 4 ? now - i * DAY : NEVER, i % 2 * 9999);
@@ -291,6 +291,7 @@ static void testNotices() {
         if ((Notice)i == Notice::LOW_BATTERY) only.battery = 5;
         if ((Notice)i == Notice::OLD_DATA) only.problem = "x";
         only.notEncrypted = (Notice)i == Notice::NOT_ENCRYPTED;
+        only.oldScript = (Notice)i == Notice::OLD_SCRIPT;
         if ((Notice)i == Notice::MAIL_FAILS) only.mailProblem = "x";
         if ((Notice)i == Notice::SESSION_LIMIT) one.usage = {true, {95, now + 60}, {89, NEVER}, NEVER};
         if ((Notice)i == Notice::WEEK_LIMIT) one.usage = {true, {95, now}, {90, NEVER}, NEVER};     // the 5 hours have ended
@@ -392,11 +393,29 @@ static void testUsage() {
     CHECK(!s.sessions.waiting && s.ownUsage.known);
     s.options.claudeNews = true;
 
+    // The same by way of Home Assistant, in local time. How old it is counts from when it was heard.
+    const char *HOME = R"({"state":"2026-12-22T19:18:00+00:00","attributes":{"script":2,"heard":"2026-12-22T14:18:00.5-05:00","at":"2026-12-22T14:10:05-05:00",
+        "session":{"percent":27,"resets_at":"2026-12-22T19:00:00-05:00"},"week":{"percent":54,"resets_at":null},
+        "claude":{"waiting":1,"project":"a\nb","since":"2026-12-22T14:16:00-05:00","newest":"2026-12-22T14:16:00-05:00","done":null}}})";
+    State h;
+    CHECK(parseUsage(HOME, -300, h.ownUsage, h.sessions, now) && !leftByOldScript(HOME));
+    CHECK(h.limits().session.percent == 27 && h.limits().session.resetsAt == at("2026-12-22T19:00") && h.limits().at == at("2026-12-22T14:10"));
+    CHECK(h.sessions.script == SCRIPT && h.sessions.since == at("2026-12-22T14:16") && h.sessions.doneAt == NEVER && std::string(h.sessions.project) == "a b");
+    CHECK(h.sessions.wait(at("2026-12-22T15:17")) && !h.sessions.wait(at("2026-12-22T15:18")));
+    CHECK(parseUsage(R"({"attributes":{"script":2,"at":"2026-12-22T14:10","session":{"percent":1},"week":{"percent":2},"claude":null}})", 0, h.ownUsage, h.sessions, now));
+    CHECK(h.sessions.at == NEVER && !h.sessions.wait(now));                                     // nobody watches the sessions
+    const char *OLD = R"({"state":"x","attributes":{"session":{"percent":1,"resets_at":null},"week":{"percent":2,"resets_at":null}}})";
+    CHECK(!parseUsage(OLD, 0, h.ownUsage, h.sessions, now) && leftByOldScript(OLD) && leftByOldScript(R"({"state":"unavailable","attributes":{"restored":true}})"));
+    CHECK(!leftByOldScript("") && !leftByOldScript(R"({"state":"unknown","attributes":{}})"));
+
     // Only one of the two ways counts, and Home Assistant does not touch the other.
     s.usage = {true, {1, NEVER}, {2, NEVER}, NEVER};
-    CHECK(s.limits().week.percent == 2);
-    s.options.claude = true;
     CHECK(s.limits().week.percent == 54);
+    s.ownUsage.known = false;
+    CHECK(s.limits().week.percent == 2);                                                        // of an older script
+    s.options.claude = true;
+    CHECK(!s.limits().known);
+    s.ownUsage.known = true;
     CHECK(parseState(R"({"state":"ok","attributes":{}})", s) && s.limits().week.percent == 54 && !s.usage.known);
 }
 

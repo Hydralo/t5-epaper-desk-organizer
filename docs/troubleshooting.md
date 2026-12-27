@@ -10,7 +10,8 @@
 | **"Home Assistant refused the token"** | Create a [new token](home-assistant.md#in-home-assistant) and enter it in the settings. |
 | **"Home Assistant does not answer"** | Check the address. Use the number, such as `http://192.168.1.10:8123`, instead of a name. |
 | **A mailbox does not answer** | It needs an [app password](mail.md#1-get-an-app-password), not your usual one. |
-| **No numbers of Claude** | The Mac sleeps, or the board [does not find it](claude.md#set-it-up). |
+| **No numbers of Claude** | The Mac sleeps, or the board [does not find it](claude.md#straight-to-the-board). By way of Home Assistant, `last.log` next to the script tells whether the numbers arrived. |
+| **"Update claude_usage.sh"** | The script on your computer is from before 0.12.0. [How to update](claude.md#from-a-version-before-0120). |
 | **The board hangs** | Wait: after three minutes without progress it restarts by itself. |
 | **It fails again and again** | After three failed starts in a row the board offers the settings by itself. There you can install another version. |
 | **You cannot get into the settings** | Hold the button while pressing RST, and keep holding it for 3 seconds. This works without the network. |

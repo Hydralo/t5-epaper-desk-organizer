@@ -6,24 +6,29 @@
 # model and uses up nothing. This script never sees its sign-in or what is said in
 # a session, and it changes no settings of Claude Code.
 #
-#   claude_usage.sh install                                    macOS: from now on
-#   claude_usage.sh install http://homeassistant.local:8123    to Home Assistant as well
+#   claude_usage.sh install http://homeassistant.local:8123    macOS: to Home Assistant
+#   claude_usage.sh install                                    macOS: straight to the board
+#   claude_usage.sh uninstall
+#   claude_usage.sh connect http://homeassistant.local:8123    a new secret address in there
 #   claude_usage.sh pair                                       lets in another board
 #   claude_usage.sh unpair                                     forgets all boards
-#   claude_usage.sh uninstall
-#   claude_usage.sh refresh [address of Home Assistant]        once, for cron elsewhere
-#   claude_usage.sh serve                                      answers one request, for inetd
+#   claude_usage.sh refresh                                    the limits once, for cron elsewhere
 #   claude_usage.sh watch                                      keeps an eye on the sessions
+#   claude_usage.sh serve                                      answers one request, for inetd
 #
-# Only a board that it knows gets an answer. It gets to know the first one that
-# asks within half an hour after `install` or `pair`.
+# To Home Assistant this computer only sends, and nothing here can be reached from
+# outside. Straight to the board it has to listen at a port. Then only a board that
+# it knows gets an answer: the first one that asks within half an hour after
+# `install` or `pair`.
 #
 # It needs Claude Code, signed in with a Pro or Max plan, and jq, which is part
 # of macOS 15 and later.
 set -eu
 
 PORT=8765                               # the same as in firmware/src/main.cpp
-HOOK=desk_organizer_claude              # the same as in desk_organizer.yaml
+OLD_HOOK=desk_organizer_claude          # was the same for everybody before 0.12.0
+SCRIPT=2                                # the same as in firmware/src/data/state.h
+SOURCE=https://raw.githubusercontent.com/Hydralo/t5-epaper-desk-organizer/development
 REFRESH=desk-organizer.claude-usage     # every 15 minutes
 SERVE=desk-organizer.claude-serve       # when the board asks
 WATCH=desk-organizer.claude-watch       # all the time
@@ -32,6 +37,7 @@ case "$(uname)" in
     *) DIR="${XDG_CACHE_HOME:-$HOME/.cache}/desk-organizer" ;;
 esac
 AGENTS="$HOME/Library/LaunchAgents"
+FILES="$DIR/for Home Assistant"
 # launchd starts programs with hardly any PATH.
 PATH="$HOME/.local/bin:/opt/homebrew/bin:/usr/local/bin:/usr/bin:/bin:$PATH"
 
@@ -40,7 +46,7 @@ fail() {
     exit 1
 }
 
-refresh() {
+read_limits() {
     command -v claude > /dev/null || fail "Claude Code (the claude command) is not installed"
     command -v jq > /dev/null || fail "jq is not installed"
     # Your hooks are for real sessions, not for this. Outside of any project.
@@ -48,15 +54,190 @@ refresh() {
         --settings '{"disableAllHooks":true}' < /dev/null) || fail "Claude Code failed. Is it signed in?"
     limits=$(printf '%s\n' "$report" | jq -c 'select(.usage_report) | .usage_report.rate_limits.limits // []
         | def window($kind): map(select(.kind == $kind))[0] | if . then {percent: (.percent | round), resets_at} else null end;
-        {at: (now | todate), session: window("session"), week: window("weekly_all")} | select(.session and .week)')
+        {script: '$SCRIPT', at: (now | todate), session: window("session"), week: window("weekly_all")} | select(.session and .week)')
     # Happens now and then. The next try is in 15 minutes: asking again soon only makes it worse.
     [ -n "$limits" ] || fail "Claude Code did not tell the limits this time"
     mkdir -p "$DIR"
     printf '%s' "$limits" > "$DIR/limits.new"
     mv "$DIR/limits.new" "$DIR/limits.json"
     echo "$(date '+%F %T') $limits"
-    [ -z "$1" ] || curl -fsS --max-time 20 --retry 3 --retry-connrefused -H 'Content-Type: application/json' \
-        -d "$limits" "$1/api/webhook/$HOOK" || fail "Home Assistant did not take them"
+}
+
+# Also tells Home Assistant that this computer is still there, so it goes on
+# without new limits.
+refresh() {
+    trouble=
+    (read_limits) || trouble=yes
+    ! read_home || send || trouble=yes
+    [ -z "$trouble" ] || exit 1
+}
+
+# --- to Home Assistant -------------------------------------------------------
+
+# Three lines: the address of Home Assistant, the secret part of the address in
+# there, and whether to send the names of folders. $1: the file.
+read_home() {
+    url=
+    hook=
+    names=
+    { IFS= read -r url && IFS= read -r hook && IFS= read -r names; } 2> /dev/null < "${1:-$DIR/home}" || return 1
+}
+
+# Prints the status of the answer, 000 if there is none. The secret does not go
+# into the arguments, which every program can see. $1: which address, then
+# arguments for curl.
+call() {
+    at=$1
+    shift
+    printf 'url = "%s/api/webhook/%s"\n' "$url" "$at" |
+        curl -q -s -o /dev/null -w '%{http_code}' --connect-timeout 10 --max-time 20 "$@" -K - || true
+}
+
+# Sends the limits and, if somebody is watching, the sessions.
+send() {
+    [ -s "$DIR/limits.json" ] || return 1
+    read_news
+    printf '%s\n%s\n' "$(cat "$DIR/limits.json")" "${news:-null}" | jq -sc --arg names "$names" '.[0] + {claude: (.[1]
+        | if . == null then null else del(.news) | if $names == "yes" then . else del(.project, .done.project) end end)}' \
+        > "$DIR/message.$$" || return 1
+    status=$(call "$hook" -H 'Content-Type: application/json' --data-binary "@$DIR/message.$$")
+    rm -f "${DIR:?}/message.$$"
+    if [ "$status" != 200 ]; then
+        echo "Home Assistant did not take it ($status)" >&2
+        return 1
+    fi
+    : > "$DIR/sent"
+}
+
+# What Home Assistant needs to listen to this computer. Everything that comes in
+# is made a number, a time or a short text.
+write_package() {
+    mkdir -p "$FILES"
+    (umask 077 && cat > "$FILES/desk_organizer_claude.yaml") << END
+# Limits and sessions of Claude Code for the desk organizer, sent by
+# claude_usage.sh. Belongs into the folder \`packages\`, next to
+# desk_organizer.yaml. The webhook_id is a secret: who knows it can send numbers.
+
+template:
+  - triggers:
+      - trigger: webhook
+        webhook_id: $hook
+        allowed_methods: [POST]
+        local_only: true
+    conditions: >
+      {{ trigger.json is defined and trigger.json is mapping
+         and (trigger.json.session | default({})).percent | default('') | is_number
+         and (trigger.json.week | default({})).percent | default('') | is_number }}
+    sensor:
+      - name: Desk organizer Claude
+        unique_id: desk_organizer_claude
+        icon: mdi:gauge
+        device_class: timestamp
+        state: "{{ now().isoformat() }}"
+        attributes:
+          script: "{{ trigger.json.script | default(0) | int(0) }}"
+          heard: "{{ now().isoformat() }}"
+          at: "{{ (trigger.json.at | default('') | string | as_datetime(now()) | as_local).isoformat() }}"
+          session: >
+            {% set resets = trigger.json.session.resets_at | default('', true) | string | as_datetime(none) %}
+            {{ dict(percent=[[trigger.json.session.percent | int, 0] | max, 100] | min,
+                    resets_at=(resets | as_local).isoformat() if resets else none) }}
+          week: >
+            {% set resets = trigger.json.week.resets_at | default('', true) | string | as_datetime(none) %}
+            {{ dict(percent=[[trigger.json.week.percent | int, 0] | max, 100] | min,
+                    resets_at=(resets | as_local).isoformat() if resets else none) }}
+          claude: >
+            {% macro time(text) %}{% set t = text | default('', true) | string | as_datetime(none) %}{{ (t | as_local).isoformat() if t else '' }}{% endmacro %}
+            {% set c = trigger.json.claude | default(none) %}
+            {% if c is mapping %}
+              {% set done = c.done | default(none) %}
+              {{ dict(waiting=[[c.waiting | default(0) | int(0), 0] | max, 99] | min,
+                      project=(c.project | default('', true) | string)[:40],
+                      since=time(c.since), newest=time(c.newest),
+                      done=dict(project=(done.project | default('', true) | string)[:40], at=time(done.at)) if done is mapping else none) }}
+            {% else %}{{ none }}{% endif %}
+END
+}
+
+# A stranger gets 200 for an address that is not there, so only 405 is a proof:
+# this address exists, but wants something else than GET.
+connected() { [ "$(call "$1")" = 405 ]; }
+
+# Waits until Home Assistant listens at the secret address in `home.new`, and no
+# more at the one that everybody knows. Then `home.new` becomes `home`.
+join() {
+    mkdir -p "$DIR"
+    chmod 700 "$DIR"
+    [ -n "$hook" ] || hook=desk-organizer-$(od -An -N32 -tx1 /dev/urandom | tr -d ' \n')
+    if [ -z "$names" ]; then
+        names=no
+        if [ -t 0 ]; then
+            echo "May the screen say in which project folder Claude waits? Then the names of"
+            printf "these folders go to Home Assistant, which keeps them for days. [y/N] "
+            IFS= read -r answer || answer=
+            case "$answer" in [Yy]*) names=yes ;; esac
+        fi
+    fi
+    (umask 077 && printf '%s\n%s\n%s\n' "$url" "$hook" "$names" > "$DIR/home.new")
+    status=$(call "$hook")
+    case "$status" in
+        200 | 405) ;;
+        000) broken "Home Assistant" "Nothing answers at $url. Is the address right?" ;;
+        *) broken "Home Assistant" "$url answers with $status. Enter the address that ends up there, without a detour" ;;
+    esac
+    ok "Home Assistant answers"
+    told_old=
+    told_new=
+    seconds=0
+    while :; do
+        new=
+        old=
+        connected "$hook" && new=yes
+        connected "$OLD_HOOK" && old=yes
+        [ -z "$new" ] || [ -n "$old" ] || break
+        if [ -z "$new" ] && [ -z "$told_new" ]; then
+            told_new=yes
+            write_package
+            echo "Waiting for Home Assistant, for half an hour at most"
+            echo "  1. Copy desk_organizer_claude.yaml into the folder packages in Home Assistant."
+            echo "     It is here: $FILES"
+            echo "  2. In Home Assistant open Developer tools, YAML, and reload \"Template entities\"."
+            [ "$(uname)" != Darwin ] || open "$FILES" 2> /dev/null || true
+        fi
+        if [ -n "$old" ] && [ -z "$told_old" ]; then
+            told_old=yes
+            mkdir -p "$FILES"
+            echo "  The old desk_organizer.yaml is still at work. It takes numbers from everybody."
+            if curl -q -fsSL --max-time 20 -o "$FILES/desk_organizer.yaml" "$SOURCE/homeassistant/desk_organizer.yaml" 2> /dev/null; then
+                echo "  Replace it with the new one from the same folder, then reload as above."
+            else
+                echo "  Replace it with $SOURCE/homeassistant/desk_organizer.yaml, then reload as above."
+            fi
+            [ "$(uname)" != Darwin ] || open "$FILES" 2> /dev/null || true
+        fi
+        [ $seconds -lt 1800 ] || broken "Home Assistant" "It does not listen yet, so nothing was switched over. Do the steps above and run this again"
+        sleep 5
+        seconds=$((seconds + 5))
+    done
+    mv "$DIR/home.new" "$DIR/home"
+    for file in desk_organizer_claude.yaml desk_organizer.yaml; do rm -f "${FILES:?}/$file"; done
+    rmdir "$FILES" 2> /dev/null || true
+    ok "Home Assistant listens at a secret address"
+    if [ "$names" = yes ]; then ok "Names of project folders: sent"; else none "Names of project folders: not sent"; fi
+}
+
+# A new secret address, for example when somebody has seen the old one.
+connect() {
+    [ -n "$url" ] || fail "Which address? claude_usage.sh connect http://homeassistant.local:8123"
+    to=$url
+    echo "Connecting"
+    read_home "$DIR/home.new" || { hook=; names=; }
+    url=$to
+    join
+    if [ -s "$DIR/limits.json" ]; then
+        if send; then ok "Limits and sessions: sent"; else remark "Home Assistant did not take the numbers"; fi
+    fi
+    the_end "Done"
 }
 
 # What Claude Code says about its sessions, and what this script remembered of
@@ -97,12 +278,20 @@ look() {
     mv "$DIR/news.new" "$DIR/news.json"
 }
 
-# Every 5 seconds, or once a minute while no board asks.
+# Every 5 seconds, or once a minute while no board asks. For Home Assistant every
+# 10 seconds: nobody knows here whether a board asks there.
 watch() {
     mkdir -p "$DIR"
     told=
+    sent=
     while :; do
         look
+        if read_home; then
+            if [ "$told" = "$sent" ]; then sleep 10
+            elif send 2> /dev/null; then sent=$told; sleep 10
+            else sleep 60; fi
+            continue
+        fi
         [ -n "$(find "$DIR/asked" -mmin -30 2> /dev/null)" ] && pause=5 || pause=60
         # In small steps: a board may turn up.
         while [ $pause -gt 0 ]; do
@@ -248,13 +437,22 @@ install() {
     ok "Claude Code $(claude --version < /dev/null | cut -d' ' -f1)"
     mkdir -p "$DIR" "$AGENTS"
     chmod 700 "$DIR"
-    if ! problem=$(refresh "$1" 2>&1); then broken "Limits of your plan" "$problem"; fi
+    if ! problem=$(read_limits 2>&1); then broken "Limits of your plan" "$problem"; fi
     ok "$(jq -r '"Limits of your plan: 5 hours \(.session.percent)%, week \(.week.percent)%"' "$DIR/limits.json")"
-    [ -z "$1" ] || ok "Home Assistant has them too"
+    # Without an address it stays as it was. Before 0.12.0 it was only in here.
+    to=$url
+    [ -n "$to" ] || { { read_home || read_home "$DIR/home.new"; } && to=$url; } ||
+        to=$(sed -n 's/.*<string>background<\/string><string>\(http[^<]*\)<.*/\1/p' "$AGENTS/$REFRESH.plist" 2> /dev/null) || to=
+    if [ -n "$to" ]; then
+        read_home || read_home "$DIR/home.new" || { hook=; names=; }
+        url=$to
+        join
+    fi
     [ "$0" -ef "$DIR/claude_usage.sh" ] || cp "$0" "$DIR/claude_usage.sh"
     ok "This script copied to $DIR"
+    rm -f "${DIR:?}/sent"
     what="New limits every 15 minutes"
-    agent "$REFRESH" "<string>background</string><string>$1</string>" \
+    agent "$REFRESH" "<string>background</string>" \
         "<key>RunAtLoad</key><true/><key>StartInterval</key><integer>900</integer><key>ProcessType</key><string>Background</string>" "$what"
     ok "$what: running"
     what="Watching whether Claude waits for you"
@@ -264,6 +462,13 @@ install() {
         ok "$what: running"
     else
         remark "$what: this Claude Code is too old. Run: claude update, then install again"
+    fi
+    if [ -n "$to" ]; then
+        close_port
+        first_message
+        the_end "Done"
+        echo "On the board, choose Home Assistant under Claude in the settings."
+        return
     fi
     what="Answers for the board at port $PORT"
     agent "$SERVE" "<string>serve</string>" \
@@ -280,14 +485,35 @@ install() {
     count_boards
     if [ "$boards" -gt 0 ]; then
         ok "Paired boards: $boards, as before"
-    elif [ -n "$1" ]; then
-        none "Paired boards: none. To let a board ask this computer too: sh \"$DIR/claude_usage.sh\" pair"
     else
         address=$(ipconfig getifaddr en0 || ipconfig getifaddr en1 || true)
         echo "Only if the board does not find this computer, enter the address there: ${address:-$(scutil --get LocalHostName).local}"
         pair
     fi
     the_end "Done"
+}
+
+# With Home Assistant nobody has to reach this computer.
+close_port() {
+    was=
+    if running "$SERVE" || [ -e "$AGENTS/$SERVE.plist" ]; then was=yes; fi
+    remove_agent "$SERVE" "Port $PORT for the board"
+    for file in boards pairing outdated asked; do rm -f "${DIR:?}/${file:?}"; done
+    [ -n "$was" ] || return 0
+    if curl -q -s -o /dev/null --max-time 5 "http://127.0.0.1:$PORT/"; then remark "Something still answers at port $PORT. See: lsof -nP -iTCP:$PORT"; fi
+    echo "    If your router lets the board reach this computer, remove that rule."
+}
+
+# macOS may keep programs in the background from the local network without a word.
+first_message() {
+    what="First message to Home Assistant from the background"
+    seconds=0
+    while [ ! -e "$DIR/sent" ] && [ $seconds -lt 60 ]; do
+        sleep 1
+        seconds=$((seconds + 1))
+    done
+    if [ -e "$DIR/sent" ]; then ok "$what: arrived"
+    else remark "$what: did not arrive. See $DIR/last.log, and Privacy & Security, Local Network in System Settings"; fi
 }
 
 count_boards() {
@@ -297,6 +523,7 @@ count_boards() {
 
 # Waits for a board to introduce itself. serve() lets it in.
 pair() {
+    ! read_home || fail "This computer sends to Home Assistant, so no board can ask it. To change that: uninstall, then install without an address"
     mkdir -p "$DIR"
     chmod 700 "$DIR"
     count_boards
@@ -348,21 +575,27 @@ remove_agent() {
 
 uninstall() {
     echo "Removing"
+    at_home=
+    if read_home || read_home "$DIR/home.new"; then at_home=yes; fi
     if [ "$(uname)" = Darwin ]; then
         remove_agent "$REFRESH" "New limits every 15 minutes"
         remove_agent "$WATCH" "Watching whether Claude waits for you"
         remove_agent "$SERVE" "Answers for the board at port $PORT"
     fi
     if [ -d "$DIR" ]; then
-        for file in claude_usage.sh last.log limits.json limits.new sessions.json sessions.new news.json news.new asked boards pairing outdated; do
+        for file in claude_usage.sh last.log limits.json limits.new sessions.json sessions.new news.json news.new asked boards pairing outdated home home.new sent \
+            "for Home Assistant/desk_organizer_claude.yaml" "for Home Assistant/desk_organizer.yaml"; do
             rm -f "${DIR:?}/${file:?}"
         done
+        rm -f "${DIR:?}"/message.*
+        rmdir "$FILES" 2> /dev/null || true
         if rmdir "$DIR" 2> /dev/null; then ok "The script, its numbers and its log: removed"
         else remark "The script, its numbers and its log: removed. Other files are still in $DIR"; fi
     else
         none "The script, its numbers and its log: were not there"
     fi
     ok "Settings of Claude Code: never changed"
+    [ -z "$at_home" ] || remark "In Home Assistant delete packages/desk_organizer_claude.yaml and reload \"Template entities\""
     the_end "Done"
     echo "On the board, switch off Claude in the settings."
 }
@@ -376,13 +609,16 @@ case "$url" in
     *) fail "The address of Home Assistant looks like http://homeassistant.local:8123" ;;
 esac
 case "${1:-}" in
-    install) install "$url" ;;
-    refresh) refresh "$url" ;;
-    background) refresh "$url" > "$DIR/last.log" 2>&1 ;;
+    install) install ;;
+    connect) connect ;;
+    refresh)
+        [ -z "$url" ] || fail "Without the address. Connect once: claude_usage.sh connect $url"
+        refresh ;;
+    background) refresh > "$DIR/last.log" 2>&1 ;;
     serve) serve ;;
     watch) watch ;;
     pair) pair; the_end "Done" ;;
     unpair) unpair ;;
     uninstall) uninstall ;;
-    *) sed -n '2,23s/^# \{0,1\}//p' "$0" ;;
+    *) sed -n '2,25s/^# \{0,1\}//p' "$0" ;;
 esac

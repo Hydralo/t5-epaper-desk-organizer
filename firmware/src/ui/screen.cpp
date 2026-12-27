@@ -13,6 +13,8 @@ static constexpr size_t COLUMNS = 3;                // of the main page, at most
 static const Text BATTERY = {"Battery %d%%", "Батарея %d%%"};
 static const Text CHARGE = {"connect a charger", "подключи зарядку"};
 static const Text OPEN_PASSWORDS = {"Passwords are not encrypted", "Пароли не зашифрованы"};
+static const Text OLD_SCRIPT = {"Update claude_usage.sh", "Обновите claude_usage.sh"};
+static const Text NEEDS_NEWER = {"The one on the computer is too old", "Скрипт на компьютере устарел"};
 static const Text SEE_ABOUT = {"see About in the settings", "смотри About в настройках"};
 static const Text NO_UPDATES = {"No updates", "Обновлений нет"};
 static const Text IS_NEWEST = {"%s is the newest version", "%s самая новая"};
@@ -99,6 +101,7 @@ NoticeSet Screen::problems() const {
     if (!connected) out |= bitOf(Notice::ONLY_CLOCK);
     if (!problem.empty()) out |= bitOf(Notice::OLD_DATA);
     if (notEncrypted) out |= bitOf(Notice::NOT_ENCRYPTED);
+    if (oldScript) out |= bitOf(Notice::OLD_SCRIPT);
     for (const Widget *w : WIDGETS) {
         if (w->silent && s.*w->silent) out |= bitOf(Notice::NO_ANSWER);
         if (w->problems) out |= w->problems(*this);
@@ -127,6 +130,10 @@ void Screen::tell(Notice what, int value, Told &out) const {
         case Notice::NOT_ENCRYPTED:
             out.title = t(OPEN_PASSWORDS);
             out.text = t(SEE_ABOUT);
+            break;
+        case Notice::OLD_SCRIPT:
+            out.title = t(OLD_SCRIPT);
+            out.text = t(NEEDS_NEWER);
             break;
         case Notice::NOT_INSTALLED:
             out.title = t(NOT_INSTALLED);
