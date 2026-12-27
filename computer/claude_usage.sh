@@ -26,10 +26,8 @@
 set -eu
 
 PORT=8765                               # the same as in firmware/src/main.cpp
-OLD_HOOK=desk_organizer_claude          # was the same for everybody before 0.12.0
 SCRIPT=4                                # the same as in firmware/src/data/state.h
 PACKAGE=2                               # raised when the file for Home Assistant changes
-SOURCE=https://raw.githubusercontent.com/Hydralo/t5-epaper-desk-organizer/development
 REFRESH=desk-organizer.claude-usage     # every 15 minutes
 SERVE=desk-organizer.claude-serve       # when the board asks
 WATCH=desk-organizer.claude-watch       # all the time
@@ -180,8 +178,8 @@ END
 # this address exists, but wants something else than GET.
 connected() { [ "$(call "$1")" = 405 ]; }
 
-# Waits until Home Assistant listens at the secret address in `home.new`, and no
-# more at the one that everybody knows. Then `home.new` becomes `home`.
+# Waits until Home Assistant listens at the secret address in `home.new`. Then
+# `home.new` becomes `home`.
 join() {
     mkdir -p "$DIR"
     chmod 700 "$DIR"
@@ -203,17 +201,11 @@ join() {
         *) broken "Home Assistant" "$url answers with $status. Enter the address that ends up there, without a detour" ;;
     esac
     ok "Home Assistant answers"
-    told_old=
-    told_new=
+    told=
     seconds=0
-    while :; do
-        new=
-        old=
-        connected "$hook" && new=yes
-        connected "$OLD_HOOK" && old=yes
-        [ -z "$new" ] || [ -n "$old" ] || break
-        if [ -z "$new" ] && [ -z "$told_new" ]; then
-            told_new=yes
+    until connected "$hook"; do
+        if [ -z "$told" ]; then
+            told=yes
             write_package
             echo "Waiting for Home Assistant, for half an hour at most"
             echo "  1. Copy desk_organizer_claude.yaml into the folder packages in Home Assistant,"
@@ -222,23 +214,12 @@ join() {
             echo "  2. In Home Assistant open Developer tools, YAML, and reload \"Template entities\"."
             [ "$(uname)" != Darwin ] || open "$FILES" 2> /dev/null || true
         fi
-        if [ -n "$old" ] && [ -z "$told_old" ]; then
-            told_old=yes
-            mkdir -p "$FILES"
-            echo "  The old desk_organizer.yaml is still at work. It takes numbers from everybody."
-            if curl -q -fsSL --max-time 20 -o "$FILES/desk_organizer.yaml" "$SOURCE/homeassistant/desk_organizer.yaml" 2> /dev/null; then
-                echo "  Replace it with the new one from the same folder, then reload as above."
-            else
-                echo "  Replace it with $SOURCE/homeassistant/desk_organizer.yaml, then reload as above."
-            fi
-            [ "$(uname)" != Darwin ] || open "$FILES" 2> /dev/null || true
-        fi
         [ $seconds -lt 1800 ] || broken "Home Assistant" "It does not listen yet, so nothing was switched over. Do the steps above and run this again"
         sleep 5
         seconds=$((seconds + 5))
     done
     mv "$DIR/home.new" "$DIR/home"
-    for file in desk_organizer_claude.yaml desk_organizer.yaml; do rm -f "${FILES:?}/$file"; done
+    rm -f "${FILES:?}/desk_organizer_claude.yaml"
     rmdir "$FILES" 2> /dev/null || true
     ok "Home Assistant listens at a secret address"
     if [ "$names" = yes ]; then ok "Names of project folders: sent"; else none "Names of project folders: not sent"; fi
@@ -357,8 +338,6 @@ door_open() {
 }
 
 refuse() {
-    # Firmware before 0.10.0 has no code. Let pair() tell.
-    [ -n "$code" ] || [ -z "$board" ] || ! door_open || : > "$DIR/outdated"
     printf 'HTTP/1.1 403 Forbidden\r\nContent-Type: application/json\r\nContent-Length: 2\r\nConnection: close\r\n\r\n{}'
     exit 0
 }
@@ -375,14 +354,12 @@ serve() {
     IFS= read -r $patience request || request=
     lines=0
     code=
-    board=
     while [ $lines -lt 50 ] && IFS= read -r $patience line && [ -n "${line%"$end"}" ]; do
         lines=$((lines + 1))
         line=${line%"$end"}
         case "$line" in
             [Xx]-[Dd]esk-[Oo]rganizer:*) code=${line#*:}; code=${code# } ;;
-            [Uu]ser-[Aa]gent:*ESP32*) board=yes ;;
-            [Oo]rigin:*) code=; board=; break ;;    # a page in a browser
+            [Oo]rigin:*) code=; break ;;    # a page in a browser
         esac
     done
     case "$request" in 'GET '*) ;; *) code= ;; esac
@@ -429,6 +406,8 @@ the_end() {
 }
 running() { launchctl print "gui/$(id -u)/$1" > /dev/null 2>&1; }
 
+installed() { running "$1" || [ -e "$AGENTS/$1.plist" ]; }
+
 # Writes what launchd should do and starts it. $1: name, $2: arguments, $3: when,
 # $4: what it is good for.
 agent() {
@@ -468,10 +447,9 @@ install() {
     chmod 700 "$DIR"
     if ! problem=$(read_limits 2>&1); then broken "Limits of your plan" "$problem"; fi
     ok "$(jq -r '"Limits of your plan: 5 hours \(.session.percent)%, week \(.week.percent)%"' "$DIR/limits.json")"
-    # Without an address it stays as it was. Before 0.12.0 it was only in here.
+    # Without an address it stays as it was.
     to=$url
-    [ -n "$to" ] || { { read_home || read_home "$DIR/home.new"; } && to=$url; } ||
-        to=$(sed -n 's/.*<string>background<\/string><string>\(http[^<]*\)<.*/\1/p' "$AGENTS/$REFRESH.plist" 2> /dev/null) || to=
+    [ -n "$to" ] || { { read_home || read_home "$DIR/home.new"; } && to=$url; } || to=
     if [ -n "$to" ]; then
         read_connection
         url=$to
@@ -524,11 +502,9 @@ install() {
 
 # With Home Assistant nobody has to reach this computer.
 close_port() {
-    was=
-    if running "$SERVE" || [ -e "$AGENTS/$SERVE.plist" ]; then was=yes; fi
+    for file in boards pairing asked; do rm -f "${DIR:?}/${file:?}"; done
+    installed "$SERVE" || return 0
     remove_agent "$SERVE" "Port $PORT for the board"
-    for file in boards pairing outdated asked; do rm -f "${DIR:?}/${file:?}"; done
-    [ -n "$was" ] || return 0
     if curl -q -s -o /dev/null --max-time 5 "http://127.0.0.1:$PORT/"; then remark "Something still answers at port $PORT. See: lsof -nP -iTCP:$PORT"; fi
     echo "    If your router lets the board reach this computer, remove that rule."
 }
@@ -558,16 +534,11 @@ pair() {
     count_boards
     before=$boards
     known_came=
-    rm -f "${DIR:?}/outdated"
     (umask 077 && echo $(($(date +%s) + 1800)) > "$DIR/pairing")
     echo "Waiting for the board, for half an hour at most"
     echo "  On the board: choose Claude and this computer in the settings and save."
     echo "  Is that done already? Then choose \"Get new data now\" in its menu."
     while door_open; do
-        if [ -e "$DIR/outdated" ]; then
-            rm -f "${DIR:?}/outdated"
-            remark "A board has asked that is older than 0.10.0. Update it first, this goes on waiting"
-        fi
         if [ -z "$known_came" ] && [ "$DIR/asked" -nt "$DIR/pairing" ] && door_open; then
             known_came=yes
             none "A board that is paired already has asked, and got its answer. Was it this one? Then press Ctrl-C"
@@ -591,7 +562,7 @@ unpair() {
 
 # $1: name, $2: what it was good for
 remove_agent() {
-    if ! running "$1" && [ ! -e "$AGENTS/$1.plist" ]; then
+    if ! installed "$1"; then
         none "$2: was not there"
         return
     fi
@@ -609,11 +580,12 @@ uninstall() {
     if [ "$(uname)" = Darwin ]; then
         remove_agent "$REFRESH" "New limits every 15 minutes"
         remove_agent "$WATCH" "Watching whether Claude waits for you"
-        remove_agent "$SERVE" "Answers for the board at port $PORT"
+        # With Home Assistant there is none.
+        if [ -z "$at_home" ] || installed "$SERVE"; then remove_agent "$SERVE" "Answers for the board at port $PORT"; fi
     fi
     if [ -d "$DIR" ]; then
-        for file in claude_usage.sh last.log limits.json limits.new sessions.json sessions.new news.json news.new asked boards pairing outdated home home.new sent \
-            "for Home Assistant/desk_organizer_claude.yaml" "for Home Assistant/desk_organizer.yaml"; do
+        for file in claude_usage.sh last.log limits.json limits.new sessions.json sessions.new news.json news.new asked boards pairing home home.new sent \
+            "for Home Assistant/desk_organizer_claude.yaml"; do
             rm -f "${DIR:?}/${file:?}"
         done
         rm -f "${DIR:?}"/message.*
