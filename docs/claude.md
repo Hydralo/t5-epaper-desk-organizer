@@ -6,7 +6,7 @@ Shows how much of the 5 hours and of the week of your Claude plan is used, and w
 
 <img src="screens/page_claude.png" alt="The page of Claude: both limits, and four sessions of which two wait" width="480">
 
-**You need** a Mac with [Claude Code](https://code.claude.com/docs/en/overview), signed in with a Pro or Max plan. On macOS 14 and older also `jq` (`brew install jq`). A small script on the Mac sends the numbers.
+**You need** [Claude Code](https://code.claude.com/docs/en/overview), signed in with a Pro or Max plan. A small script on the same computer sends the numbers. The steps below are for a Mac, on macOS 14 and older also with `jq` (`brew install jq`). On Linux you [set it up by hand](../CONTRIBUTING.md#the-script-for-claude).
 
 [With Home Assistant](#with-home-assistant) · [Without Home Assistant](#without-home-assistant) · [Notifications](#notifications) · [If it does not work](#if-it-does-not-work) · [Remove it](#remove-it)
 
@@ -79,4 +79,4 @@ To change between with and without Home Assistant, remove it first and then inst
 
 ---
 
-What leaves your Mac and who can see it: [Passwords and privacy](security.md#the-script-for-claude). How the script works, and Linux: [Development](../CONTRIBUTING.md#the-script-for-claude).
+What leaves your Mac and who can see it: [Passwords and privacy](security.md#the-script-for-claude). How the script works: [Development](../CONTRIBUTING.md#the-script-for-claude).
