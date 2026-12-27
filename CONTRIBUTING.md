@@ -67,7 +67,7 @@ c++ -std=c++17 -Isrc -I$JSON -o test tools/test.cpp src/core/schedule.cpp src/da
 
 More commands: `connect <address>` makes a new secret address, `pair` lets in another board, `unpair` forgets all of them. Its log is `~/Library/Application Support/desk-organizer/last.log`.
 
-**On Linux** there is no `install`. Let cron call `claude_usage.sh refresh` every 15 minutes and let systemd keep `claude_usage.sh watch` running. With Home Assistant run `claude_usage.sh connect http://192.168.1.10:8123` once. Without it let systemd or inetd start `claude_usage.sh serve` at port 8765, and run `claude_usage.sh pair` once.
+**On Linux** there is no `install`. Let cron call `claude_usage.sh refresh` every 15 minutes and let systemd keep `claude_usage.sh watch` running. With Home Assistant run `claude_usage.sh connect http://192.168.1.10:8123` once. Without it let systemd or inetd start `claude_usage.sh serve` at port 8765, run `claude_usage.sh pair` once, and enter the address of the computer in the settings of the board: only a Mac is found by itself.
 
 ## Adding something new
 

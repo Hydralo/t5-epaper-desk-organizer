@@ -36,7 +36,7 @@ The clock and the date are always there. What is below is up to you: choose **Se
 
 **Automatic** is the default. Only widgets with something to show appear. The calendar comes first and takes the free room; without it, the weather does. Then come the printer and Claude, and mail if something is unread.
 
-<img src="layouts.png" alt="The settings of the main page on a phone, next to eight examples with the calendar, the printer, mail and weather in different sizes" width="800">
+<img src="layouts.png" alt="The settings of the main page on a phone, next to eight examples with the calendar, the printer, mail, the weather and Claude in different sizes" width="800">
 
 A widget says more in a larger place: the printer adds the layer, the temperatures and the spool, mail adds the senders and then the subjects. Only the calendar, the weather and mail that the board reads itself have more to say in a wide place, so only they get one. They also take the room of a place with nothing to show. If there is none of them, it stays empty.
 

@@ -2,15 +2,14 @@
 
 # T5 E-Paper Desk Organizer
 
-**Clock, weather and mail on a quiet paper screen. With Home Assistant also your calendar and 3D printer.**<br>
-No server and no cloud account of ours: the board gets its data and draws everything itself.<br>
+**A quiet paper screen for your desk: time, weather, mail, calendar, 3D printer and the limits of Claude at a glance.**<br>
+The board works on its own, without a subscription. Only the calendar and the printer need Home Assistant.<br>
 Firmware for the **LilyGO T5 4.7" E-Paper S3 (V2.3)**, 960×540.
 
 [![Build](https://github.com/Hydralo/t5-epaper-desk-organizer/actions/workflows/build.yml/badge.svg)](https://github.com/Hydralo/t5-epaper-desk-organizer/actions/workflows/build.yml)
 [![License: MIT](https://img.shields.io/badge/license-MIT-black)](LICENSE)
 ![ESP32-S3](https://img.shields.io/badge/ESP32--S3-LilyGO_T5_4.7%22-E7352C?logo=espressif&logoColor=white)
 [![PlatformIO](https://img.shields.io/badge/PlatformIO-Arduino-F5822A?logo=platformio&logoColor=white)](https://platformio.org)
-[![Home Assistant](https://img.shields.io/badge/Home_Assistant-2024.10+-18BCF2?logo=homeassistant&logoColor=white)](https://www.home-assistant.io)
 
 <img src="docs/hero.png" alt="The main screen: a large clock, the date and the weather, events of today and tomorrow, a print at 71 percent and unread mail" width="800">
 
@@ -31,11 +30,11 @@ Firmware for the **LilyGO T5 4.7" E-Paper S3 (V2.3)**, 960×540.
 | **Clock** | the time and the date, always | Wi-Fi |
 | **Weather** | now, the next hours and days, for any city | Wi-Fi |
 | **Mail** | how many unread messages, who wrote and about what | an [app password](docs/mail.md) |
-| **Claude** | how much of your limits is used, and which sessions of Claude Code wait for you | a [Mac](docs/claude.md) |
-| **Calendar** | today and tomorrow, from iCloud, Google and others | [Home Assistant](docs/home-assistant.md) |
-| **3D printer** | progress of a Bambu Lab print and the filament on each spool | [Home Assistant](docs/home-assistant.md) |
+| **Claude** | how much of your limits is used, and which sessions of Claude Code wait for you | [Claude Code](docs/claude.md) with a Pro or Max plan, on a Mac or Linux |
+| **Calendar** | today and tomorrow, from iCloud, Google and others | [Home Assistant](docs/home-assistant.md) with your calendar |
+| **3D printer** | progress of a Bambu Lab print and the filament on each spool | [Home Assistant](docs/home-assistant.md) with ha-bambulab |
 
-What has nothing to show takes no room. You choose the [layout](docs/manual.md#main-page), black on white or white on black, and English or Russian. At night the Wi-Fi rests and the clock goes on.
+What has nothing to show takes no room. You choose the [layout](docs/manual.md#main-page), black on white or white on black, and English or Russian. At night the board fetches nothing, but the clock keeps running.
 
 | | |
 |:---:|:---:|
@@ -46,7 +45,7 @@ What has nothing to show takes no room. You choose the [layout](docs/manual.md#m
 | ![Mail page with five messages](docs/screens/page_mail.png) | ![Main page, white on black](docs/screens/dark.png) |
 | Mail page | White on black |
 | ![Page of Claude with both limits and four sessions](docs/screens/page_claude.png) | ![Main page with the sessions of Claude](docs/screens/claude.png) |
-| Claude: limits and sessions | The same on the main page |
+| Claude page with limits and sessions | Claude on the main page, in a wide place |
 
 <sub>These pictures are drawn on a computer by the same code that runs on the board.</sub>
 
@@ -63,7 +62,7 @@ What has nothing to show takes no room. You choose the [layout](docs/manual.md#m
 > When you save the settings for the first time (step 3), the board writes a random key into its chip to encrypt your passwords. **This cannot be undone**, but the board can still be used with any other firmware. [More about it](docs/security.md#the-permanent-key)
 
 1. **Install.** Connect the board to a computer and open the **[installation page](https://hydralo.github.io/t5-epaper-desk-organizer/)** in Chrome, Edge or Firefox. It shows which buttons to press and puts the newest version on the board in about two minutes.
-2. **Join the board.** Scan the QR code on its screen with a phone. The settings page opens by itself.
+2. **Join the board.** Press RST, then scan the QR code on its screen with a phone. The settings page opens by itself.
 3. **Enter your Wi-Fi** (2.4 GHz) and your city, and save. The clock and the forecast appear.
 
 <img src="docs/screens/setup.png" alt="The setup screen with a QR code, the name of the network and its password" width="480">
@@ -78,11 +77,11 @@ Up to five mailboxes: Gmail, iCloud and most others, but not Outlook.com or Prot
 
 ### Claude
 
-One command on a Mac with Claude Code, then a switch on the board. It works with and without Home Assistant. [Set up Claude](docs/claude.md)
+A small script on the computer with Claude Code sends the numbers, straight to the board or through Home Assistant. On a Mac it installs itself, on Linux you [set it up by hand](CONTRIBUTING.md#the-script-for-claude). [Set up Claude](docs/claude.md)
 
 ### Calendar and 3D printer
 
-They come by way of Home Assistant: one file and a token. [Set up Home Assistant](docs/home-assistant.md)
+Both come from Home Assistant, where your calendar or [ha-bambulab](https://github.com/greghesp/ha-bambulab) has to be set up. The board then needs one file in there and a token. [Set up Home Assistant](docs/home-assistant.md)
 
 ## Everyday use
 
@@ -104,7 +103,7 @@ Everything else is in the [manual](docs/manual.md).
 
 ## Help
 
-- **Upload fails?** Press RST and try again within a minute.
+- **Installation fails?** Hold BOOT, press RST, release BOOT and try again. The cable must carry data.
 - **No Wi-Fi?** Check the password. The board needs 2.4 GHz.
 - **Something else?** See [If something goes wrong](docs/troubleshooting.md), or [open an issue](https://github.com/Hydralo/t5-epaper-desk-organizer/issues).
 
