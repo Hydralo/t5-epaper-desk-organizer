@@ -231,7 +231,6 @@ NoticeSet Screen::onPart() const {
 void Screen::unreadBar(Page page) {
     const std::vector<Item> all = unread(page);
     if (all.empty()) return;
-    fill(0, TOAST.y - 8, W, TOAST.y, WHITE);
     drawToast(all[0], all.size() > 1 ? format(t(MORE), static_cast<int>(all.size() - 1)) : all[0].at == NEVER ? "" : when(all[0].at));
 }
 

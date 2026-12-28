@@ -15,7 +15,7 @@ constexpr int BLACK = 0, GRAY = 4, LIGHT = 11, WHITE = 15;
 struct Area { int x, y, w, h; };
 constexpr int FOOT_Y = 519;                 // middle of the line with the pages and the power
 constexpr int TITLE_CLOCK = 6;              // the pitch of the clock on every page but the main one
-constexpr Area TOAST{28, 446, W - 56, 56};
+constexpr Area TOAST{0, 438, W, 64};        // with the white around it
 struct Span { int x0, x1; };
 
 struct Clock {
@@ -72,7 +72,8 @@ public:
     void title(Icon icon, const std::string &name, const std::string &note = "", bool strong = false);
     // `x` and `pitch` have to be even.
     Clock clock(int pitch, int x, int y);
-    // The black bar at the bottom, on the place TOAST in the frame.
+    // The black bar at the bottom, on the place TOAST in the frame. The white
+    // above it keeps it apart from whatever it lies on.
     void drawToast(const Told &told, const std::string &time = "");
 
     const char *t(const Text &text) const { return options.russian ? text.ru : text.en; }

@@ -263,12 +263,12 @@ bool Canvas::clockDots(uint8_t *image, const Clock &clock, Minutes shown, Minute
 // --- the bar at the bottom ---------------------------------------------------
 
 void Canvas::drawToast(const Told &toast, const std::string &time) {
-    const int x0 = TOAST.x, x1 = TOAST.x + TOAST.w, y = TOAST.y + 37;
-    fill(x0, TOAST.y, x1, TOAST.y + TOAST.h, WHITE);
-    fill(x0 + 4, TOAST.y, x1 - 4, TOAST.y + TOAST.h, BLACK);
-    fill(x0, TOAST.y + 4, x1, TOAST.y + TOAST.h - 4, BLACK);
-    fill(x0 + 1, TOAST.y + 1, x1 - 1, TOAST.y + TOAST.h - 1, BLACK);
-    icon(x0 + 16, TOAST.y + 16, toast.icon, 2, WHITE);
+    const int x0 = M, x1 = W - M, top = TOAST.y + 8, bottom = TOAST.y + TOAST.h, y = top + 37;
+    fill(TOAST.x, TOAST.y, TOAST.x + TOAST.w, bottom, WHITE);
+    fill(x0 + 4, top, x1 - 4, bottom, BLACK);
+    fill(x0, top + 4, x1, bottom - 4, BLACK);
+    fill(x0 + 1, top + 1, x1 - 1, bottom - 1, BLACK);
+    icon(x0 + 16, top + 16, toast.icon, 2, WHITE);
     int x = x0 + 54, right = x1 - 20;
     x += text(x, y, toast.title, bold26, WHITE) + 16;
     if (!time.empty()) right -= text(right, y, time, medium26, WHITE, true) + 16;

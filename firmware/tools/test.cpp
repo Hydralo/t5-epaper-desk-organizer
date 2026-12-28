@@ -256,7 +256,7 @@ static void testBar() {
     State s;
     parseState(DATA, s);
     s.waiting = s.calendarError = s.printerError = s.mailError = s.claudeError = false;
-    const size_t above = W / 2 * (TOAST.y - 8);
+    const size_t above = W / 2 * TOAST.y;
     for (Page page : {PAGE_MAIN, PAGE_CALENDAR, PAGE_PRINTER}) {
         Screen plain(other, s, now), told(frame, s, now);
         told.notices.add(Notice::NEW_VERSION, now, 300);
@@ -268,6 +268,16 @@ static void testBar() {
         if (page != PAGE_MAIN) CHECK(!memcmp(frame, other, above));
         CHECK(memcmp(frame + above, other + above, sizeof(frame) - above));
     }
+    // It brings the white line along, whoever draws it: the board also puts it over an old page.
+    memset(frame, 0, sizeof(frame));
+    Told told;
+    told.title = "Connecting";
+    Screen(frame, s, now).drawToast(told);
+    for (int y = TOAST.y - 1; y < TOAST.y + 8; y++) {
+        for (int x = 0; x < W; x++) CHECK((frame[(y * W + x) / 2] >> (x & 1 ? 4 : 0) & 15) == (y < TOAST.y ? 0 : 15));
+    }
+    CHECK(!frame[(TOAST.y + 8) * W / 2 + W / 4]);
+
     Screen own(frame, s, now);
     own.notices.add(Notice::PRINT_DONE, now);
     own.mailProblem = "x";
