@@ -17,7 +17,17 @@
 
 ## The journal
 
-The board notes starts, crashes, updates, sources that failed and when they came back. Choose **Settings**, then **About** and **Journal**. An entry is only a code and a few numbers, so it is safe to put into a bug report. **Copy** and **Save as a file** are there for that; the window that a phone opens by itself can only copy. It takes 16 KB of flash; when that is full, the oldest entries go. The code of a failed source is that of HTTP, for example 401 for a refused token, or below zero for no answer. For Wi-Fi it is the [reason](https://docs.espressif.com/projects/esp-idf/en/v4.4.7/esp32s3/api-guides/wifi.html#wi-fi-reason-code), for example 201 for a network that was not found. If an update stops on the way, the entry says where, why and how strong the Wi-Fi was: about -60 dBm is good, below -80 is weak.
+The board notes starts, crashes, updates, everything that failed with its cause, and when it worked again. A failure that goes on is noted once, and again only if its cause changes. For example:
+
+```
+Wi-Fi failed: the network was not found (201)
+The weather service failed: no answer in time (-11)
+Mailbox 2 failed: cannot sign in, it says UNAVAILABLE
+The download stopped at 43%: GitHub went silent, Wi-Fi -61 dBm
+Start of version 0.15.2: crash while drawing on the screen (4)
+```
+
+Choose **Settings**, then **About** and **Journal**. An entry is only a code and a few numbers, which the page puts into words, so it is safe to put into a bug report. **Copy** and **Save as a file** are there for that; the window that a phone opens by itself can only copy. The journal takes 16 KB of flash; when that is full, the oldest entries go. The number in brackets is the code of HTTP, or below zero that of the connection. For Wi-Fi it is the [reason](https://docs.espressif.com/projects/esp-idf/en/v4.4.7/esp32s3/api-guides/wifi.html#wi-fi-reason-code). A strength of the Wi-Fi about -60 dBm is good, below -80 is weak.
 
 ## Report a problem
 

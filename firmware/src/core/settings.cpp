@@ -127,6 +127,7 @@ void saveMailNew(bool on) {
 
 String saveSettings(const Settings &s) {
     String error;
+    int trouble = 0;
     Preferences p;
     p.begin("organizer", false);
     std::vector<uint8_t> sealed;
@@ -135,15 +136,22 @@ String saveSettings(const Settings &s) {
         // Leave them alone: next time it may work, and there is nothing to write instead.
     } else if (!sealed.empty()) {
         // Old open ones stay until hideExposed(): removing them here would not wipe them.
-        if (p.putBytes("secrets", sealed.data(), sealed.size()) != sealed.size()) error = "No room for the passwords";
+        if (p.putBytes("secrets", sealed.data(), sealed.size()) != sealed.size()) {
+            error = "No room for the passwords";
+            trouble = NO_ROOM;
+        }
     } else if (!s.mail.empty()) {
         error = "This chip cannot encrypt, so it does not keep mail passwords. Remove the mailboxes";
+        trouble = NO_ENCRYPTION;
     } else {
         p.remove("secrets");
         p.putString("password", s.password);
         p.putString("token", s.token);
     }
-    p.putString("ssid", s.ssid);
+    if (!p.putString("ssid", s.ssid) && !s.ssid.isEmpty() && error.isEmpty()) {
+        error = "The flash did not take the settings";
+        trouble = NOT_SAVED;
+    }
     p.putString("server", s.server);
     p.putInt("mail_every", s.mailMinutes);
     p.putBool("mail_new", s.mailNew);
@@ -164,6 +172,7 @@ String saveSettings(const Settings &s) {
     p.putInt("night_from", o.nightStart);
     p.putInt("night_to", o.nightEnd);
     p.end();
+    if (trouble) Journal::write(TROUBLE, trouble);
     return error;
 }
 
@@ -186,7 +195,13 @@ String badge() {
 }
 
 void hideExposed(Settings &s) {
-    if (!Vault::hasKey() || Vault::seal(pack(s)).empty()) return;       // first be sure that it works
+    if (!Vault::hasKey()) return;                   // the journal has the reason
+    if (Vault::seal(pack(s)).empty()) {             // first be sure that it works
+        RTC_DATA_ATTR static bool noted = false;
+        if (!noted) Journal::write(TROUBLE, NOT_ENCRYPTED);
+        noted = true;
+        return;
+    }
     eraseSettings();
     nvs_flash_init();
     s.exposed = false;

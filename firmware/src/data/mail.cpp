@@ -1,5 +1,7 @@
 #include "data/mail.h"
 
+#include "core/journal.h"
+
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
@@ -225,6 +227,24 @@ void Letters::add(const Letter &letter) {
 
 const char WRONG_PASSWORD[] = "the app password was refused";
 
+// What failed, and why if the server says so: its code in brackets, never its
+// words. If the connection has gone, that is the cause of everything else.
+static std::string failure(const char *what, const std::string &answer) {
+    if (answer.compare(0, 10, "the server") == 0) return answer;
+    const int code = mailCode(answer);
+    if (!code) return what;
+    const size_t open = answer.find('['), end = answer.find_first_of(" ]", open);
+    return std::string(what) + " " + answer.substr(open, end - open) + "]";
+}
+
+// It was not the password: that may be right and work the next time.
+static bool notNow(const std::string &answer) {
+    for (const char *code : {"UNAVAILABLE", "INUSE", "SERVERBUG", "LIMIT", "THROTTLED"}) {
+        if (answer.find(std::string("[") + code) != std::string::npos) return true;
+    }
+    return false;
+}
+
 // --- protocol --------------------------------------------------------------
 
 namespace {
@@ -337,15 +357,17 @@ std::string readInbox(const MailLink &link, const std::string &user, const std::
     if (!quoted(user, name) || !quoted(password, secret)) return "only Latin letters in the password";
     // What the server says about a failed login may repeat the name: leave it out.
     error = imap.ask("LOGIN " + name + " " + secret);
-    if (!error.empty()) return error.compare(0, 2, "NO") == 0 ? WRONG_PASSWORD : "cannot sign in";
-    if (!imap.ask("EXAMINE INBOX").empty()) return "no inbox";      // unlike SELECT, changes nothing
+    if (!error.empty()) return error.compare(0, 2, "NO") == 0 && !notNow(error) ? WRONG_PASSWORD : failure("cannot sign in", error);
+    error = imap.ask("EXAMINE INBOX");                      // unlike SELECT, changes nothing
+    if (!error.empty()) return failure("no inbox", error);
     error = imap.ask(std::string("UID SEARCH UNSEEN UNDELETED") + (quiet ? " X-GM-RAW \"-category:promotions -category:social\"" : ""));
-    if (!error.empty()) return "cannot search the inbox";
+    if (!error.empty()) return failure("cannot search the inbox", error);
 
     if (titles && !imap.newest.empty()) {
         std::string list;
         for (uint32_t id : imap.newest) list += (list.empty() ? "" : ",") + std::to_string(id);
-        if (!imap.ask("UID FETCH " + list + " (INTERNALDATE BODY.PEEK[HEADER.FIELDS (FROM SUBJECT)])").empty()) return "cannot read the messages";
+        error = imap.ask("UID FETCH " + list + " (INTERNALDATE BODY.PEEK[HEADER.FIELDS (FROM SUBJECT)])");
+        if (!error.empty()) return failure("cannot read the messages", error);
         for (size_t i = 0; i + 1 < imap.fetched.size(); i += 2) {
             size_t date = imap.fetched[i].find("INTERNALDATE \"");
             Letters::Letter letter;

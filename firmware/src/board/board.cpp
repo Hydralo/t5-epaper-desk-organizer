@@ -1,5 +1,8 @@
 #include "board/board.h"
 
+#include "board/guard.h"
+#include "core/journal.h"
+
 #include <Wire.h>
 #include <driver/rtc_io.h>
 #include <esp_ipc_isr.h>
@@ -114,10 +117,12 @@ void Board::show() {
     if (!buffer) return;
     if (rotated) turn(buffer, FRAME_BYTES);
     if (dark) invert(buffer, FRAME_BYTES);
+    const Step before = Guard::doing(DRAWING);
     powerOn();
     epd_clear();
     epd_draw_grayscale_image(epd_full_screen(), buffer);
     Board::rest();
+    Guard::doing(before);
 }
 
 void Board::showPart(const Area &a) {
@@ -132,10 +137,12 @@ void Board::showPart(const Area &a) {
         area.y = H - a.y - a.h;
     }
     if (dark) invert(image, a.w / 2 * a.h);
+    const Step before = Guard::doing(DRAWING);
     powerOn();
     epd_clear_area(area);
     epd_draw_image(area, image, BLACK_ON_WHITE);
     Board::rest();
+    Guard::doing(before);
     free(image);
 }
 
@@ -180,10 +187,12 @@ void Board::showChange(const uint8_t *before) {
             turn(ink, size);
         }
         Rect_t area = {.x = 0, .y = rotated ? H - bottom : top, .width = W, .height = bottom - top};
+        const Step doing = Guard::doing(DRAWING);
         powerOn();
         if (lighter) epd_draw_image(area, white, WHITE_ON_WHITE);
         epd_draw_image(area, ink, BLACK_ON_WHITE);
         Board::rest();
+        Guard::doing(doing);
     }
     free(white);
     free(ink);
@@ -232,11 +241,15 @@ static uint32_t readClockChip() {
     openClockBus();
     Wire.beginTransmission(CLOCK_ADDRESS);
     Wire.write((uint8_t)2);
-    bool ok = Wire.endTransmission() == 0 && Wire.requestFrom(CLOCK_ADDRESS, 7) == 7;
+    int error = Wire.endTransmission();
+    if (!error && Wire.requestFrom(CLOCK_ADDRESS, 7) != 7) error = 4;           // another fault
+    const bool ok = !error;
     for (uint8_t &v : r) v = ok ? Wire.read() : 0;
     Wire.end();
-    if (!ok) log_w("the clock chip does not answer");
-    else if (r[0] & 0x80) log_w("the clock chip has lost power");
+    if (ok && r[0] & 0x80) error = 100;
+    RTC_DATA_ATTR static int noted = 0;             // this runs every minute
+    if (error && error != noted) Journal::write(NO_CLOCK_CHIP, error);
+    noted = error;
     if (!ok || r[0] & 0x80) return 0;
 
     char iso[24];
@@ -251,7 +264,7 @@ void Board::setClock(uint32_t utc) {
     settimeofday(&tv, nullptr);
 }
 
-bool Board::saveClock() {
+int Board::saveClock() {
     uint32_t utc = clock();
     Minutes m = utc / 60;
     Date d = dateOf(m);
@@ -261,9 +274,9 @@ bool Board::saveClock() {
     Wire.beginTransmission(CLOCK_ADDRESS);
     Wire.write((uint8_t)0);
     Wire.write(registers, sizeof(registers));
-    bool ok = Wire.endTransmission() == 0;
+    const int error = Wire.endTransmission();
     Wire.end();
-    return ok;
+    return error;
 }
 
 uint32_t Board::clock() {
@@ -329,13 +342,17 @@ void Board::sleep(uint32_t seconds) {
     Serial.flush();
     // While it is down it would wake the board at once. One that never comes up is left out.
     for (uint32_t start = millis(); !jammed && buttonDown() && millis() - start < 20000;) delay(20);
+    const bool wasJammed = jammed;
     jammed = buttonDown();
+    if (jammed && !wasJammed) Journal::write(TROUBLE, BUTTON_STUCK, BUTTON);
     uint64_t pins = jammed ? 0 : 1ULL << BUTTON;
     if (jammed && !seconds) seconds = 3600;
     for (int i = 0; i < CASE_COUNT; i++) {
         // One that stays low would wake the board at once, for ever: leave it out.
         for (uint32_t start = millis(); !stuck[i] && isLow(CASE_PINS[i]) && millis() - start < 3000;) delay(20);
+        const bool wasStuck = stuck[i];
         stuck[i] = isLow(CASE_PINS[i]);
+        if (stuck[i] && !wasStuck) Journal::write(TROUBLE, BUTTON_STUCK, CASE_PINS[i]);
         if (!stuck[i]) pins |= 1ULL << CASE_PINS[i];
     }
     Board::rest();

@@ -24,6 +24,7 @@
 
 #include "board/board.h"
 #include "board/guard.h"
+#include "board/link.h"
 #include "board/progress.h"
 #include "board/updater.h"
 #include "board/vault.h"
@@ -77,7 +78,8 @@ static State state;                                 // `home` and the rest, for 
 static bool online = false;                         // the last fetch got into the Wi-Fi
 static volatile uint8_t wifiReason = 0;             // why the router was not joined
 
-static int faultCode = 0;                           // what went wrong last, for the journal
+static int faultCode = 0;                           // what went wrong last, for the journal: see faultText()
+static int strength = 0;                            // of the network that did not work, without the minus
 static String fail(int code, const String &text) {
     faultCode = code;
     return text;
@@ -93,7 +95,9 @@ static String wifiError() {
         if (WiFi.SSID(i) == settings.ssid && (best < 0 || WiFi.RSSI(i) > WiFi.RSSI(best))) best = i;
     }
     String error;
+    strength = best < 0 ? 0 : -WiFi.RSSI(best);
     if (best < 0) {
+        if (!reason) reason = WIFI_REASON_NO_AP_FOUND;
         error = "No 2.4 GHz network " + settings.ssid;
     } else {
         // Routers answer a wrong password with various codes, so always hint at it.
@@ -183,19 +187,18 @@ static String brief(const String &error) {
     return out;
 }
 
-// Notes how it went. A single failure is nothing special, and the same one again
-// is no news for the journal. The text may name the network or a server, so only
-// the screen gets it.
+// Notes how it went. The same failure again is no news for the journal. The text
+// may name the network or a server, so only the screen gets it.
 static String noted(Feed &feed, Source source, const String &error) {
     const int before = feed.failures, code = feed.code;
     feed.asked(localNow(), error.isEmpty());
     if (error.isEmpty()) {
-        if (before > 1) Journal::write(FETCH_WORKS, before, source + 1);
+        if (before) Journal::write(FETCH_WORKS, before, source + 1);
         return error;
     }
     strlcpy(feed.problem, brief(error).c_str(), sizeof(feed.problem));
     feed.code = faultCode;
-    if (feed.failures == 2 || (feed.failures > 2 && code != faultCode)) Journal::write(FETCH_FAILED, source, faultCode);
+    if (!before || code != faultCode) Journal::write(FETCH_FAILED, source, source == FROM_WIFI ? faultCode + (strength << 16) : faultCode);
     return error;
 }
 
@@ -238,7 +241,7 @@ static String download() {
     HTTPClient http;
     http.setConnectTimeout(5000);
     http.setTimeout(10000);
-    if (!http.begin(resolveLocal(settings.server) + "/api/states/" + SENSOR)) return fail(0, "Bad Home Assistant address");
+    if (!http.begin(resolveLocal(settings.server) + "/api/states/" + SENSOR)) return fail(BAD_ADDRESS, "Bad Home Assistant address");
     http.useHTTP10(true);                           // no chunks, for readBody()
     const char *wanted[] = {"Date"};
     http.collectHeaders(wanted, 1);
@@ -253,13 +256,13 @@ static String download() {
     if (code == HTTP_CODE_UNAUTHORIZED) return fail(code, "Home Assistant refused the token");
     if (code == HTTP_CODE_NOT_FOUND) return fail(code, String("no ") + SENSOR + " in Home Assistant");
     if (code != HTTP_CODE_OK) return fail(code, "Home Assistant error " + String(code));
-    if (body.isEmpty()) return fail(0, "Home Assistant broke off");
+    if (body.isEmpty()) return fail(BROKE_OFF, "Home Assistant broke off");
     State fresh;                                    // with all blocks, one may be switched on later
-    if (!parseState(body.c_str(), fresh)) return fail(1, "Home Assistant sent no JSON");
-    if (!fresh.ready) return fail(2, String(SENSOR) + " is not ready yet");
+    if (!parseState(body.c_str(), fresh)) return fail(NOT_JSON, "Home Assistant sent no JSON");
+    if (!fresh.ready) return fail(NOT_READY, String(SENSOR) + " is not ready yet");
 
     const std::string packed = packState(fresh, MAX_DATA);
-    if (packed.empty() || !unpackState(packed, state)) return fail(3, "Too much data from Home Assistant");
+    if (packed.empty() || !unpackState(packed, state)) return fail(TOO_MUCH, "Too much data from Home Assistant");
     memcpy(home, packed.data(), packed.size());
     homeSize = packed.size();
     if (utc) setClock(utc);
@@ -295,6 +298,7 @@ static String homeHost;                             // the address of Home Assis
 // failure: not everybody has Claude. False if there was no answer.
 static bool askHomeAboutClaude() {
     Guard::feed();
+    faultCode = BAD_ADDRESS;
     if (homeHost.isEmpty()) homeHost = resolveLocal(settings.server);
     HTTPClient http;
     http.setConnectTimeout(2000);
@@ -306,6 +310,7 @@ static bool askHomeAboutClaude() {
     const String body = code == HTTP_CODE_OK ? readBody(http) : "";
     http.end();
     if (code < 0) homeHost = "";
+    faultCode = code == HTTP_CODE_OK ? BROKE_OFF : code;
     if (code != HTTP_CODE_NOT_FOUND && body.isEmpty()) return false;
     if (heardFrom(body.c_str())) return true;
     oldScript = leftByOldScript(body.c_str());
@@ -318,6 +323,7 @@ static String computerHost;                         // the last one that answere
 
 static bool askComputer(const String &host) {
     Guard::feed();
+    faultCode = BAD_ADDRESS;
     HTTPClient http;
     http.setConnectTimeout(2000);
     http.setTimeout(5000);
@@ -328,6 +334,7 @@ static bool askComputer(const String &host) {
     const String body = code == HTTP_CODE_OK ? readBody(http) : "";
     http.end();
     computerRefuses = code == HTTP_CODE_FORBIDDEN;
+    faultCode = code != HTTP_CODE_OK ? code : body.isEmpty() ? BROKE_OFF : NOT_UNDERSTOOD;
     if (!heardFrom(body.c_str())) return false;
     computerHost = host;
     return true;
@@ -335,6 +342,7 @@ static bool askComputer(const String &host) {
 
 // It announces itself the way printers do.
 static bool findComputer() {
+    faultCode = NOT_FOUND;
     if (!MDNS.begin("desk-organizer")) return false;
     const bool found = MDNS.queryService("desk-organizer", "tcp") > 0 && MDNS.IP(0) != IPAddress();
     if (found) {
@@ -356,11 +364,20 @@ static String foundComputer() { return IPAddress(computerIp).toString() + ":" + 
 // no failure: for a day the numbers of before will do.
 static String downloadUsage() {
     if (!settings.options.claude) {
-        if (!homeAssistant.failures) askHomeAboutClaude();
+        if (homeAssistant.failures) return "";      // the same server
+        RTC_DATA_ATTR static uint8_t failures = 0;
+        if (askHomeAboutClaude()) {
+            if (failures) Journal::write(FETCH_WORKS, failures, FROM_SCRIPT + 1);
+            failures = 0;
+        } else {
+            if (!failures) Journal::write(FETCH_FAILED, FROM_SCRIPT, faultCode);
+            if (failures < 255) failures++;
+        }
         return "";
     }
     const Minutes now = localNow();
     bool got;
+    faultCode = NOT_FOUND;
     if (settings.computer.length()) {
         got = askComputer(chosenComputer());
     } else {
@@ -373,10 +390,10 @@ static String downloadUsage() {
     // It would not change by itself, so do not wait until the numbers are old.
     if (computerRefuses) return fail(HTTP_CODE_FORBIDDEN, "Run claude_usage.sh pair on the computer");
     if (got || usage.fresh(now)) return "";
-    return fail(0, "No computer with the limits of Claude");
+    return fail(faultCode, "No computer with the limits of Claude");
 }
 
-// GET over HTTPS. The answer is empty if there is none.
+// GET over HTTPS. The answer is empty if there is none, then faultCode says why.
 static String getPublic(const String &url) {
     Guard::feed();
     WiFiClientSecure tls;
@@ -386,13 +403,15 @@ static String getPublic(const String &url) {
     http.setConnectTimeout(5000);
     http.setTimeout(10000);
     http.useHTTP10(true);                           // no chunks
+    faultCode = BAD_ADDRESS;
     if (!http.begin(tls, url)) return "";
     const char *wanted[] = {"Date"};
     http.collectHeaders(wanted, 1);
-    int code = http.GET();
+    const int code = linkFault(http.GET(), tls);
     String body = code == HTTP_CODE_OK ? readBody(http) : "";
     uint32_t utc = parseHttpDate(http.header("Date"));
     http.end();
+    faultCode = code == HTTP_CODE_OK ? BROKE_OFF : code;
     if (code != HTTP_CODE_OK) log_w("%s: %d", url.substring(0, url.indexOf('?')).c_str(), code);
     else if (utc) setClock(utc);
     return body;
@@ -403,15 +422,15 @@ static String downloadWeather() {
     if (settings.place.name.empty()) {
         std::string query = settings.weather.c_str();
         String body = getPublic(String("https://geocoding-api.open-meteo.com") + placePath(query).c_str());
-        if (body.isEmpty()) return fail(0, "The weather service does not answer");
-        if (!parsePlace(body.c_str(), query, settings.place)) return fail(1, "No city \"" + settings.weather + "\" for the weather");
+        if (body.isEmpty()) return fail(faultCode, "The weather service does not answer");
+        if (!parsePlace(body.c_str(), query, settings.place)) return fail(NO_SUCH_CITY, "No city \"" + settings.weather + "\" for the weather");
         savePlace(settings.place);
         state.place = settings.place.name;
     }
     String body = getPublic(String("https://api.open-meteo.com") + forecastPath(settings.place, settings.options.fahrenheit).c_str());
-    if (body.isEmpty()) return fail(0, "The weather service does not answer");
+    if (body.isEmpty()) return fail(faultCode, "The weather service does not answer");
     // The clock may have been set only now, by that answer.
-    if (!parseForecast(body.c_str(), localNow(), weather)) return fail(2, "The weather service sent no forecast");
+    if (!parseForecast(body.c_str(), localNow(), weather)) return fail(NO_FORECAST, "The weather service sent no forecast");
     state.weather = weather;
     return "";
 }
@@ -428,7 +447,8 @@ static String readMailbox(int box, Letters &out) {
     WiFiClientSecure tls;
     tls.setCACertBundle(CERTIFICATES);
     tls.setHandshakeTimeout(10);
-    if (!tls.connect(m.server.c_str(), 993, 5000)) return m.server + " does not answer";
+    faultCode = 0;
+    if (!tls.connect(m.server.c_str(), 993, 5000)) return fail(linkFault(-1, tls), m.server + " does not answer");
     MailLink link;
     link.write = [&](const std::string &text) { return tls.write(reinterpret_cast<const uint8_t *>(text.data()), text.size()) == text.size(); };
     link.read = [&](char *to, int size) {
@@ -469,13 +489,16 @@ static void downloadMail() {
         before = fresh;
         String error = readMailbox(i, fresh);
         if (error.isEmpty()) {
-            if (mailFailures[i] > 1) Journal::write(MAIL_WORKS_AGAIN, i + 1);
+            if (mailFailures[i]) Journal::write(MAIL_WORKS_AGAIN, i + 1);
             mailFailures[i] = 0;
             continue;
         }
         fresh = before;
         if (mailFailures[i] < 255) mailFailures[i]++;
-        if (mailFailures[i] == 2) Journal::write(MAIL_FAILED, i + 1, mailReason(error.c_str()));
+        const int code = mailCode(error.c_str()), why = mailReason(error.c_str()) + (code ? 100 + code : faultCode) * 256;
+        RTC_DATA_ATTR static int noted[MAX_MAILBOXES];
+        if (mailFailures[i] == 1 || why != noted[i]) Journal::write(MAIL_FAILED, i + 1, why);
+        noted[i] = why;
         // Once more soon, then with the others. But too many wrong passwords would lock the mailbox.
         if (error != WRONG_PASSWORD && mailFailures[i] == 1) again = true;
         if (error == WRONG_PASSWORD || mailFailures[i] > 1 || !letters.at) {
@@ -524,6 +547,7 @@ static void checkForUpdate() {
     String body = getPublic(String("https://api.github.com/repos/") + REPOSITORY + "/releases?per_page=3");
     std::string latest = latestRelease(body.c_str());
     if (latest.empty()) {
+        Journal::write(FETCH_FAILED, FROM_UPDATES, body.isEmpty() ? faultCode : NO_RELEASE);
         if (asked) tell(Notice::CHECKED, 0);
         return;
     }
@@ -538,6 +562,7 @@ static void checkBattery();
 // share one trip to the network. What the data looks like is up to the widgets.
 struct Supplier {
     Text name;
+    Step step;                                      // for the journal
     Feed &feed;
     bool (*wanted)();                               // is it set up?
     int (*minutes)();                               // how often to ask
@@ -554,17 +579,17 @@ static int orOnCable(int minutes) {
 }
 
 static const Supplier SUPPLIERS[] = {
-    {{"Home Assistant", "Home Assistant"}, homeAssistant, [] { return settings.homeAssistant(); }, [] { return orOnCable(settings.options.refreshMinutes); },
+    {{"Home Assistant", "Home Assistant"}, ASKING_HOME, homeAssistant, [] { return settings.homeAssistant(); }, [] { return orOnCable(settings.options.refreshMinutes); },
      [] { return false; }, false,
      [] { return noted(homeAssistant, FROM_HOME, download()); }},
-    {{"weather", "погода"}, sky, [] { return settings.readsWeather(); }, [] { return max(settings.options.refreshMinutes, WEATHER_MINUTES); },
+    {{"weather", "погода"}, ASKING_WEATHER, sky, [] { return settings.readsWeather(); }, [] { return max(settings.options.refreshMinutes, WEATHER_MINUTES); },
      [] { return weather.fahrenheit != settings.options.fahrenheit || !weather.known(localNow()); }, false,
      [] { return noted(sky, FROM_WEATHER, downloadWeather()); }},
-    {{"Claude", "Claude"}, claude, [] { return settings.readsClaude(); }, [] { return orOnCable(settings.options.refreshMinutes); },
+    {{"Claude", "Claude"}, ASKING_COMPUTER, claude, [] { return settings.readsClaude(); }, [] { return orOnCable(settings.options.refreshMinutes); },
      [] { return false; }, true,
      [] { return noted(claude, FROM_COMPUTER, downloadUsage()); }},
     // Each mailbox has its own failures, so it takes care of them itself.
-    {{"mail", "почта"}, mail, [] { return settings.readsMail(); }, [] { return orOnCable(settings.mailMinutes); },
+    {{"mail", "почта"}, ASKING_MAIL, mail, [] { return settings.readsMail(); }, [] { return orOnCable(settings.mailMinutes); },
      [] { return false; }, true,
      [] { return downloadMail(), String(); }},
 };
@@ -596,7 +621,15 @@ static Minutes nextFetch() {
 static String keepClock() {
     const uint32_t now = Board::clock();
     if (now && now - clockSetAt <= 24 * 3600) return "";
-    return syncClock() || now ? "" : fail(0, "Cannot get the time from the internet");
+    RTC_DATA_ATTR static uint8_t failures = 0;
+    if (syncClock()) {
+        if (failures) Journal::write(FETCH_WORKS, failures, FROM_TIME + 1);
+        failures = 0;
+        return "";
+    }
+    if (!failures) Journal::write(FETCH_FAILED, FROM_TIME, HTTPC_ERROR_READ_TIMEOUT);
+    if (failures < 255) failures++;
+    return now ? "" : fail(HTTPC_ERROR_READ_TIMEOUT, "Cannot get the time from the internet");
 }
 
 // The clock, the battery and the data. Returns what went wrong, in several
@@ -607,6 +640,7 @@ static String fetch() {
     Board::rest();
     checkBattery();                                 // the radio would only finish it off
     Guard::feed();
+    Guard::doing(JOINING);
     const int every = fetchInterval();
     uint32_t before = clockSetAt;
     String error;
@@ -622,12 +656,15 @@ static String fetch() {
             if (!from.wanted() || (from.needsClock && !Board::clock())) continue;
             const bool useless = from.useless() && !from.feed.failures;
             if (!useless && !from.feed.due(localNow(), from.minutes(), every)) continue;
+            Guard::doing(from.step);
             showGetting(from.name);
             const String failed = from.read();
             if (error.isEmpty()) error = failed;
         }
+        Guard::doing(ASKING_TIME);
         const String timeless = keepClock();
         if (!timeless.isEmpty()) error = timeless;
+        Guard::doing(ASKING_UPDATES);
         checkForUpdate();
     } else {
         error = noted(wifi, FROM_WIFI, wifiError());
@@ -635,7 +672,10 @@ static String fetch() {
     // The radio is the biggest consumer: off before the slow screen update.
     WiFi.disconnect(true);
     WiFi.mode(WIFI_OFF);
-    if (clockSetAt != before && !Board::saveClock()) Journal::write(NO_CLOCK_CHIP);
+    if (clockSetAt != before) {
+        if (const int fault = Board::saveClock()) Journal::write(NO_CLOCK_CHIP, fault);
+    }
+    Guard::doing(NOTHING);
 
     if (Board::clock() && error.isEmpty()) fetchedAt = localNow();
     if (Board::clock()) schedule.fetched(state, localNow(), nextFetch());
@@ -1010,6 +1050,7 @@ static void waitForNews() {
     if (!hearsNews()) return;
     Board::usbPort(false);                          // as after sleep
     NewsLine news;
+    Guard::doing(WATCHING_CLAUDE);
     auto leave = [&] {                              // before everything else that needs the radio, or wants it off
         news.hangUp();
         WiFi.disconnect(true);
@@ -1035,12 +1076,14 @@ static void waitForNews() {
         if (news.failures >= 3) computerSilent = true;
     }
     leave();
+    Guard::doing(NOTHING);
 }
 
 // --- wake-ups --------------------------------------------------------------
 
 // The owner has asked for it, in the menu or on the settings page. Restarts if all is well.
 static void installUpdate(const String &version) {
+    Guard::doing(UPDATING);
     Progress progress(version, settings.options);
     String error;
     int percent = Board::batteryPercent(volts);
@@ -1053,6 +1096,7 @@ static void installUpdate(const String &version) {
     Journal::write(NOT_INSTALLED, installReason(error.c_str()), versionCode(version.c_str()));
     strlcpy(updateProblem, error.c_str(), sizeof(updateProblem));
     tell(Notice::NOT_INSTALLED);
+    Guard::doing(NOTHING);
 }
 
 // After power-on, RESET or setup somebody is watching. Without the time there is
@@ -1123,11 +1167,14 @@ static void checkBattery() {
 
 static void noteStart() {
     const esp_reset_reason_t reason = esp_reset_reason();
-    Journal::write(STARTED, reason, versionCode(VERSION));
-    if (Guard::hung()) Journal::write(HUNG);
+    const bool sudden = reason == ESP_RST_PANIC || reason == ESP_RST_INT_WDT || reason == ESP_RST_TASK_WDT || reason == ESP_RST_WDT || reason == ESP_RST_BROWNOUT;
+    Journal::write(STARTED, reason + (sudden ? Guard::wasDoing() * 256 : 0), versionCode(VERSION));
+    if (Guard::hung()) Journal::write(HUNG, Guard::wasDoing());
     if (reason != ESP_RST_PANIC && reason != ESP_RST_INT_WDT && reason != ESP_RST_TASK_WDT) return;
     std::unique_ptr<esp_core_dump_summary_t> crash(new esp_core_dump_summary_t());
-    if (esp_core_dump_get_summary(crash.get()) == ESP_OK) Journal::write(CRASHED, 0, crash->exc_pc);
+    const bool known = esp_core_dump_get_summary(crash.get()) == ESP_OK;
+    // A watchdog has no cause of the processor.
+    Journal::write(CRASHED, known && reason == ESP_RST_PANIC && crash->ex_info.exc_cause < 64 ? crash->ex_info.exc_cause + 1 : 0, known ? crash->exc_pc : 0);
     esp_core_dump_image_erase();                    // the rest of it may hold a password
 }
 
@@ -1165,7 +1212,7 @@ void setup() {
     if (cause == ESP_SLEEP_WAKEUP_UNDEFINED) noteStart();
     Updater::begin();
     settings = loadSettings();
-    if (settings.unreadable && cause == ESP_SLEEP_WAKEUP_UNDEFINED) Journal::write(SECRETS_UNREADABLE);
+    if (settings.unreadable && cause == ESP_SLEEP_WAKEUP_UNDEFINED) Journal::write(SECRETS_UNREADABLE, Vault::hasKey() ? 2 : 1);
     if (settings.exposed && cause == ESP_SLEEP_WAKEUP_TIMER && !Updater::onTrial() && !Board::batteryEmpty(volts)) {
         // Not on trial: the version before could not read them any more. The key
         // needs the radio and the wiping must not have it on, so one after the other.
@@ -1182,7 +1229,10 @@ void setup() {
         state.sessions = sessions;
     }
     state.place = settings.place.name;
-    if (!Board::frame()) Board::sleep(3600);
+    if (!Board::frame()) {
+        Journal::write(TROUBLE, NO_PICTURE);
+        Board::sleep(3600);
+    }
     if (cause == ESP_SLEEP_WAKEUP_UNDEFINED) volts = Board::batteryVolts();     // not known after a restart
     checkBattery();
     const Button woken = Board::wokenBy();              // so the press began before millis() did
@@ -1203,7 +1253,7 @@ void setup() {
     bool brownout = esp_rom_get_reset_reason(0) == RESET_REASON_SYS_BROWN_OUT;
     if (cause == ESP_SLEEP_WAKEUP_UNDEFINED && !(brownout && Board::clock())) {
         firstRun();                                 // after a dip of the supply just go on
-        if (Updater::onTrial()) Updater::undo();
+        if (Updater::onTrial()) Updater::undo(online ? NO_TIME : NO_WIFI);
     } else if (!Board::clock()) {
         if (held || woken == SELECT_BUTTON) act(woken, held);
         fetch();                                    // the error is on the screen already

@@ -901,7 +901,7 @@ static void testJournal() {
     CHECK(describe({0, 0, STARTED, 0, 4, 202}) == "Start of version 0.2.2: crash (4)");
     CHECK(describe({0, 0, FETCH_WORKS, 0, 3, FROM_WEATHER + 1}) == "The weather service works again after 3 failed tries");
     CHECK(describe({0, 0, FETCH_WORKS, 0, 3, 0}) == "A source works again after 3 failed tries");
-    CHECK(describe({0, 0, FETCH_FAILED, 0, FROM_HOME, 401}) == "Home Assistant failed, code 401");
+    CHECK(describe({0, 0, FETCH_FAILED, 0, FROM_HOME, 401}) == "Home Assistant failed: it refused the token (401)");
     CHECK(mailReason(WRONG_PASSWORD) == 2 && mailReason("mail.example.org does not answer") == 1 && mailReason("anything") == 0);
     const std::string refused = describe({0, 0, MAIL_FAILED, 0, 2, mailReason("the server refused: anna@example.org is blocked")});
     CHECK(refused == "Mailbox 2 failed: refused");
@@ -909,7 +909,28 @@ static void testJournal() {
     CHECK(describe({0, 0, NOT_INSTALLED, 0, (int16_t)broke, 1501}) == "Could not install version 0.15.1: connection broke");
     CHECK(describe({0, 0, NOT_INSTALLED, 0, 0, 1500}) == "Could not install version 0.15.0" && installReason("anything") == 1);
     CHECK(describe({0, 0, DOWNLOAD_BROKE, 0, -61, 43 + SILENT * 256}) == "The download stopped at 43%: GitHub went silent, Wi-Fi -61 dBm");
-    CHECK(describe({0, 0, DOWNLOAD_BROKE, 0, -61, 0 - 11 * 256}) == "The download stopped at 0%: no answer, code -11, Wi-Fi -61 dBm");
+    CHECK(describe({0, 0, DOWNLOAD_BROKE, 0, -61, 0 - 11 * 256}) == "The download stopped at 0%: no answer in time (-11), Wi-Fi -61 dBm");
+    // Every cause is there in words, not only as a number.
+    CHECK(describe({0, 0, FETCH_WORKS, 0, 1, FROM_TIME + 1}) == "The time server works again after 1 failed try");
+    CHECK(describe({0, 0, FETCH_FAILED, 0, FROM_WIFI, 202 + (71 << 16)}) == "Wi-Fi failed: the router refused the sign-in (202, -71 dBm)");
+    CHECK(describe({0, 0, FETCH_FAILED, 0, FROM_WIFI, 201}) == "Wi-Fi failed: the network was not found (201)");
+    CHECK(describe({0, 0, FETCH_FAILED, 0, FROM_WEATHER, NO_NAME}) == "The weather service failed: the name of the server was not found (DNS)");
+    CHECK(describe({0, 0, FETCH_FAILED, 0, FROM_UPDATES, -9984}) == "The search for updates failed: its certificate was refused (-9984)");
+    CHECK(describe({0, 0, FETCH_FAILED, 0, FROM_WEATHER, 503}) == "The weather service failed: it has a fault of its own (503)");
+    CHECK(describe({0, 0, FETCH_FAILED, 0, FROM_WEATHER, 1}) == "The weather service failed: code 1");       // before 0.15.2
+    for (int code = -40000; code < 600; code++) {
+        if (code < 0 || code >= 100 || (code >= BROKE_OFF && code <= NO_RELEASE)) CHECK(faultText(FROM_HOME, code).compare(0, 4, "code") != 0);
+        CHECK(!faultText(FROM_WIFI, abs(code)).empty());
+    }
+    CHECK(describe({0, 0, STARTED, 0, 4 + DRAWING * 256, 1502}) == "Start of version 0.15.2: crash while drawing on the screen (4)");
+    CHECK(describe({0, 0, HUNG, 0, ASKING_MAIL, 0}) == "It hung while reading the mail and was restarted");
+    CHECK(describe({0, 0, HUNG, 0, 0, 0}) == "It hung and was restarted");
+    CHECK(describe({0, 0, CRASHED, 0, 29, 0x42001234}) == "The crash was at 0x42001234: it used a wrong address in memory (28)");
+    CHECK(describe({0, 0, WENT_BACK, 0, NO_WIFI, 1502}) == "Went back from version 0.15.2: it could not join the Wi-Fi");
+    CHECK(describe({0, 0, TROUBLE, 0, BUTTON_STUCK, 21}) == "A button stays pressed, the board ignores it (GPIO21)");
+    const std::string later = "cannot sign in [UNAVAILABLE]";
+    CHECK(describe({0, 0, MAIL_FAILED, 0, 1, mailReason(later) + (100 + mailCode(later)) * 256}) == "Mailbox 1 failed: cannot sign in, it says UNAVAILABLE");
+    CHECK(describe({0, 0, MAIL_FAILED, 0, 1, 1 - 9984 * 256}) == "Mailbox 1 failed: does not answer, its certificate was refused (-9984)");
     for (int event = 0; event < 256; event++) {
         for (int n : {-40000, -1, 0, 1, 99, 1 << 30}) CHECK(!describe({0, 0, (Incident)event, 0, (int16_t)n, n}).empty());
     }
@@ -1007,6 +1028,8 @@ static void testMail() {
     Letters none;
     CHECK(inbox(in + "* SEARCH\r\na3 OK\r\n", none).empty() && none.unread[1] == 0 && !none.count);
     CHECK(inbox(hello + "a1 NO [AUTHENTICATIONFAILED] a@example.org\r\n", none) == WRONG_PASSWORD);
+    CHECK(inbox(hello + "a1 NO [UNAVAILABLE] a@example.org, later\r\n", none) == "cannot sign in [UNAVAILABLE]");
+    CHECK(inbox(hello, none) == "the server broke off");                    // not a bad password or inbox
     CHECK(!inbox("", none).empty() && !inbox("* BYE busy\r\n", none).empty() && !inbox(in, none).empty());
     CHECK(!inbox(in + "* SEARCH 1\r\na3 OK\r\n* 1 FETCH (X {4000000000}\r\nabc", none).empty());
     CHECK(!inbox(std::string(100000, 'x'), none).empty() && !none.count);

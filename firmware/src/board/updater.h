@@ -3,6 +3,8 @@
 
 #include <functional>
 
+#include "core/journal.h"
+
 #include "core/version.h"
 
 // New firmware goes into the half of the flash that is not running. After the
@@ -22,7 +24,7 @@ String install(const String &version, const std::function<void(int)> &progress);
 void begin();                       // call at every start
 bool onTrial();
 void confirm();                     // this version works
-[[noreturn]] void undo();           // it does not: back to the old one
+[[noreturn]] void undo(Undone why);           // it does not: back to the old one
 
 // Which versions there are. All of this survives a power cut.
 void noteLatest(const String &version);     // the latest on GitHub

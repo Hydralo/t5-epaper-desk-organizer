@@ -371,6 +371,7 @@ static void sendPicture(WebServer &web, State shown, Minutes now) {
 }
 
 void runSetupPortal(const Settings &current, const State &known, Minutes now) {
+    Guard::doing(SETTING_UP);
     WiFi.mode(WIFI_AP_STA);
     WiFi.disconnect();
     String networks;
@@ -383,7 +384,7 @@ void runSetupPortal(const Settings &current, const State &known, Minutes now) {
     WiFi.mode(WIFI_AP);                             // its noise makes the numbers random
     const String password = randomText(12);
     pageKey = randomText(20);
-    WiFi.softAP(NETWORK, password.c_str());
+    if (!WiFi.softAP(NETWORK, password.c_str())) Journal::write(TROUBLE, NO_SETUP_WIFI);
     IPAddress ip = WiFi.softAPIP();
     showSetup(password, "http://" + ip.toString());
 

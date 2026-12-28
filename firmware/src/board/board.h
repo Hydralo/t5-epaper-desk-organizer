@@ -26,7 +26,7 @@ Button pressed();                   // since forgetPress(), also while the board
 Button wokenBy();                   // the press that ended the sleep
 void forgetPress();
 void setClock(uint32_t utc);        // of the processor
-bool saveClock();                   // to the chip that keeps better time; false if it does not answer
+int saveClock();                    // to the chip that keeps better time. 0, or the error of the bus
 uint32_t clock();                   // seconds since 1970, UTC; 0 if not set. Quick
 float batteryVolts();               // 0 if there seems to be no battery
 int batteryPercent(float volts);    // -1 on a cable

@@ -10,6 +10,7 @@
 #include <esp_timer.h>
 
 #include "board/guard.h"
+#include "board/link.h"
 #include "core/download.h"
 #include "core/journal.h"
 
@@ -91,7 +92,7 @@ String install(const String &version, const std::function<void(int)> &progress) 
         for (uint32_t start = millis(); WiFi.status() != WL_CONNECTED && millis() - start < 15000;) delay(50);
         http.begin(tls, url);
         if (from) http.addHeader("Range", "bytes=" + String(from) + "-");
-        code = http.GET();
+        code = linkFault(http.GET(), tls);
         size = http.getSize();
         return code == (from ? HTTP_CODE_PARTIAL_CONTENT : HTTP_CODE_OK) && size > 0;
     };
@@ -140,7 +141,8 @@ void begin() {
         String tried = take("trying");                          // confirm() would have removed it
         if (!tried.isEmpty()) {
             store("undone", tried);
-            Journal::write(WENT_BACK, 0, versionCode(tried.c_str()));
+            const String why = take("why");
+            Journal::write(WENT_BACK, why.isEmpty() ? (int)DIED : why.toInt(), versionCode(tried.c_str()));
         }
     }
 }
@@ -148,11 +150,13 @@ void begin() {
 void confirm() {
     if (!onTrial()) return;
     store("trying", "");
+    store("why", "");
     esp_ota_mark_app_valid_cancel_rollback();
     Journal::write(INSTALLED, 0, versionCode(VERSION));
 }
 
-void undo() {
+void undo(Undone why) {
+    store("why", String(why));
     esp_ota_mark_app_invalid_rollback_and_reboot();
     esp_restart();                                              // there was nothing to go back to
 }

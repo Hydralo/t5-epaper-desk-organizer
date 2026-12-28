@@ -36,7 +36,10 @@ static bool writeKey() {
     // The noise of the radio is what makes the numbers random.
     const bool radio = WiFi.getMode() != WIFI_OFF;
     WiFi.persistent(false);
-    if (!radio && !WiFi.mode(WIFI_STA)) return false;
+    if (!radio && !WiFi.mode(WIFI_STA)) {
+        Journal::write(NO_KEY, 0, -1);
+        return false;
+    }
     delay(100);
     esp_fill_random(key, sizeof(key));
     if (!radio) WiFi.mode(WIFI_OFF);

@@ -7,21 +7,25 @@ static constexpr uint32_t LIMIT_MS = 3 * 60 * 1000;
 static constexpr int MOST = 3;
 
 // Neither a restart nor deep sleep clears this memory, only a power cut or RST.
-static constexpr uint32_t VALID = 0x6A11D0C5;
+static constexpr uint32_t VALID = 0x6A11D0C6;
 RTC_NOINIT_ATTR static struct {
     uint32_t valid;
     int32_t bad;
     bool hung;
+    Step doing;
 } memory;
 
 static volatile uint32_t fedAt = 0;
 static bool wasHung = false;
+static Step before = NOTHING;
 
 void Guard::begin() {
     const esp_reset_reason_t reason = esp_reset_reason();
-    if (memory.valid != VALID || reason == ESP_RST_POWERON) memory = {VALID, 0, false};
+    if (memory.valid != VALID || reason == ESP_RST_POWERON) memory = {VALID, 0, false, NOTHING};
     wasHung = memory.hung;
     memory.hung = false;
+    before = memory.doing;
+    memory.doing = NOTHING;
     const bool crashed = reason == ESP_RST_PANIC || reason == ESP_RST_INT_WDT || reason == ESP_RST_TASK_WDT ||
                          reason == ESP_RST_WDT || reason == ESP_RST_BROWNOUT;
     if (crashed || wasHung) memory.bad++;
@@ -43,4 +47,10 @@ void Guard::allWell() { memory.bad = 0; }
 bool Guard::helpless() { return memory.bad >= MOST; }
 int Guard::badStarts() { return memory.bad; }
 void Guard::tryOnceMore() { memory.bad = MOST - 1; }
+Step Guard::doing(Step what) {
+    const Step last = memory.doing;
+    memory.doing = what;
+    return last;
+}
+Step Guard::wasDoing() { return before; }
 bool Guard::hung() { return wasHung; }
