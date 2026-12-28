@@ -4,6 +4,7 @@
 
 #include <algorithm>
 
+#include "core/download.h"
 #include "core/journal.h"
 #include "data/mail.h"
 #include "ui/sample.h"
@@ -904,6 +905,11 @@ static void testJournal() {
     CHECK(mailReason(WRONG_PASSWORD) == 2 && mailReason("mail.example.org does not answer") == 1 && mailReason("anything") == 0);
     const std::string refused = describe({0, 0, MAIL_FAILED, 0, 2, mailReason("the server refused: anna@example.org is blocked")});
     CHECK(refused == "Mailbox 2 failed: refused");
+    const int broke = installReason("The connection broke at 43%");
+    CHECK(describe({0, 0, NOT_INSTALLED, 0, (int16_t)broke, 1501}) == "Could not install version 0.15.1: connection broke");
+    CHECK(describe({0, 0, NOT_INSTALLED, 0, 0, 1500}) == "Could not install version 0.15.0" && installReason("anything") == 1);
+    CHECK(describe({0, 0, DOWNLOAD_BROKE, 0, -61, 43 + SILENT * 256}) == "The download stopped at 43%: GitHub went silent, Wi-Fi -61 dBm");
+    CHECK(describe({0, 0, DOWNLOAD_BROKE, 0, -61, 0 - 11 * 256}) == "The download stopped at 0%: no answer, code -11, Wi-Fi -61 dBm");
     for (int event = 0; event < 256; event++) {
         for (int n : {-40000, -1, 0, 1, 99, 1 << 30}) CHECK(!describe({0, 0, (Incident)event, 0, (int16_t)n, n}).empty());
     }
@@ -1104,7 +1110,85 @@ static void testVersions() {
     CHECK(latestRelease("[]").empty() && latestRelease("").empty() && latestRelease(R"({"message":"rate limit"})").empty());
 }
 
+static void testDownload() {
+    static uint8_t file[50001];
+    for (size_t i = 0; i < sizeof(file); i++) file[i] = i * 7 + i / 256;
+    constexpr int SIZE = sizeof(file);
+    uint32_t time = 4294960000u;                    // the milliseconds run over on the way
+    int at = 0, opened = 0, gone = 0, breakEvery = 0, code = 200;
+    uint32_t silence = 0, silentUntil = 0;
+    bool wrongPart = false;
+    std::vector<uint8_t> got;
+    std::vector<std::pair<int, int>> breaks;
+    FileServer server;
+    server.broke = [&](int percent, int why) { breaks.push_back({percent, why}); };
+    server.now = [&] { return time; };
+    server.wait = [&](uint32_t ms) { time += ms; };
+    server.open = [&](int from, int &size, int &answer) {
+        opened++;
+        time += 500;
+        answer = code;
+        if (code != 200) return false;
+        at = from;
+        gone = 0;
+        size = SIZE - (wrongPart ? 0 : from);
+        return true;
+    };
+    server.read = [&](uint8_t *to, int size) {
+        if (breakEvery && gone >= breakEvery) return -1;
+        if (int(time - silentUntil) < 0) return 0;
+        size = std::min(size, 1436);
+        if (breakEvery) size = std::min(size, breakEvery - gone);
+        memcpy(to, file + at, size);
+        at += size, gone += size, time += 10;
+        if (silence) silentUntil = time + silence;
+        return size;
+    };
+    auto run = [&](Download &d) {
+        got.clear();
+        breaks.clear();
+        opened = 0, silentUntil = time;
+        return d.run(server, [&](uint8_t *data, int size) {
+            CHECK(size == Download::PIECE || d.done + size == SIZE);
+            got.insert(got.end(), data, data + size);
+            time += 1000;                           // the screen
+            return std::string();
+        });
+    };
+    auto whole = [&] { return got.size() == SIZE && !memcmp(got.data(), file, SIZE); };
+
+    Download good;
+    CHECK(run(good) == "" && whole() && opened == 1 && breaks.empty());
+    silence = 3000;                                 // was too much for readBytes()
+    Download slow;
+    CHECK(run(slow) == "" && whole() && opened == 1);
+    silence = 0;
+    for (int every : {1000, 4096, 5000, 49999}) {
+        breakEvery = every;
+        Download d;
+        CHECK(run(d) == "" && whole() && (int)breaks.size() == opened - 1 && opened - 1 == (SIZE - 1) / every && breaks[0].second == HUNG_UP);
+    }
+    breakEvery = 0, silence = 20000;                // silent for longer than it waits, but each time a little arrives
+    Download stubborn;
+    CHECK((run(stubborn) != "" || whole()) && !breaks.empty() && breaks[0] == std::make_pair(2, (int)SILENT));
+    silence = 0;
+
+    code = 404;
+    Download missing;
+    CHECK(run(missing) == "GitHub does not answer (404)" && opened == 1 && breaks.size() == 1 && breaks[0].second == 404);
+    code = -1;
+    Download dead;
+    CHECK(run(dead) == "GitHub does not answer (-1)" && opened == Download::TRIES);
+    code = 200, breakEvery = 25000, wrongPart = true;       // the beginning again must never end up in the middle
+    Download wrong;
+    CHECK(run(wrong) == "The connection broke at 49%" && breaks[0].first == 49 && !memcmp(got.data(), file, got.size()));
+    breakEvery = 0, wrongPart = false;
+    Download full;
+    CHECK(full.run(server, [](uint8_t *, int) { return std::string("no room"); }) == "no room");
+}
+
 int main() {
+    testDownload();
     testState();
     testSpools();
     testClock();

@@ -21,7 +21,7 @@ enum Incident : uint8_t {
     MAIL_FAILED,                            // a: number of the mailbox, b: see mailReason()
     MAIL_WORKS_AGAIN,                       // a: number of the mailbox
     INSTALLED,                              // b: version, 0: from a file
-    NOT_INSTALLED,                          // b: version
+    NOT_INSTALLED,                          // a: see installReason(), 0: before 0.15.1, b: version, 0: from a file
     WENT_BACK,                              // b: version that did not work, 0: from a file
     BATTERY_EMPTY,                          // a: millivolts
     SETTINGS_SAVED,
@@ -29,7 +29,10 @@ enum Incident : uint8_t {
     NO_KEY,                                 // b: esp_err_t, 0: too few free slots
     SECRETS_UNREADABLE,
     NO_CLOCK_CHIP,
+    DOWNLOAD_BROKE,                         // a: strength of the Wi-Fi in dBm, b: percent + 256 * (Break or code of HTTP)
 };
+
+enum Break : uint8_t { SILENT = 1, HUNG_UP = 2 };         // no code of HTTP is that small
 
 enum Source : uint8_t { FROM_WIFI, FROM_HOME, FROM_WEATHER, FROM_TIME, FROM_COMPUTER };
 
@@ -58,6 +61,7 @@ std::string describe(const Entry &entry);
 
 // Which of the known faults this is. Of the text itself nothing is kept.
 int mailReason(const std::string &error);
+int installReason(const std::string &error);
 
 // On the board.
 namespace Journal {

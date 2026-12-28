@@ -302,12 +302,14 @@ static void receiveFirmware(HTTPUpload &upload, int size, const Options &options
                 progress->show(100);
                 error = Updater::finish();
             }
+            if (!error.isEmpty()) Journal::write(NOT_INSTALLED, installReason(error.c_str()));
             progress.reset();
             break;
         default:
             progress.reset();
             Updater::abandon();
             error = "The file did not arrive completely";
+            Journal::write(NOT_INSTALLED, installReason(error.c_str()));
     }
 }
 

@@ -1050,7 +1050,7 @@ static void installUpdate(const String &version) {
     WiFi.disconnect(true);
     WiFi.mode(WIFI_OFF);
     if (error.isEmpty()) ESP.restart();
-    Journal::write(NOT_INSTALLED, 0, versionCode(version.c_str()));
+    Journal::write(NOT_INSTALLED, installReason(error.c_str()), versionCode(version.c_str()));
     strlcpy(updateProblem, error.c_str(), sizeof(updateProblem));
     tell(Notice::NOT_INSTALLED);
 }

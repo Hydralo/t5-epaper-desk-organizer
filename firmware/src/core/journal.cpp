@@ -71,12 +71,26 @@ static const char *const MAIL_REASONS[] = {
     "another fault", "does not answer", "password was refused", "broke off", "refused", "talks too much",
     "only Latin letters", "no inbox", "cannot search", "cannot read"};
 
-int mailReason(const std::string &error) {
-    for (int i = 1; i < (int)(sizeof(MAIL_REASONS) / sizeof(MAIL_REASONS[0])); i++) {
-        if (error.find(MAIL_REASONS[i]) != std::string::npos) return i;
+// Parts of the texts in main.cpp, updater.cpp, setup_portal.cpp, download.cpp and of
+// Update in the Arduino core. The order is in the flash: only add at the end.
+static const char *const INSTALL_REASONS[] = {
+    "", "another fault", "Charge the battery", "No Wi-Fi", "GitHub does not answer", "connection broke",
+    "not an update for the board", "did not arrive completely", "Not Enough Space", "Flash Write Failed",
+    "Flash Erase Failed", "Flash Read Failed", "Could Not Activate"};
+
+template <int COUNT>
+static int find(const char *const (&reasons)[COUNT], const std::string &error, int otherwise) {
+    for (int i = otherwise + 1; i < COUNT; i++) {
+        if (error.find(reasons[i]) != std::string::npos) return i;
     }
-    return 0;
+    return otherwise;
 }
+
+template <int COUNT>
+static const char *reason(const char *const (&reasons)[COUNT], int i) { return reasons[i >= 0 && i < COUNT ? i : 0]; }
+
+int mailReason(const std::string &error) { return find(MAIL_REASONS, error, 0); }
+int installReason(const std::string &error) { return find(INSTALL_REASONS, error, 1); }
 
 // See esp_reset_reason_t.
 static const char *startReason(int reason) {
@@ -101,14 +115,10 @@ std::string describe(const Entry &e) {
         case SAFE_MODE: snprintf(text, sizeof(text), "Safe mode after %d failed starts", a); break;
         case FETCH_FAILED: snprintf(text, sizeof(text), "%s failed, code %d", a >= 0 && a < 5 ? SOURCES[a] : "A source", b); break;
         case FETCH_WORKS: snprintf(text, sizeof(text), "%s works again after %d failed tries", b > 0 && b <= 5 ? SOURCES[b - 1] : "A source", a); break;
-        case MAIL_FAILED: {
-            const bool known = b >= 0 && b < (int)(sizeof(MAIL_REASONS) / sizeof(MAIL_REASONS[0]));
-            snprintf(text, sizeof(text), "Mailbox %d failed: %s", a, MAIL_REASONS[known ? b : 0]);
-            break;
-        }
+        case MAIL_FAILED: snprintf(text, sizeof(text), "Mailbox %d failed: %s", a, reason(MAIL_REASONS, b)); break;
         case MAIL_WORKS_AGAIN: snprintf(text, sizeof(text), "Mailbox %d works again", a); break;
         case INSTALLED: return "Installed " + versionName(b);
-        case NOT_INSTALLED: return "Could not install " + versionName(b);
+        case NOT_INSTALLED: return "Could not install " + versionName(b) + (a ? std::string(": ") + reason(INSTALL_REASONS, a) : "");
         case WENT_BACK: return "Went back from " + versionName(b);
         case BATTERY_EMPTY: snprintf(text, sizeof(text), "The battery is empty, %d mV", a); break;
         case SETTINGS_SAVED: return "Settings saved";
@@ -116,6 +126,12 @@ std::string describe(const Entry &e) {
         case NO_KEY: snprintf(text, sizeof(text), "No key in the chip, code %d", b); break;
         case SECRETS_UNREADABLE: return "The saved passwords cannot be decrypted";
         case NO_CLOCK_CHIP: return "The clock chip does not answer";
+        case DOWNLOAD_BROKE: {
+            const int why = b >> 8;
+            const std::string cause = why == SILENT ? "GitHub went silent" : why == HUNG_UP ? "the connection was cut" : "no answer, code " + std::to_string(why);
+            snprintf(text, sizeof(text), "The download stopped at %d%%: %s, Wi-Fi %d dBm", b & 0xFF, cause.c_str(), a);
+            break;
+        }
         default: snprintf(text, sizeof(text), "Event %d (%d, %d)", e.event, a, b);
     }
     return text;

@@ -36,7 +36,7 @@ c++ -std=c++17 -Isrc -I$JSON -o preview tools/preview.cpp $CORE
 ./preview tools/states/desk.json desk.pgm main
 
 # run the tests
-c++ -std=c++17 -Isrc -I$JSON -o test tools/test.cpp src/core/schedule.cpp src/data/mail.cpp src/core/journal.cpp $CORE && ./test
+c++ -std=c++17 -Isrc -I$JSON -o test tools/test.cpp src/core/schedule.cpp src/data/mail.cpp src/core/journal.cpp src/core/download.cpp $CORE && ./test
 ```
 
 ## Where things are

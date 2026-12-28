@@ -3,12 +3,14 @@
 #include <HTTPClient.h>
 #include <Preferences.h>
 #include <Update.h>
+#include <WiFi.h>
 #include <WiFiClientSecure.h>
 #include <esp_app_format.h>
 #include <esp_ota_ops.h>
 #include <esp_timer.h>
 
 #include "board/guard.h"
+#include "core/download.h"
 #include "core/journal.h"
 
 static constexpr uint64_t TRIAL_US = 10 * 60 * 1000000ULL;
@@ -71,25 +73,45 @@ String install(const String &version, const std::function<void(int)> &progress) 
     HTTPClient http;
     http.setConnectTimeout(10000);
     http.setTimeout(15000);
+    http.setReuse(false);
     http.setFollowRedirects(HTTPC_STRICT_FOLLOW_REDIRECTS);     // GitHub keeps the files elsewhere
-    http.begin(tls, String("https://github.com/") + REPOSITORY + "/releases/download/v" + version + "/firmware.bin");
-    int code = http.GET(), size = http.getSize();
-    if (code != HTTP_CODE_OK || size <= 0) {
-        http.end();
-        return "GitHub does not answer (" + String(code) + ")";
-    }
+    const String url = String("https://github.com/") + REPOSITORY + "/releases/download/v" + version + "/firmware.bin";
 
-    static uint8_t piece[4096];
-    String error;
-    int done = 0;
-    while (done < size && error.isEmpty()) {
-        size_t got = http.getStreamPtr()->readBytes(piece, min((int)sizeof(piece), size - done));
+    FileServer server;
+    server.now = [] { return (uint32_t)millis(); };
+    server.wait = [](uint32_t ms) {
         Guard::feed();
-        if (!got) error = "The connection broke";
-        else error = write(piece, got, done == 0);
-        done += got;
-        if (error.isEmpty()) progress(int64_t(done) * 100 / size);
-    }
+        delay(ms);
+    };
+    server.open = [&](int from, int &size, int &code) {
+        http.end();
+        tls.stop();
+        Guard::feed();
+        // The core joins the Wi-Fi again by itself.
+        for (uint32_t start = millis(); WiFi.status() != WL_CONNECTED && millis() - start < 15000;) delay(50);
+        http.begin(tls, url);
+        if (from) http.addHeader("Range", "bytes=" + String(from) + "-");
+        code = http.GET();
+        size = http.getSize();
+        return code == (from ? HTTP_CODE_PARTIAL_CONTENT : HTTP_CODE_OK) && size > 0;
+    };
+    // Not readBytes(): it gives up after a second of silence, whatever setTimeout() says.
+    // Stream has a time limit of its own, and WiFiClientSecure does not pass it on.
+    server.read = [&](uint8_t *to, int size) {
+        const int got = tls.read(to, size);
+        if (got > 0) return got;
+        return tls.connected() ? 0 : -1;
+    };
+    server.broke = [](int percent, int why) { Journal::write(DOWNLOAD_BROKE, WiFi.RSSI(), percent + why * 256); };
+
+    WiFi.setSleep(false);
+    Download download;
+    String error = download.run(server, [&](uint8_t *data, int size) -> std::string {
+        Guard::feed();
+        String problem = write(data, size, download.done == 0);
+        if (problem.isEmpty()) progress(int64_t(download.done + size) * 100 / download.size);
+        return problem.c_str();
+    }).c_str();
     http.end();
     if (error.isEmpty()) {
         store("trying", version);

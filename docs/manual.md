@@ -58,7 +58,7 @@ Only what was in the list counts as read, or what was on the screen when you pre
 
 ## Updates
 
-Once a day the board looks for a new version among the [releases](https://github.com/Hydralo/t5-epaper-desk-organizer/releases) and says so on the screen once. **Get new data now** in the menu looks at once and tells the result. It never installs anything by itself: choose **Install** in the menu or on the settings page. You can also choose a `firmware.bin` there. The window that a phone opens by itself after joining the Wi-Fi cannot choose files: open http://192.168.4.1 in a browser, on the phone or on a computer. The settings stay, and the screen shows how far it is.
+Once a day the board looks for a new version among the [releases](https://github.com/Hydralo/t5-epaper-desk-organizer/releases) and says so on the screen once. **Get new data now** in the menu looks at once and tells the result. It never installs anything by itself: choose **Install** in the menu or on the settings page. You can also choose a `firmware.bin` there. The window that a phone opens by itself after joining the Wi-Fi cannot choose files: open http://192.168.4.1 in a browser, on the phone or on a computer. The settings stay, and the screen shows how far it is. If the connection breaks, the download goes on from where it stopped.
 
 A new version is on trial until it has joined your Wi-Fi and drawn the screen. If it crashes, hangs or fails to do so, the board goes back to the version before. The screen shows each step, and what is wrong if one fails. Leave the board on meanwhile: a restart before the last step brings the old version back. The data does not have to arrive for the new version to stay.
 
