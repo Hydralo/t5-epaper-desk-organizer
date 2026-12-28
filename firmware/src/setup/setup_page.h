@@ -185,17 +185,15 @@ legend{font-weight:700;padding:0}
 <section id=install hidden><a class=back href="#board">About</a><h1 tabindex=-1>Install from a file</h1>
 <small>This is version {{version}}. The settings stay.</small>
 <form method=post action="/update?key={{key}}" enctype=multipart/form-data id=upload>
-<div id=file>
 <label>Firmware file, firmware.bin<input name=file type=file accept=.bin required></label>
 <button class=plain id=send>Install</button>
 <progress id=sent max=100 value=0 hidden></progress>
 <p id=status_ role=status hidden></p>
-</div>
-<div id=elsewhere hidden>
-<p>This Wi-Fi window cannot choose files. A browser can:
+<details class=help><summary>Nothing happens when you choose a file?</summary>
+<p>The window that opens by itself after joining the Wi-Fi sometimes cannot do that. A browser can:
 <ol><li>Close this window with ✕. If asked, choose “Use Without Internet”.<li>Open Safari or Chrome and type <b>{{address}}</b><li>Come back here, to “About”.</ol>
 <p>A computer works too: join the same Wi-Fi and open the same address.
-</div>
+</details>
 </form>
 </section>
 <section id=events hidden><a class=back href="#board">About</a><h1 tabindex=-1>Journal</h1>
@@ -232,12 +230,11 @@ function changes(name){
   }
   return out
 }
-// The window that a phone opens by itself after joining cannot choose files. It
+// The window that a phone opens by itself after joining cannot save files. It
 // shows the page under the address of the phone's own check, or it is no Safari.
 const agent=navigator.userAgent
 if(location.hostname!='{{address}}'||/iPhone|iPad|Macintosh/.test(agent)&&!/Safari|Firefox/.test(agent)||/; wv\)/.test(agent)){
-  file.hidden=keep.hidden=true
-  elsewhere.hidden=false
+  keep.hidden=true
 }
 // The journal as text. The clipboard of the browser wants https, so it goes the old way.
 const report=()=>'Desk organizer {{version}}\n'+[...lines.children].map(l=>[...l.childNodes].map(n=>n.textContent).join('  ')).join('\n')+'\n'
