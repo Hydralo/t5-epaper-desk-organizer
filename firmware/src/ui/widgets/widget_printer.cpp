@@ -16,6 +16,8 @@ static const Text BED = {"bed %d°", "стол %d°"};
 static const Text CHAMBER = {"chamber %d°", "камера %d°"};
 static const Text DRYING = {"drying, %d:%02d left", "сушка, ещё %d:%02d"};
 static const Text HOLDER = {"External", "Внешняя"};
+static const Text PRINT_PAUSED = {"Print paused", "Печать на паузе"};
+static const Text NEEDS_HELP = {"The printer needs you", "Принтер ждёт тебя"};
 static const Text GRAMS = {"%d g", "%d г"};
 
 static void swatch(View &v, int x, int y, int size, const Slot &slot, int ink, int paper) {
@@ -159,6 +161,16 @@ static void spools(View &v, int top, int bottom) {
     }
 }
 
+// In as many lines as it takes, but no more than two.
+static void inTwoLines(View &v, int x, int y, int lineHeight, const std::string &str, const Font &font) {
+    const int width = W - M - x;
+    size_t cut = str.size();
+    while (cut != std::string::npos && cut && textWidth(str.substr(0, cut), font) > width) cut = str.rfind(' ', cut - 1);
+    if (cut == std::string::npos || !cut) cut = str.size();         // a single long word
+    v.text(x, y, str.substr(0, cut), font, BLACK, false, width);
+    if (cut < str.size()) v.text(x, y + lineHeight, str.substr(cut + 1), font, BLACK, false, width);
+}
+
 static void page(View &v) {
     const Printer &p = v.s.printer;
     std::string heat;
@@ -170,7 +182,8 @@ static void page(View &v) {
         bool idle = p.status == Printer::NONE;
         const char *status = v.t(idle ? NOT_PRINTING : p.status == Printer::FAILED ? FAILED : FINISHED);
         v.title(ICON_PRINTER, idle || p.job.empty() ? v.t(PRINTER) : p.job, status, !idle);
-        v.text(M, 148, heat, medium26, GRAY);
+        if (p.error.empty()) v.text(M, 148, heat, medium26, GRAY);
+        else inTwoLines(v, M, 134, 34, p.error, bold26);
         spools(v, 190, 496);
         return;
     }
@@ -178,18 +191,28 @@ static void page(View &v) {
                      : p.doneAt == NEVER ? v.t(PREPARING) : format(v.t(DONE_AT), v.when(p.doneAt).c_str());
     v.title(ICON_PRINTER, p.job.empty() ? v.t(PRINTER) : p.job, note, p.status == Printer::PAUSED);
     v.number(M, 122, format("%d%%", p.percent), 12);
-    if (p.layer && p.layers) v.text(W - M, 148, format(v.t(LAYER), p.layer, p.layers), medium26, BLACK, true);
-    v.text(W - M, 204, heat, medium26, GRAY, true);
+    if (!p.error.empty()) inTwoLines(v, M + 300, 148, 40, p.error, bold26);
+    else if (p.layer && p.layers) v.text(W - M, 148, format(v.t(LAYER), p.layer, p.layers), medium26, BLACK, true);
+    if (p.error.empty()) v.text(W - M, 204, heat, medium26, GRAY, true);
     v.bar(M, 228, W - M, p.percent, 24, 40);
     spools(v, p.ams.size() == 1 ? 284 : 276, 500);
 }
 
+static NoticeSet problems(const View &v) { return v.s.printer.needsHelp() ? bitOf(Notice::PRINT_STOPS) : 0; }
+
 static bool tell(const View &v, Notice what, int, Told &out) {
+    const Printer &p = v.s.printer;
+    if (what == Notice::PRINT_STOPS) {
+        out.icon = ICON_PRINTER;
+        out.title = v.t(p.status == Printer::PAUSED ? PRINT_PAUSED : NEEDS_HELP);
+        out.text = p.error.empty() ? p.job : p.error;
+        return true;
+    }
     if (what != Notice::PRINT_FAILED && what != Notice::PRINT_DONE) return false;
     const bool failed = what == Notice::PRINT_FAILED;
     out.icon = ICON_PRINTER;
     out.title = v.t(failed ? FAILED : FINISHED);
-    if (v.s.printer.status == (failed ? Printer::FAILED : Printer::FINISHED)) out.text = v.s.printer.job;
+    if (p.status == (failed ? Printer::FAILED : Printer::FINISHED)) out.text = failed && !p.error.empty() ? p.error : p.job;
     return true;
 }
 
@@ -203,9 +226,9 @@ const Widget PRINTER_WIDGET = {
     .spreads = nullptr,
     .untilMorning = false,
     .corner = nullptr,
-    .hasPage = [](const View &v) { return v.s.printer.status != Printer::NONE || !v.s.printer.ams.empty(); },
+    .hasPage = [](const View &v) { return v.s.printer.status != Printer::NONE || !v.s.printer.error.empty() || !v.s.printer.ams.empty(); },
     .page = page,
     .silent = &State::printerError,
-    .problems = nullptr,
+    .problems = problems,
     .tell = tell,
 };

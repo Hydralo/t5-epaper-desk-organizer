@@ -437,10 +437,30 @@ static void testNotices() {
     becomes(Printer::FAILED);
     CHECK(p.there == bitOf(Notice::PRINT_FAILED));
 
+    // A print that stops is told as long as it does, with the reason if there is one.
+    State stops;
+    auto told = [&] { return bool(Screen(frame, stops, now).problems() & bitOf(Notice::PRINT_STOPS)); };
+    stops.printer.status = Printer::PRINTING;
+    CHECK(!told());
+    stops.printer.error = "The filament ran out";
+    CHECK(told());
+    std::string packed = packState(stops, 8000);
+    State again;
+    CHECK(unpackState(packed, again) && again.printer.error == stops.printer.error);
+    stops.printer.status = Printer::PAUSED;
+    CHECK(told() && Screen(frame, stops, now).hasUnread(PAGE_MAIN) && !Screen(frame, stops, now).hasUnread(PAGE_PRINTER));
+    stops.printer.error = "";
+    CHECK(told());
+    stops.printer.status = Printer::FAILED;         // that is an event
+    stops.printer.error = "Cancelled";
+    CHECK(!told());
+
     // Everything at once: each is on exactly one part, and all parts stay in the frame.
     State all = quiet;
     all.waiting = all.printerError = all.mailError = true;
     all.waitingMessage = std::string(200, 'W');
+    all.printer.status = Printer::PAUSED;
+    all.printer.error = std::string(160, 'W');
     all.usage = {true, {90, NEVER}, {100, now + DAY}, NEVER};
     for (int mix = 0; mix < 8; mix++) {
         all.options.russian = mix & 1;
@@ -472,6 +492,7 @@ static void testNotices() {
         State one;
         one.waiting = (Notice)i == Notice::CLAUDE_WAITS;
         one.printerError = (Notice)i == Notice::NO_ANSWER;
+        if ((Notice)i == Notice::PRINT_STOPS) one.printer.status = Printer::PAUSED;
         Screen only(frame, one, now);
         if ((Notice)i == Notice::LOW_BATTERY) only.battery = 5;
         if ((Notice)i == Notice::OLD_DATA) only.problem = "x";
@@ -758,6 +779,7 @@ static void testLayout() {
             for (Mailbox &m : full.mail) m.name = longest, m.unread = 5000;
             for (Letter &l : full.letters) l.from = l.subject = l.mailbox = longest;
             full.printer.job = longest;
+            full.printer.error = mix & 1 ? longest : longest.substr(0, 30) + " " + longest.substr(0, 30) + " " + longest;
             for (Ams &a : full.printer.ams) for (Slot &slot : a.slots) slot.type = longest;
             full.printer.status = mix & 16 ? Printer::FAILED : Printer::PAUSED;
             full.usage.session.percent = full.usage.week.percent = 100;

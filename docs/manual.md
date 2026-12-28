@@ -52,7 +52,7 @@ Any press of the button wakes it: the page of the day comes back with new data, 
 
 ## Notifications
 
-A black bar at the bottom tells the most urgent thing and how many more there are: the battery is low, a source does not answer, the passwords could not be encrypted, the script for Claude is too old, a print has finished, a new version is out. It lies on top of any page, except for the one it is about: that page says it itself. A press opens the list, four on a page, and the next press goes on or back to where you were. The bell to the left of the page dots is there as long as the list has something in it.
+A black bar at the bottom tells the most urgent thing and how many more there are: the print is paused, for example because the filament ran out, the battery is low, a source does not answer, the passwords could not be encrypted, the script for Claude is too old, a print has finished, a new version is out. It lies on top of any page, except for the one it is about: that page says it itself. A press opens the list, four on a page, and the next press goes on or back to where you were. The bell to the left of the page dots is there as long as the list has something in it.
 
 <img src="screens/page_notices.png" alt="The list of notifications: a low battery, a finished print and a new version" width="480">
 

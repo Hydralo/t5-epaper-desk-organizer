@@ -91,10 +91,14 @@ struct Ams {
 struct Printer {
     enum Status { NONE, PRINTING, PAUSED, FINISHED, FAILED } status = NONE;
     std::string job;
+    std::string error;                              // what the printer says about it, in its own words
     int percent = 0, layer = 0, layers = 0;
     int nozzle = -1, bed = -1, chamber = -1;        // degrees, -1: not measured
     std::vector<Ams> ams;
     Minutes doneAt = NEVER;
+
+    bool ended() const { return status == FINISHED || status == FAILED; }
+    bool needsHelp() const { return status == PAUSED || (!error.empty() && !ended()); }
 };
 
 // What the owner chose on the settings page.

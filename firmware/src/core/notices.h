@@ -4,7 +4,7 @@
 // What the owner should know, the most urgent first. A problem is there as long
 // as it lasts. An event has happened once and is over when it has been read.
 enum class Notice : uint8_t {
-    CLAUDE_WAITS, LOW_BATTERY, OLD_DATA, NO_ANSWER, MAIL_FAILS, NOT_ENCRYPTED, OLD_SCRIPT, SESSION_LIMIT, WEEK_LIMIT,                  // problems
+    PRINT_STOPS, CLAUDE_WAITS, LOW_BATTERY, OLD_DATA, NO_ANSWER, MAIL_FAILS, NOT_ENCRYPTED, OLD_SCRIPT, SESSION_LIMIT, WEEK_LIMIT,                  // problems
     PRINT_FAILED, NOT_INSTALLED, WENT_BACK, PRINT_DONE, CLAUDE_DONE, NEW_VERSION, UPDATED, CHECKED, MAIL_WORKS,                   // events
     ONLY_CLOCK,                                                                                             // no hurry
     COUNT

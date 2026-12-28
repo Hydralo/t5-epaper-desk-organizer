@@ -129,6 +129,7 @@ bool parseState(const char *json, State &out) {
     out.printer.status = status == "printing" ? Printer::PRINTING : status == "paused" ? Printer::PAUSED
                        : status == "finished" ? Printer::FINISHED : status == "failed" ? Printer::FAILED : Printer::NONE;
     out.printer.job = str(p["job"]);
+    out.printer.error = str(p["error"]);
     out.printer.percent = p["percent"] | 0;
     out.printer.layer = p["layer"] | 0;
     out.printer.layers = p["layers"] | 0;
@@ -320,6 +321,7 @@ template <class Way> static void fields(Way &way, State &s) {
     way(status);
     s.printer.status = status >= Printer::NONE && status <= Printer::FAILED ? static_cast<Printer::Status>(status) : Printer::NONE;
     way(s.printer.job);
+    way(s.printer.error);
     for (int *v : {&s.printer.percent, &s.printer.layer, &s.printer.layers, &s.printer.nozzle, &s.printer.bed, &s.printer.chamber}) number(way, *v);
     way(s.printer.doneAt);
     way.count(s.printer.ams);

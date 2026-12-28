@@ -32,7 +32,14 @@ template:
                                   layers=states(prefix ~ 'total_layer_count') | int(0),
                                   done_at=(done | as_local).isoformat() if done and done > now() and not ended else none)
                              if status else dict() %}
+              {# Why it stops. Its other messages are often no more than hints, so they count only in a pause. #}
+              {% set about = 'binary_sensor.' ~ prefix.split('.')[1] %}
+              {% set error = state_attr(about ~ 'print_error', 'error') if is_state(about ~ 'print_error', 'on') else none %}
+              {% if not error and status == 'paused' and is_state(about ~ 'hms_errors', 'on') %}
+                {% set error = state_attr(about ~ 'hms_errors', '1-Error') %}
+              {% endif %}
               {{ dict(print,
+                      error=(error or '')[:160],
                       nozzle=states(prefix ~ 'nozzle_temperature') | round(0, default=none) | int(none),
                       bed=states(prefix ~ 'bed_temperature') | round(0, default=none) | int(none),
                       chamber=states(prefix ~ 'chamber_temperature') | round(0, default=none) | int(none),
