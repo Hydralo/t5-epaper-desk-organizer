@@ -32,7 +32,7 @@ enum Incident : uint8_t {
     SECRETS_UNREADABLE,                     // a: 1: there is no key in the chip, 2: they do not fit the key
     NO_CLOCK_CHIP,                          // a: error of the bus, see Wire, 100: it has lost power
     DOWNLOAD_BROKE,                         // a: strength of the Wi-Fi in dBm, b: percent + 256 * (Break or a code as in faultText())
-    TROUBLE,                                // a: Part, b: number of the pin or 0
+    TROUBLE,                                // a: Part, b: number of the pin or bytes left
     TURNED,                                 // in the menu, a: 0: off, 1: on again
 };
 
@@ -52,7 +52,9 @@ enum Step : uint8_t {
 
 enum Undone : uint8_t { NO_WIFI = 1, NO_TIME = 2, DIED = 3 };
 
-enum Part : uint8_t { NO_PICTURE = 1, NO_SETUP_WIFI, NO_ROOM, NO_ENCRYPTION, NOT_SAVED, NOT_ENCRYPTED, BUTTON_STUCK };
+enum Part : uint8_t { NO_PICTURE = 1, NO_SETUP_WIFI, NO_ROOM, NO_ENCRYPTION, NOT_SAVED, NOT_ENCRYPTED, BUTTON_STUCK, STACK_TIGHT };
+
+constexpr int BY_ITSELF = 100;                      // in CRASHED: no fault of the processor, the program has stopped itself
 
 struct Entry {
     uint32_t number;                        // counts on for ever

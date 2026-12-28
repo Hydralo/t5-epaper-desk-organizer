@@ -184,6 +184,7 @@ static const char *crashText(int cause) {
         case 0: return "an instruction that does not exist";
         case 2: case 20: return "it ran into memory without a program";
         case 6: return "a division by zero";
+        case BY_ITSELF: return "a check of the program failed, often because the stack was full";
         case 9: case 28: case 29: return "it used a wrong address in memory";
         default: return "another cause";
     }
@@ -197,6 +198,7 @@ static const char *troubleText(int part) {
         case NO_ENCRYPTION: return "Not saved: the chip cannot encrypt mail passwords";
         case NOT_SAVED: return "Not saved: the flash did not take the settings";
         case NOT_ENCRYPTED: return "The passwords stay open: encrypting them did not work";
+        case STACK_TIGHT: return "The stack is almost full";
         case BUTTON_STUCK: return "A button stays pressed, the board ignores it";
         default: return "Another fault";
     }
@@ -241,7 +243,7 @@ std::string describe(const Entry &e) {
             snprintf(text, sizeof(text), "The clock chip does not answer: %s (%d)", a == 5 ? "the bus is blocked" : a == 2 ? "it is not there" : "the bus had a fault", a);
             break;
         case TURNED: return a ? "Turned on with a button" : "Turned off in the menu";
-        case TROUBLE: return troubleText(a) + (a == BUTTON_STUCK ? " (GPIO" + std::to_string(b) + ")" : "");
+        case TROUBLE: return troubleText(a) + (a == BUTTON_STUCK ? " (GPIO" + std::to_string(b) + ")" : a == STACK_TIGHT ? ", " + std::to_string(b) + " bytes left" : "");
         case DOWNLOAD_BROKE: {
             const int why = b >> 8;
             const std::string cause = why == SILENT ? "GitHub went silent" : why == HUNG_UP ? "the connection was cut" : faultText(FROM_UPDATES, why);

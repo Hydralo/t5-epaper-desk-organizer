@@ -74,6 +74,10 @@ RTC_DATA_ATTR static float volts = 0;
 RTC_DATA_ATTR static int32_t channel = 0;           // of the last network used,
 RTC_DATA_ATTR static uint8_t bssid[6];              // to skip the Wi-Fi scan
 
+// The 8 KB of Arduino are not enough. An encrypted connection takes 4 of them,
+// and the one after RST, a press and the menu began with the other 4 in use.
+SET_LOOP_TASK_STACK_SIZE(16 * 1024);
+
 static Settings settings;
 static State state;                                 // `home` and the rest, for the screen
 static bool online = false;                         // the last fetch got into the Wi-Fi
@@ -860,8 +864,12 @@ static void runMenu() {
         bool whole = true;
         switch (menu.selected) {
             case Screen::INSTALL:
-                installUpdate(menu.newVersion.c_str());     // restarts, or tells why not
-                open = false;
+                // After a restart, as from the settings page: there is the most memory.
+                Board::message(ICON_DOWNLOAD, "Installing", "Starting, you can release the button.");
+                waitForRelease();                   // held during a restart it would open the settings
+                Updater::request();
+                Guard::allWell();
+                ESP.restart();
                 break;
             case Screen::REFRESH:
                 menu.busy = true;
@@ -1096,6 +1104,14 @@ static void waitForNews() {
 
 // --- wake-ups --------------------------------------------------------------
 
+// Without this a full stack looks like a crash at random. Says so before it comes to that.
+static void noteStack() {
+    constexpr int TIGHT = 2048;
+    RTC_DATA_ATTR static int least = TIGHT;
+    const int left = uxTaskGetStackHighWaterMark(nullptr);
+    if (left < least) Journal::write(TROUBLE, STACK_TIGHT, least = left);
+}
+
 // The owner has asked for it, in the menu or on the settings page. Restarts if all is well.
 static void installUpdate(const String &version) {
     Guard::doing(UPDATING);
@@ -1107,6 +1123,7 @@ static void installUpdate(const String &version) {
     else error = Updater::install(version, [&](int percent) { progress.show(percent); });
     WiFi.disconnect(true);
     WiFi.mode(WIFI_OFF);
+    noteStack();
     if (error.isEmpty()) ESP.restart();
     Journal::write(NOT_INSTALLED, installReason(error.c_str()), versionCode(version.c_str()));
     strlcpy(updateProblem, error.c_str(), sizeof(updateProblem));
@@ -1188,8 +1205,9 @@ static void noteStart() {
     if (reason != ESP_RST_PANIC && reason != ESP_RST_INT_WDT && reason != ESP_RST_TASK_WDT) return;
     std::unique_ptr<esp_core_dump_summary_t> crash(new esp_core_dump_summary_t());
     const bool known = esp_core_dump_get_summary(crash.get()) == ESP_OK;
-    // A watchdog has no cause of the processor.
-    Journal::write(CRASHED, known && reason == ESP_RST_PANIC && crash->ex_info.exc_cause < 64 ? crash->ex_info.exc_cause + 1 : 0, known ? crash->exc_pc : 0);
+    // A watchdog has no cause of the processor, and neither has a check of the program itself.
+    const uint32_t why = known ? crash->ex_info.exc_cause : 0;
+    Journal::write(CRASHED, !known || reason != ESP_RST_PANIC ? 0 : why < 64 ? why + 1 : 1 + BY_ITSELF, known ? crash->exc_pc : 0);
     esp_core_dump_image_erase();                    // the rest of it may hold a password
 }
 
@@ -1291,6 +1309,7 @@ void setup() {
     Guard::allWell();
     waitForNews();
 
+    noteStack();
     int32_t left = schedule.wakeAt(localNow()) * 60 - (int32_t)localSeconds();
     Board::sleep(left > 1 ? left : 1);
 }

@@ -950,6 +950,8 @@ static void testJournal() {
     CHECK(describe({0, 0, CRASHED, 0, 29, 0x42001234}) == "The crash was at 0x42001234: it used a wrong address in memory (28)");
     CHECK(describe({0, 0, WENT_BACK, 0, NO_WIFI, 1502}) == "Went back from version 0.15.2: it could not join the Wi-Fi");
     CHECK(describe({0, 0, TROUBLE, 0, BUTTON_STUCK, 21}) == "A button stays pressed, the board ignores it (GPIO21)");
+    CHECK(describe({0, 0, TROUBLE, 0, STACK_TIGHT, 700}) == "The stack is almost full, 700 bytes left");
+    CHECK(describe({0, 0, CRASHED, 0, 1 + BY_ITSELF, 0x42069bba}).find("the stack was full") != std::string::npos);
     CHECK(describe({0, 0, TURNED, 0, 0, 0}) == "Turned off in the menu" && describe({0, 0, TURNED, 0, 1, 0}) == "Turned on with a button");
     const std::string later = "cannot sign in [UNAVAILABLE]";
     CHECK(describe({0, 0, MAIL_FAILED, 0, 1, mailReason(later) + (100 + mailCode(later)) * 256}) == "Mailbox 1 failed: cannot sign in, it says UNAVAILABLE");
