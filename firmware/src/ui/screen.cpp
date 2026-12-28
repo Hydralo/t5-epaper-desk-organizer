@@ -48,6 +48,10 @@ static const Text ON = {"on", "вкл"};
 static const Text SCREEN_LANGUAGE = {"Language", "Язык"};
 static const Text THIS_LANGUAGE = {"English", "Русский"};
 static const Text UPSIDE_DOWN = {"Upside down", "Вверх ногами"};
+static const Text TURN_IT_OFF = {"Turn off", "Выключить"};
+static const Text TURNED_OFF = {"Turned off", "Выключено"};
+static const Text TURN_ON = {"Press the button to turn it on.", "Нажми кнопку, чтобы включить."};
+static const Text CASE_TURN_ON = {"Press any button to turn it on.", "Нажми любую кнопку, чтобы включить."};
 static const Text GO_BACK = {"Back", "Назад"};
 static const Text PRESS = {"Press: next", "Нажать: дальше"};
 static const Text HOLD = {"Hold: choose", "Держать: выбрать"};
@@ -478,6 +482,9 @@ void Screen::drawMessage(Icon what, const std::string &name, const std::string &
     }
 }
 
+// Nothing that would grow old: no time, no charge.
+void Screen::drawOff() { drawMessage(ICON_POWER, t(TURNED_OFF), t(caseButtons ? CASE_TURN_ON : TURN_ON)); }
+
 void Screen::drawInstall(const std::string &version, int percent, unsigned mood) {
     memset(px, 0xFF, FRAME_BYTES);
     title(ICON_DOWNLOAD, format(t(INSTALLING), version.c_str()));
@@ -530,16 +537,17 @@ void Screen::drawMenu(const Menu &menu) {
         {ICON_MOON, t(NIGHT_PAUSE), o.night ? shortClock(o.nightStart) + "–" + shortClock(o.nightEnd) : t(OFF)},
         {ICON_GLOBE, t(SCREEN_LANGUAGE), t(THIS_LANGUAGE)},
         {ICON_TURN, t(UPSIDE_DOWN), t(menu.rotated ? ON : OFF)},
+        {ICON_POWER, t(TURN_IT_OFF), ""},
         {ICON_BACK, t(GO_BACK), ""},
     };
-    constexpr int ROW = 46;
-    int y = 114;
+    constexpr int ROW = 42;
+    int y = 108;
     for (int i = menu.newVersion.empty() ? REFRESH : INSTALL; i < CHOICE_COUNT; i++, y += ROW) {
         const bool on = i == menu.selected;
         if (on) fill(M, y, W - M, y + ROW, BLACK);
-        icon(M + 16, y + 11, rows[i].icon, 2, on ? WHITE : BLACK);
-        int w = text(W - M - 16, y + 32, rows[i].value, medium26, on ? WHITE : GRAY, true);
-        text(M + 58, y + 32, rows[i].name, on ? bold26 : medium26, on ? WHITE : BLACK, false, W - 2 * M - 58 - w - 32);
+        icon(M + 16, y + 9, rows[i].icon, 2, on ? WHITE : BLACK);
+        int w = text(W - M - 16, y + 30, rows[i].value, medium26, on ? WHITE : GRAY, true);
+        text(M + 58, y + 30, rows[i].name, on ? bold26 : medium26, on ? WHITE : BLACK, false, W - 2 * M - 58 - w - 32);
     }
     if (caseButtons) {                              // above the buttons of the case
         icon(254 - 12, 505, ICON_UP, 2, GRAY);

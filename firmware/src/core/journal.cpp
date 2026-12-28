@@ -240,6 +240,7 @@ std::string describe(const Entry &e) {
             if (a == 100) return "The clock chip had lost power";
             snprintf(text, sizeof(text), "The clock chip does not answer: %s (%d)", a == 5 ? "the bus is blocked" : a == 2 ? "it is not there" : "the bus had a fault", a);
             break;
+        case TURNED: return a ? "Turned on with a button" : "Turned off in the menu";
         case TROUBLE: return troubleText(a) + (a == BUTTON_STUCK ? " (GPIO" + std::to_string(b) + ")" : "");
         case DOWNLOAD_BROKE: {
             const int why = b >> 8;

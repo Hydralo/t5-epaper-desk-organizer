@@ -67,6 +67,7 @@ RTC_DATA_ATTR static uint32_t clockSetAt = 0;       // UTC
 RTC_DATA_ATTR static Schedule schedule = FRESH_SCHEDULE;
 RTC_DATA_ATTR static Minutes fetchedAt = NEVER;     // the last time all went well
 RTC_DATA_ATTR static bool lowBatteryShown = false;
+RTC_DATA_ATTR static bool turnedOff = false;        // in the menu, until a button is pressed. RST turns it on too
 RTC_DATA_ATTR static bool oldScript = false;        // of Claude, on the computer
 RTC_DATA_ATTR static bool notEncrypted = false;     // it has tried and could not
 RTC_DATA_ATTR static float volts = 0;
@@ -809,6 +810,19 @@ static void noteButton(Button button) {
 }
 
 // Closes by itself after a minute.
+// Only a button wakes it again. The clock chip goes on, the settings stay.
+[[noreturn]] static void turnOff() {
+    Journal::write(TURNED, 0);
+    Screen out = screen(NEVER);
+    out.drawOff();
+    Board::show();
+    waitForRelease();
+    turnedOff = true;
+    schedule.drawnAt = NEVER;
+    Guard::allWell();
+    Board::sleep(0);
+}
+
 static void runMenu() {
     versionSeen();                                  // it is the first line
     Screen::Menu menu;
@@ -867,6 +881,7 @@ static void runMenu() {
                 break;
             case Screen::LANGUAGE: o.russian = !o.russian; break;
             case Screen::ROTATED: settings.rotated = menu.rotated = !settings.rotated; break;
+            case Screen::TURN_OFF: turnOff();
             default: open = false;
         }
         if (open) {
@@ -1101,10 +1116,10 @@ static void installUpdate(const String &version) {
 
 // After power-on, RESET or setup somebody is watching. Without the time there is
 // nothing new to show: say what is going on and keep trying.
-static void firstRun() {
+static void firstRun(bool turnedOn) {
     constexpr uint32_t TRY_MS = 5 * 60000;
     StartPage page(settings.options);
-    if (esp_reset_reason() == ESP_RST_SW && !Guard::hung()) {         // setup or an update has just ended, its page is still there
+    if (turnedOn || (esp_reset_reason() == ESP_RST_SW && !Guard::hung())) {   // or setup or an update has just ended, its page is still there
         if (Updater::onTrial()) page.start.version = VERSION;
         page.start.network = settings.ssid.c_str();
         page.show();
@@ -1210,6 +1225,10 @@ void setup() {
     log_i("wake cause %d, reset reason %d", (int)cause, (int)esp_rom_get_reset_reason(0));
     Guard::begin();
     if (cause == ESP_SLEEP_WAKEUP_UNDEFINED) noteStart();
+    if (turnedOff && cause == ESP_SLEEP_WAKEUP_TIMER) Board::sleep(0);       // a button was stuck, look again
+    const bool turnedOn = turnedOff;
+    turnedOff = false;
+    if (turnedOn) Journal::write(TURNED, 1);
     Updater::begin();
     settings = loadSettings();
     if (settings.unreadable && cause == ESP_SLEEP_WAKEUP_UNDEFINED) Journal::write(SECRETS_UNREADABLE, Vault::hasKey() ? 2 : 1);
@@ -1240,7 +1259,7 @@ void setup() {
     // Before anything that may be the reason for the trouble.
     if (cause == ESP_SLEEP_WAKEUP_UNDEFINED && Board::buttonDown() && heldLong(0)) setupPortal();
     if (Guard::helpless()) safeMode(cause);
-    const bool held = woken == BOARD_BUTTON && heldLong(0);
+    const bool held = !turnedOn && woken == BOARD_BUTTON && heldLong(0);
 
     if (homeSize) unpackState(std::string(home, homeSize), state);
 
@@ -1252,8 +1271,13 @@ void setup() {
 
     bool brownout = esp_rom_get_reset_reason(0) == RESET_REASON_SYS_BROWN_OUT;
     if (cause == ESP_SLEEP_WAKEUP_UNDEFINED && !(brownout && Board::clock())) {
-        firstRun();                                 // after a dip of the supply just go on
+        firstRun(false);                            // after a dip of the supply just go on
         if (Updater::onTrial()) Updater::undo(online ? NO_TIME : NO_WIFI);
+    } else if (turnedOn) {
+        Board::forgetPress();                       // that one was for this
+        schedule.open(PAGE_MAIN, settings.options, localNow());
+        askAll();                                   // what it knows may be weeks old
+        firstRun(true);
     } else if (!Board::clock()) {
         if (held || woken == SELECT_BUTTON) act(woken, held);
         fetch();                                    // the error is on the screen already

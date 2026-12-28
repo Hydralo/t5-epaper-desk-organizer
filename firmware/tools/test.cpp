@@ -928,6 +928,7 @@ static void testJournal() {
     CHECK(describe({0, 0, CRASHED, 0, 29, 0x42001234}) == "The crash was at 0x42001234: it used a wrong address in memory (28)");
     CHECK(describe({0, 0, WENT_BACK, 0, NO_WIFI, 1502}) == "Went back from version 0.15.2: it could not join the Wi-Fi");
     CHECK(describe({0, 0, TROUBLE, 0, BUTTON_STUCK, 21}) == "A button stays pressed, the board ignores it (GPIO21)");
+    CHECK(describe({0, 0, TURNED, 0, 0, 0}) == "Turned off in the menu" && describe({0, 0, TURNED, 0, 1, 0}) == "Turned on with a button");
     const std::string later = "cannot sign in [UNAVAILABLE]";
     CHECK(describe({0, 0, MAIL_FAILED, 0, 1, mailReason(later) + (100 + mailCode(later)) * 256}) == "Mailbox 1 failed: cannot sign in, it says UNAVAILABLE");
     CHECK(describe({0, 0, MAIL_FAILED, 0, 1, 1 - 9984 * 256}) == "Mailbox 1 failed: does not answer, its certificate was refused (-9984)");
@@ -1102,6 +1103,10 @@ static void testMenu() {
             memcpy(other, frame, FRAME_BYTES);
         }
         CHECK(menu.selected == Screen::INSTALL);
+        Screen off(frame, s, 0);
+        off.caseButtons = mix & 4;
+        off.drawOff();
+        CHECK(memcmp(frame, other, FRAME_BYTES));
         for (int i = 0; i <= 10; i++) {
             Screen(frame, s, 0).drawInstall(i % 2 ? "" : "10.20.30", i * 10, i + mix * 1000000000u);
             CHECK(memcmp(frame, other, FRAME_BYTES));

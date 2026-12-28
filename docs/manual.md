@@ -15,7 +15,9 @@ It is the third one on the board, next to RST and BOOT.
 
 A short press turns the page: main, calendar, printer, mail, weather, Claude. Pages with nothing to show are skipped. The order is up to you: choose **Settings**, then **Layout**, and move them under **Pages**. The main page is always the first one. It returns after 3 minutes; under **Return to the main page after** you can make that 15 or 60 minutes, or never. Every page has the time on top and gets fresh data. If there is only one page, a press fetches fresh data.
 
-The menu installs a new version, fetches fresh data, switches the colors, the language and the pause at night, turns the picture upside down, and opens the settings.
+The menu installs a new version, fetches fresh data, switches the colors, the language and the pause at night, turns the picture upside down, opens the settings, and turns the board off.
+
+**Turn off** is for a journey or a cupboard. The board then sleeps until you press a button: no clock, no Wi-Fi, no data. The settings and the time stay. It is a deep sleep, not a cut: a little current still flows, and with a cable the battery is charged all the same. To cut the power, unplug the battery and the cable.
 
 ## Settings
 

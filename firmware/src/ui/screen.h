@@ -57,7 +57,7 @@ public:
     void drawMessage(Icon icon, const std::string &title, const std::string &text);
 
     // What the board can do without a phone. The button walks through it.
-    enum Choice { INSTALL, REFRESH, SETUP, DARK, NIGHT, LANGUAGE, ROTATED, BACK, CHOICE_COUNT };
+    enum Choice { INSTALL, REFRESH, SETUP, DARK, NIGHT, LANGUAGE, ROTATED, TURN_OFF, BACK, CHOICE_COUNT };
     struct Menu {
         std::string version, newVersion;    // no new one: ""
         Minutes fetchedAt = NEVER;
@@ -72,6 +72,7 @@ public:
         void move(int step);
     };
     void drawMenu(const Menu &menu);
+    void drawOff();                         // stays while the board is turned off
 
     // How far an update is. `mood` picks one of the remarks, any number will do.
     void drawInstall(const std::string &version, int percent, unsigned mood);

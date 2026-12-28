@@ -33,6 +33,7 @@ enum Incident : uint8_t {
     NO_CLOCK_CHIP,                          // a: error of the bus, see Wire, 100: it has lost power
     DOWNLOAD_BROKE,                         // a: strength of the Wi-Fi in dBm, b: percent + 256 * (Break or a code as in faultText())
     TROUBLE,                                // a: Part, b: number of the pin or 0
+    TURNED,                                 // in the menu, a: 0: off, 1: on again
 };
 
 enum Break : uint8_t { SILENT = 1, HUNG_UP = 2 };         // no code of HTTP is that small
