@@ -649,6 +649,7 @@ static Screen screen(Minutes now) {
     Screen out(Board::frame(), state, now);
     out.battery = Board::batteryPercent(volts);
     out.notices = notices;
+    out.asleep = schedule.asleep(state.options, now);
     out.part = noticePart;
     out.updateProblem = updateProblem;
     out.caseButtons = settings.caseButtons;
@@ -708,7 +709,7 @@ static void update() {
             Clock clock = shown.draw(schedule.page);
             Board::show();
             if (schedule.page == PAGE_NOTICES) notices.read |= shown.onPart();
-            schedule.drawn(now, clock);
+            schedule.drawn(state, now, clock);
             break;
         }
         case Schedule::CLOCK: moveClock(now); break;
@@ -875,6 +876,7 @@ static void seen() {
 // `held` only matters for the button of the board. While there is a bar at the
 // bottom, a press opens the notices. From there it goes on to the rest of them
 // and then back. While the board is starting there are no pages, only setup.
+// At night the first press only wakes: the page of the day, then with new data.
 static void act(Button button, bool held) {
     noteButton(button);
     if (button != BOARD_BUTTON) Board::forgetPress();
@@ -882,6 +884,16 @@ static void act(Button button, bool held) {
     const bool arrow = button == PREVIOUS_BUTTON || button == NEXT_BUTTON;
     const int step = button == PREVIOUS_BUTTON ? -1 : 1;
     const bool noPages = !Board::clock() || starting;
+    const bool slept = !noPages && schedule.asleep(settings.options, localNow());
+    if (!noPages) schedule.wake(localNow());
+    if (slept && !held) {
+        schedule.open(PAGE_MAIN, settings.options, localNow());
+        drawAgain();
+        askAll();
+        update();
+        return;
+    }
+    if (slept) askAll();                            // when the menu is closed
     if (held || (noPages && button == SELECT_BUTTON)) {
         openMenu();
     } else if (noPages) {
@@ -1061,6 +1073,7 @@ static void firstRun() {
     String shown;
     for (uint32_t start = millis(); millis() - start < TRY_MS;) {
         String error = fetch();
+        if (Board::clock()) schedule.wake(localNow());                  // somebody has switched it on
         // Whatever comes next, a page takes its place.
         if (Board::clock() && (online || !Updater::onTrial())) starting = nullptr;
         // A new version has to show that it can draw and be replaced by another one.

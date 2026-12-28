@@ -1,5 +1,5 @@
 // Draws a page on a computer, with the same code as the board:
-//   preview state.json out.pgm [main|calendar|printer|mail|weather|claude|notices|menu|install|start] [now] [battery] [alone | problem] [ru] [12h] [dark] [case]
+//   preview state.json out.pgm [main|calendar|printer|mail|weather|claude|notices|menu|install|start] [now] [battery] [alone | problem] [ru] [12h] [dark] [case] [asleep]
 //   If state.json has "weather", that is an answer of Open-Meteo.
 //   "events" is what the notices page tells, see below.
 //   "sessions" is what claude_usage.sh says, but in local time.
@@ -21,12 +21,13 @@ int main(int argc, char **argv) {
     std::stringstream json;
     json << std::ifstream(argv[1]).rdbuf();
     State state;
-    bool caseButtons = false;
+    bool caseButtons = false, asleep = false;
     for (; argc > 3; argc--) {
         if (!strcmp(argv[argc - 1], "ru")) state.options.russian = true;
         else if (!strcmp(argv[argc - 1], "12h")) state.options.hours12 = true;
         else if (!strcmp(argv[argc - 1], "dark")) state.options.dark = true;
         else if (!strcmp(argv[argc - 1], "case")) caseButtons = true;
+        else if (!strcmp(argv[argc - 1], "asleep")) asleep = true;
         else break;
     }
     if (const char *main = getenv("LAYOUT")) state.options.main = main;     // see Options::main
@@ -64,6 +65,7 @@ int main(int argc, char **argv) {
     static uint8_t frame[FRAME_BYTES];
     Screen screen(frame, state, now);
     screen.caseButtons = caseButtons;
+    screen.asleep = asleep;
     screen.notices = notices;
     if (argc > 5) screen.battery = atoi(argv[5]);
     if (argc > 6) {

@@ -25,15 +25,24 @@ struct Schedule {
     Page back = PAGE_MAIN;                  // where the bar at the bottom was pressed, if the notices are open
     Minutes backUntil = 0;                  // pageUntil of that page
 
+    Minutes awakeUntil = 0;                 // at night: somebody has pressed a button
+
     // What is on the screen now.
     Minutes drawnAt = NEVER;                // whole screen
     Minutes clockAt = NEVER;                // the digits
     Clock clock{0, 0, 0, false};
     Page drawnPage = PAGE_MAIN;
+    bool drawnAsleep = false;
 
     static constexpr int READING = 3;       // minutes for one page
+    static constexpr int AWAKE = 15;        // minutes after a press at night
 
     enum Draw { NOTHING, CLOCK, ALL };
+
+    // At night the main page shows only what is still right in the morning, and
+    // no other page stays, until somebody presses a button.
+    bool asleep(const Options &options, Minutes now) const;
+    void wake(Minutes now) { awakeUntil = now + AWAKE; }
 
     bool fetchDue(Minutes now);
     void fetched(const State &s, Minutes now, Minutes next);    // `next`: when the first source wants to be asked again
@@ -42,6 +51,6 @@ struct Schedule {
     void openNotices(const Options &options, Minutes now);              // from the bar at the bottom
     void leave(const Screen &screen, Minutes now);                      // if the time is up or there is nothing to show any more
     Draw toDraw(const State &s, Minutes now) const;
-    void drawn(Minutes now, const Clock &shown);
+    void drawn(const State &s, Minutes now, const Clock &shown);
     Minutes wakeAt(Minutes now) const;
 };

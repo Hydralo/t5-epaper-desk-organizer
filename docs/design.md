@@ -12,7 +12,17 @@ Everything on the screen grows out of one thing: the square cell of the clock.
 | **Block heading** | Icon, name in gray, on the right the one thing worth knowing about it. | `heading()` |
 | **Page title** | The same, larger, with the time on the right and a line below. | `title()` |
 | **Menu** | One line per choice: icon, name, on the right the value it has now. One level, no submenus. | `drawMenu()` |
-| **Bottom line** | Pages in the middle, power on the right. A bell to the left of the pages while there are notifications: outlined, filled when they are open. It never moves the pages. Nothing else goes there. | `foot()` |
+| **System line** | The last line of every page, see below. | `foot()` |
+
+**The system line** belongs to the screen, not to a widget: whatever a widget draws is cut off above it. It answers three questions, each always in the same place.
+
+| Place | Question | What it can be |
+|---|---|---|
+| Left | Which mode is the board in? | nothing, or one mode: the pause at night |
+| Middle | Where am I? | the pages, and a bell to the left of them while there are notifications: outlined, filled when they are open. It never moves the pages. |
+| Right | What does it run on? | the battery or the plug |
+
+A normal state that lasts goes there. What needs somebody goes into the black bar: no Wi-Fi, a low battery. Everything about the data stays with its widget: the city, the source, how old it is. The menu and the other screens without pages use the line for what the button does.
 
 **Text.** Inter in five styles: title 44 bold, date 32, value 26 bold, text 26, label 24 in gray. Rows are 40 px apart, 36 if it is tight.
 

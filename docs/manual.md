@@ -2,7 +2,7 @@
 
 # Manual
 
-[The button](#the-button) · [Settings](#settings) · [Main page](#main-page) · [Notifications](#notifications) · [Updates](#updates) · [Before giving it away](#before-giving-it-away) · [Buttons for a case](#buttons-for-a-case)
+[The button](#the-button) · [Settings](#settings) · [Main page](#main-page) · [At night](#at-night) · [Notifications](#notifications) · [Updates](#updates) · [Before giving it away](#before-giving-it-away) · [Buttons for a case](#buttons-for-a-case)
 
 ## The button
 
@@ -28,7 +28,7 @@ What needs typing is on a page for a phone or a computer: Wi-Fi, the city, mailb
 
 <img src="settings.png" alt="The settings page on a phone: the list with its four groups, a new mailbox, and the settings of Claude" width="800">
 
-**How often it gets new data.** On battery as often as you set, on a cable every 5 minutes. The forecast comes every half an hour either way, and at night the board pauses. It cannot see the cable itself, only the voltage: with a battery connected it notices the cable when the battery is nearly full, and up to then it goes by your setting.
+**How often it gets new data.** On battery as often as you set, on a cable every 5 minutes. The forecast comes every half an hour either way, and [at night](#at-night) the board pauses. It cannot see the cable itself, only the voltage: with a battery connected it notices the cable when the battery is nearly full, and up to then it goes by your setting.
 
 ## Main page
 
@@ -39,6 +39,14 @@ The clock and the date are always there. What is below is up to you: choose **Se
 <img src="layouts.png" alt="The settings of the main page on a phone, next to eight examples with the calendar, the printer, mail, the weather and Claude in different sizes" width="800">
 
 A widget says more in a larger place: the printer adds the layer, the temperatures and the spool, mail adds the senders and then the subjects. Only the calendar, the weather and mail that the board reads itself have more to say in a wide place, so only they get one. They also take the room of a place with nothing to show. If there is none of them, it stays empty.
+
+## At night
+
+From 23:00 to 7:00 the board gets no new data, to save the battery. The clock goes on. The main page then shows only what is still right in the morning, the calendar and the forecast, and at the bottom a moon with the end of the pause. Without these two there is a large clock.
+
+<img src="screens/night.png" alt="The main page at night: the clock, tomorrow's events, the forecast, and a moon with: paused until 07:00" width="480">
+
+Any press of the button wakes it: the page of the day comes back with new data, once, and the button turns the pages as usual. 15 minutes after the last press the night goes on. Change the times or switch the pause off in the settings under **Updating data**.
 
 ## Notifications
 

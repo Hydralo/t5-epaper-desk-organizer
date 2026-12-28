@@ -128,7 +128,7 @@ static Count run(Schedule &p, const State &s, Minutes from, Minutes to, bool onl
             p.fetched(s, now, feed.next(every));
         }
         switch (p.toDraw(s, now)) {
-            case Schedule::ALL: n.full++; p.drawn(now, Screen(frame, s, now).draw(p.page)); break;
+            case Schedule::ALL: n.full++; p.drawn(s, now, Screen(frame, s, now).draw(p.page)); break;
             case Schedule::CLOCK: n.clock++; p.clockAt = now; break;
             default: break;
         }
@@ -183,6 +183,103 @@ static void testReturn(State s, Minutes now) {
     CHECK(p.page == PAGE_MAIN);
 }
 
+// At night only a press brings the pages back, for a while.
+static void testNight() {
+    State s;
+    parseState(DATA, s);
+    s.calendar[0].start += DAY;
+    s.calendar[0].end += DAY;
+    s.options.homeMinutes = 0;
+    const Minutes evening = at("2026-12-22T22:50"), night = at("2026-12-22T23:00"), late = at("2026-12-23T03:00");
+    Schedule p;
+    auto go = [&](Minutes now) {
+        Screen screen(frame, s, now);
+        p.leave(screen, now);
+        const Schedule::Draw what = p.toDraw(s, now);
+        p.drawn(s, now, Clock{0, 0, 1, false});
+        return what;
+    };
+    p.open(PAGE_PRINTER, s.options, evening - 60);
+    CHECK(go(night - 1) == Schedule::ALL && p.page == PAGE_PRINTER);
+    CHECK(go(night) == Schedule::ALL && p.page == PAGE_MAIN && p.drawnAsleep);      // even if pages stay
+    CHECK(go(night + 1) == Schedule::CLOCK && go(night + 59) == Schedule::CLOCK);
+    p.drawnAt = night;
+    CHECK(p.toDraw(s, night + 60) == Schedule::ALL);
+    go(late);
+    p.wake(late);
+    p.open(PAGE_PRINTER, s.options, late);
+    CHECK(go(late) == Schedule::ALL && p.page == PAGE_PRINTER && !p.drawnAsleep);
+    CHECK(go(late + 14) != Schedule::NOTHING && p.page == PAGE_PRINTER);
+    CHECK(go(late + 15) == Schedule::ALL && p.page == PAGE_MAIN && p.drawnAsleep);
+    CHECK(go(at("2026-12-23T07:00")) == Schedule::ALL && !p.drawnAsleep);
+    // Who has pressed just before the night is not interrupted.
+    p.wake(evening);
+    CHECK(!p.asleep(s.options, evening + 14) && p.asleep(s.options, evening + 15));
+    p.awakeUntil = late + 9999;                     // the clock was wrong
+    CHECK(p.asleep(s.options, late));
+    s.options.night = false;
+    CHECK(!p.asleep(s.options, late));
+
+    // The main page at night: whoever is right until the morning takes all the room.
+    State full;
+    parseState(DATA, full);
+    full.options.main = " calendar printer mail weather claude";
+    addSamples(full, late);
+    full.options.main = "wide-halves printer mail claude";
+    auto names = [&](bool asleep) {
+        Screen screen(frame, full, late);
+        screen.asleep = asleep;
+        screen.draw(PAGE_MAIN);
+        std::string out;
+        int end = 0;
+        for (const auto &c : screen.columns()) {
+            CHECK(c.at == end);
+            end = c.at + c.width;
+            for (const Widget *w : c.stack) out += w->key + std::to_string(c.width) + " ";
+        }
+        return out;
+    };
+    CHECK(names(false).find("printer") == 0 && names(true) == "calendar4 weather2 ");
+    const Weather sky = full.weather;
+    full.weather = Weather();
+    CHECK(names(true) == "calendar6 ");
+    full.calendar.clear();
+    CHECK(names(true) == "");
+    full.weather = sky;
+    CHECK(names(true) == "weather6 ");
+}
+
+// The last line belongs to the screen: a widget cannot draw there.
+static void testSystemLine() {
+    struct Pen : Canvas {
+        using Canvas::Canvas;
+        using Canvas::floor;
+    };
+    State s;
+    memset(frame, 0xFF, sizeof(frame));
+    Pen pen(frame, s.options, 0);
+    pen.floor = SYSTEM_LINE;
+    pen.fill(0, 0, W, H, BLACK);
+    pen.text(M, SYSTEM_LINE + 8, "gjpqy", bold44);
+    pen.icon(M, SYSTEM_LINE - 10, ICON_MOON, 4);
+    for (int i = 0; i < FRAME_BYTES; i++) CHECK(frame[i] == (i < SYSTEM_LINE * W / 2 ? 0 : 0xFF));
+
+    // The same line on all pages but for the pages themselves in the middle.
+    const Minutes now = at("2026-12-22T14:20");
+    parseState(DATA, s);
+    addSamples(s, now);
+    for (int page = 0; page < PAGE_COUNT; page++) {
+        Screen screen(frame, s, now);
+        if (!screen.has((Page)page)) continue;
+        screen.draw((Page)page);
+        if (!page) memcpy(other, frame, sizeof(frame));
+        for (int y = SYSTEM_LINE; y < H; y++) {
+            CHECK(!memcmp(frame + y * W / 2, other + y * W / 2, 180) && !memcmp(frame + y * W / 2 + 300, other + y * W / 2 + 300, 180));
+            for (int x = 0; x < 180; x++) CHECK(frame[y * W / 2 + x] == 0xFF);
+        }
+    }
+}
+
 static void testSchedule() {
     State s;
     parseState(DATA, s);
@@ -196,7 +293,7 @@ static void testSchedule() {
     State usa = s;
     usa.options.hours12 = true;
     Schedule noon;
-    noon.drawn(at("2026-12-22T11:59"), Clock{0, 0, 1, true});
+    noon.drawn(usa, at("2026-12-22T11:59"), Clock{0, 0, 1, true});
     CHECK(noon.toDraw(usa, at("2026-12-22T12:00")) == Schedule::ALL && noon.toDraw(s, at("2026-12-22T12:00")) == Schedule::CLOCK);
 
     run(p, s, at("2026-12-23T07:00"), at("2026-12-23T10:00"), false);
@@ -225,7 +322,7 @@ static void testSchedule() {
     p.turnPage(screen, now, -1);
     p.turnPage(screen, now, -1);
     CHECK(p.page == PAGE_PRINTER);
-    p.drawn(now, screen.draw(p.page));
+    p.drawn(today, now, screen.draw(p.page));
     CHECK(p.toDraw(today, now) == Schedule::NOTHING && p.toDraw(today, now + 1) == Schedule::CLOCK);
     CHECK(p.wakeAt(now) == now + 1);
     p.leave(screen, now + 2);
@@ -1017,6 +1114,8 @@ int main() {
     testVersions();
     testLayout();
     testBar();
+    testNight();
+    testSystemLine();
     testNotices();
     testOccasions();
     testLimits();

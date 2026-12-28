@@ -85,9 +85,7 @@ static void page(View &v) {
     const Weather::Hour &h = *w.hour(v.now);
     const Weather::Day &d = *w.day(v.now);
     const char *sky = (v.options.russian ? SKY_RU : SKY_EN)[skyOf(h.code)];
-    v.title(iconOf(h.code, h.light), sky);
-    // Has to be where the data is, https://open-meteo.com/en/licence, but not in the way.
-    v.text(M, FOOT_Y + 8, "Open-Meteo.com", medium24, GRAY);
+    v.title(iconOf(h.code, h.light), sky, v.s.place);
     v.number(M, 122, bigDegrees(h.degrees), 12);
 
     // The sun, from right to left.
@@ -106,7 +104,8 @@ static void page(View &v) {
         line += "    " + format(v.t(HUMIDITY), w.humidity);
         v.text(W - M, 148, line, medium26, GRAY, true);
     }
-    v.text(x, 204, v.s.place, medium26, GRAY, true, x - M - 300);
+    // Has to be where the data is: https://open-meteo.com/en/licence
+    v.text(x, 204, "Open-Meteo.com", medium24, GRAY, true, x - M - 300);
     v.fill(M, 235, W - M + 1, 236, LIGHT);
     block(v, 236, 492, {M, W - M});
 }
@@ -121,6 +120,7 @@ const Widget WEATHER_WIDGET = {
     .hasBlock = known,
     .block = block,
     .spreads = [](const View &) { return true; },
+    .untilMorning = true,
     .corner = corner,
     .hasPage = known,
     .page = page,

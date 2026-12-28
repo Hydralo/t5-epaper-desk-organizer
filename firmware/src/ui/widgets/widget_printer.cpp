@@ -201,6 +201,7 @@ const Widget PRINTER_WIDGET = {
     .hasBlock = [](const View &v) { return v.s.printer.status != Printer::NONE; },
     .block = block,
     .spreads = nullptr,
+    .untilMorning = false,
     .corner = nullptr,
     .hasPage = [](const View &v) { return v.s.printer.status != Printer::NONE || !v.s.printer.ams.empty(); },
     .page = page,

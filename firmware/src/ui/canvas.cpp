@@ -77,7 +77,7 @@ int Canvas::text(int x, int y, const std::string &str, const Font &font, int lev
         for (int i = 0; i < g->width * g->height; i++) {
             int ink = i & 1 ? src[i / 2] >> 4 : src[i / 2] & 15;
             int xx = gx + i % g->width, yy = gy + i / g->width;
-            if (!ink || xx < 0 || xx >= W || yy < 0 || yy >= H) continue;
+            if (!ink || xx < 0 || xx >= W || yy < 0 || yy >= floor) continue;
             uint8_t &cell = px[(yy * W + xx) / 2];
             int shift = xx & 1 ? 4 : 0, under = cell >> shift & 15;
             int v = (under * (15 - ink) + level * ink + 7) / 15;
@@ -100,7 +100,7 @@ static void fillImage(uint8_t *px, int stride, int x0, int y0, int x1, int y1, i
 }
 
 void Canvas::fill(int x0, int y0, int x1, int y1, int level) {
-    fillImage(px, W / 2, std::max(x0, 0), std::max(y0, 0), std::min(x1, W), std::min(y1, H), level);
+    fillImage(px, W / 2, std::max(x0, 0), std::max(y0, 0), std::min(x1, W), std::min(y1, floor), level);
 }
 
 void Canvas::frameRect(int x0, int y0, int x1, int y1, int width) {

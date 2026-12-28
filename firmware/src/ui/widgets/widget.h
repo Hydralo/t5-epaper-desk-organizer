@@ -19,7 +19,8 @@ constexpr int HALF = 128;
 //
 // To add one: a file like widget_mail.cpp, a line in screen.h for its page and
 // one in WIDGETS in screen.cpp. The main page, the order of the pages, the bar
-// at the bottom and the list of notifications take care of themselves.
+// at the bottom and the list of notifications take care of themselves. So does
+// the line below SYSTEM_LINE: nothing that a widget draws gets there.
 //
 // A block has to do with any of these sizes, the smallest says only the most
 // important thing and a larger one adds to it:
@@ -43,6 +44,7 @@ struct Widget {
     bool (*hasBlock)(const View &);         // is there anything to show on the main page?
     void (*block)(View &, int top, int bottom, Span);
     bool (*spreads)(const View &);          // has it more to say in two columns than in one? null: never
+    bool untilMorning;                      // is it still right hours later? Then it is there at night too
     void (*corner)(View &, int x, int y);          // something small under the date
     bool (*hasPage)(const View &);
     void (*page)(View &);

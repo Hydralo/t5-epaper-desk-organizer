@@ -13,6 +13,7 @@ constexpr int GAP = 32, COLUMN = (W - 2 * M - 2 * GAP) / 3;     // of the main p
 constexpr int BLACK = 0, GRAY = 4, LIGHT = 11, WHITE = 15;
 
 struct Area { int x, y, w, h; };
+constexpr int SYSTEM_LINE = 502;            // from here down only the screen itself draws, see docs/design.md
 constexpr int FOOT_Y = 519;                 // middle of the line with the pages and the power
 constexpr int TITLE_CLOCK = 6;              // the pitch of the clock on every page but the main one
 constexpr Area TOAST{0, 438, W, 64};        // with the white around it
@@ -87,4 +88,7 @@ public:
     // Dots of a clock that are black at `shown` but not at `other`, as an image
     // of clock.width() x clock.height(). False if there are none.
     static bool clockDots(uint8_t *image, const Clock &clock, Minutes shown, Minutes other);
+
+protected:
+    int floor = H;                          // nothing is drawn from here down
 };

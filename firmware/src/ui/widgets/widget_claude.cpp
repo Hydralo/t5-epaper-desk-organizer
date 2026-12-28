@@ -230,6 +230,7 @@ const Widget CLAUDE_WIDGET = {
     .block = block,
     // Only where the owner has put it. It stays wide without sessions: they come and go.
     .spreads = [](const View &v) { return !v.options.main.empty() && v.s.sessions.at != NEVER; },
+    .untilMorning = false,
     .corner = nullptr,
     .hasPage = [](const View &v) { return v.s.limits().fresh(v.now) || waits(v) || hasList(v); },
     .page = page,

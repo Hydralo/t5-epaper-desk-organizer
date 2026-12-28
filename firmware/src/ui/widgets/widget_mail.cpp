@@ -120,6 +120,7 @@ const Widget MAIL_WIDGET = {
     .hasBlock = [](const View &v) { return !newMail(v).empty(); },
     .block = block,
     .spreads = hasLetters,
+    .untilMorning = false,
     .corner = nullptr,
     .hasPage = [](const View &v) { return !v.s.letters.empty(); },
     .page = page,

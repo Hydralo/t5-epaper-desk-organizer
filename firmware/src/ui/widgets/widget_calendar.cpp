@@ -150,6 +150,7 @@ const Widget CALENDAR_WIDGET = {
     .hasBlock = there,
     .block = block,
     .spreads = [](const View &) { return true; },
+    .untilMorning = true,
     .corner = nullptr,
     .hasPage = there,
     .page = page,

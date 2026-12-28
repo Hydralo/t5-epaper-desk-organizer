@@ -56,6 +56,7 @@ static const Text KEEP_CABLE = {"Leave the cable in if there is one. The board r
 static const Text CHECKING = {"Checking every single byte", "Проверяю каждый байт"};
 static const Text CASE_ADD_SOURCES = {"add more in the settings", "добавь ещё в настройках"};
 static const Text CASE_INSTALL_IT = {"is out, install it from the menu", "вышла, установи её из меню"};
+static const Text PAUSED_UNTIL = {"paused until %s", "пауза до %s"};
 static const Text STARTING = {"Starting %s", "Запуск %s"};
 static const Text CONNECTING = {"Connecting", "Подключение"};
 static const Text IS_INSTALLED = {"Installed", "Установлено"};
@@ -251,7 +252,13 @@ void Screen::noticesPage() {
     }
 }
 // The line at the bottom: where we are, and what the board runs on.
+// The system line: which mode, which page, which power. Nothing else, see
+// docs/design.md.
 void Screen::foot(Page current) {
+    if (asleep) {
+        icon(M, FOOT_Y - 12, ICON_MOON, 2);
+        text(M + 34, FOOT_Y + 8, format(t(PAUSED_UNTIL), shortClock(options.nightEnd).c_str()), medium24, GRAY);
+    }
     std::vector<Page> pages;
     for (Page p : order()) if (p != PAGE_NOTICES && (p == current || has(p))) pages.push_back(p);
     const int size = 12, step = 24;
@@ -316,10 +323,12 @@ std::vector<Page> Screen::order() const {
 Clock Screen::draw(Page page) {
     memset(px, 0xFF, FRAME_BYTES);
     foot(page);
+    floor = SYSTEM_LINE;
     face.pitch = TITLE_CLOCK;
     if (page == PAGE_MAIN) face = mainPage();
     else if (page == PAGE_NOTICES) noticesPage();
     else WIDGETS[page - 1]->page(*this);
+    floor = H;
     unreadBar(page);
     return face;
 }
@@ -407,7 +416,18 @@ std::vector<Screen::Column> Screen::chosenColumns(const Layout &layout, const st
     return out;
 }
 
+// Nothing is asked for at night, so only who is still right in the morning.
+std::vector<Screen::Column> Screen::nightColumns() const {
+    std::vector<Column> out;
+    for (const Widget *w : WIDGETS) if (w->untilMorning && w->hasBlock(*this) && out.size() < COLUMNS) out.push_back({2, {w}, 0});
+    if (out.empty()) return out;
+    out[0].width = 2 * (COLUMNS - out.size() + 1);
+    for (size_t i = 1; i < out.size(); i++) out[i].at = out[i - 1].at + out[i - 1].width;
+    return out;
+}
+
 std::vector<Screen::Column> Screen::columns() const {
+    if (asleep) return nightColumns();
     const size_t end = std::min(options.main.find(' '), options.main.size());
     for (const Layout &layout : LAYOUT) {
         if (!options.main.compare(0, end, layout.key)) return chosenColumns(layout, options.main.substr(end));

@@ -27,6 +27,7 @@ public:
     using View::View;
 
     int battery = -1;                       // percent, -1: runs on a cable
+    bool asleep = false;                    // the pause at night, and nobody is there
     bool connected = true;                  // is there anything set up but the clock?
     bool caseButtons = false;               // three of them, or the one on the board
     bool oldScript = false;                 // claude_usage.sh on the computer needs an update
@@ -98,6 +99,7 @@ private:
     void unreadBar(Page page);
     void foot(Page current);
     std::vector<Column> chosenColumns(const Layout &layout, const std::string &names) const;
+    std::vector<Column> nightColumns() const;
     std::vector<Column> freeColumns() const;
     void spread(std::vector<Column> &list) const;
     Clock mainPage();
