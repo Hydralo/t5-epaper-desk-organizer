@@ -65,7 +65,13 @@ bool twoLines(const std::string &str, const Font &font, int width, std::string &
     return false;
 }
 
+// The dark theme turns the finished frame around. Thin light letters lose more on
+// black than thin black ones on white, so there their edges get more ink.
+static const uint8_t DARK_INK[16] = {0, 3, 5, 6, 7, 8, 9, 9, 10, 11, 12, 12, 13, 14, 14, 15};
+
 int Canvas::text(int x, int y, const std::string &str, const Font &font, int level, bool right, int width) {
+    // The bar at the bottom is white in the dark theme, and nothing is gray there.
+    if (options.dark && level == GRAY) level = DARK_GRAY;
     std::string shown = width ? fit(str, font, width) : str;
     int w = textWidth(shown, font);
     int pen = (right ? x - w : x) * 16;
@@ -80,6 +86,7 @@ int Canvas::text(int x, int y, const std::string &str, const Font &font, int lev
             if (!ink || xx < 0 || xx >= W || yy < 0 || yy >= floor) continue;
             uint8_t &cell = px[(yy * W + xx) / 2];
             int shift = xx & 1 ? 4 : 0, under = cell >> shift & 15;
+            if (options.dark && level < under) ink = DARK_INK[ink];
             int v = (under * (15 - ink) + level * ink + 7) / 15;
             cell = (cell & (0xF0 >> shift)) | v << shift;
         }
@@ -114,6 +121,7 @@ void Canvas::frameRect(int x0, int y0, int x1, int y1, int width) {
 static int cellSize(int pitch) { return pitch - pitch / 9; }
 
 void Canvas::icon(int x, int y, Icon icon, int pitch, int level) {
+    if (options.dark && level == GRAY) level = DARK_GRAY;
     int size = cellSize(pitch);
     for (int r = 0; r < ICON_CELLS; r++) {
         for (int c = 0; c < ICON_CELLS; c++) {

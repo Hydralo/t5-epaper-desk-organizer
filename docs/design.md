@@ -26,7 +26,7 @@ A normal state that lasts goes there. What needs somebody goes into the black ba
 
 **Text.** Inter in five styles: title 44 bold, date 32, value 26 bold, text 26, label 24 in gray. Rows are 40 px apart, 36 if it is tight.
 
-**Tones.** Black for data, dark gray for labels, light gray for lines and empty cells. Color of filament is the only exception.
+**Tones.** Black for data, dark gray for labels, light gray for lines and empty cells. Color of filament is the only exception. The dark theme turns the finished picture around, with labels closer to white and thin letters a little heavier, because both fade on black.
 
 **White on black** as a theme is the finished picture inverted on its way to the screen, so nothing is designed twice. Only the QR code and the color of filament are turned back.
 

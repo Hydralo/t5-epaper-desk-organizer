@@ -11,6 +11,7 @@ constexpr int FRAME_BYTES = W / 2 * H;      // two pixels per byte, the left one
 constexpr int M = 28;                       // margin, leaves room for the bezel
 constexpr int GAP = 32, COLUMN = (W - 2 * M - 2 * GAP) / 3;     // of the main page
 constexpr int BLACK = 0, GRAY = 4, LIGHT = 11, WHITE = 15;
+constexpr int DARK_GRAY = 2;                // for GRAY letters in the dark theme, where 4 is too faint
 
 struct Area { int x, y, w, h; };
 constexpr int SYSTEM_LINE = 502;            // from here down only the screen itself draws, see docs/design.md
